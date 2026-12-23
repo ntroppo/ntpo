@@ -13,26 +13,6 @@ export function StudyBudget({
   const text = useResearchText();
   const ko = useResearchLocale() === "ko";
   const { unit, available, held, spent, capacity, uncertain } = account;
-  const amounts = [
-    [ko ? "남은 예산" : "Available budget", available],
-    [ko ? "예산 한도" : "Limit", capacity],
-    [ko ? "예약" : "Held", held],
-    [ko ? "사용" : "Spent", spent],
-    ...(uncertain ? [[ko ? "확인 중" : "Unconfirmed", uncertain] as const] : []),
-  ] as const;
-  const pending = questions.filter((q) => q.status === "open" || q.status === "hold");
-  const warning =
-    available === 0
-      ? ko
-        ? "남은 예산이 없어 새 작업을 예약할 수 없어요."
-        : "No budget remains for a new reservation."
-      : pending.some((q) => q.options.some((o) => o.amount > available))
-        ? ko
-          ? "남은 예산을 넘는 실행안이 있어요."
-          : "Some options exceed the remaining budget."
-        : pending.some((q) => q.kind === "budget_overrun")
-          ? text.studyBudgetReview
-          : null;
   const usedTotal = Math.max(0, spent + held + uncertain);
   const safeCap = capacity > 0 ? capacity : 0;
   const pct = (value: number) =>
@@ -48,6 +28,26 @@ export function StudyBudget({
         ? "bg-warning"
         : "bg-primary";
   const barLabel = ko ? `예산 소진율 ${usedPct}%` : `Budget utilization ${usedPct}%`;
+  const amounts = [
+    [ko ? "남은 예산" : "Available budget", available, "bg-muted-foreground/30"],
+    [ko ? "예산 한도" : "Limit", capacity, null],
+    [ko ? "예약" : "Held", held, "bg-info/70"],
+    [ko ? "사용" : "Spent", spent, spentTone],
+    ...(uncertain ? [[ko ? "확인 중" : "Unconfirmed", uncertain, "bg-warning/70"] as const] : []),
+  ] as const;
+  const pending = questions.filter((q) => q.status === "open" || q.status === "hold");
+  const warning =
+    available === 0
+      ? ko
+        ? "남은 예산이 없어 새 작업을 예약할 수 없어요."
+        : "No budget remains for a new reservation."
+      : pending.some((q) => q.options.some((o) => o.amount > available))
+        ? ko
+          ? "남은 예산을 넘는 실행안이 있어요."
+          : "Some options exceed the remaining budget."
+        : pending.some((q) => q.kind === "budget_overrun")
+          ? text.studyBudgetReview
+          : null;
   return (
     <>
       {warning && (
@@ -97,32 +97,17 @@ export function StudyBudget({
                 <span className="h-full bg-warning/70" style={{ width: `${uncertainPct}%` }} />
               )}
             </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-meta text-muted-foreground">
-              <span className="inline-flex items-center gap-1">
-                <span aria-hidden className={`size-2 rounded-full ${spentTone}`} />
-                {ko ? "사용" : "Spent"}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span aria-hidden className="size-2 rounded-full bg-info/70" />
-                {ko ? "예약" : "Held"}
-              </span>
-              {uncertain > 0 && (
-                <span className="inline-flex items-center gap-1">
-                  <span aria-hidden className="size-2 rounded-full bg-warning/70" />
-                  {ko ? "확인 중" : "Unconfirmed"}
-                </span>
-              )}
-              <span className="inline-flex items-center gap-1">
-                <span aria-hidden className="size-2 rounded-full bg-muted-foreground/30" />
-                {ko ? "여유" : "Remaining"}
-              </span>
-            </div>
           </div>
         )}
         <dl className="space-y-1.5 px-1 text-sm leading-6 tabular-nums">
-          {amounts.map(([label, value]) => (
+          {amounts.map(([label, value, swatch]) => (
             <div key={label} className="flex min-w-0 flex-wrap justify-between gap-x-2">
-              <dt className="text-muted-foreground">{label}</dt>
+              <dt className="inline-flex items-center gap-1.5 text-muted-foreground">
+                {swatch && (
+                  <span aria-hidden className={`size-2 shrink-0 rounded-full ${swatch}`} />
+                )}
+                {label}
+              </dt>
               <dd className="font-medium wrap-anywhere">
                 {approvalAmount(value, unit, ko, false)}
               </dd>

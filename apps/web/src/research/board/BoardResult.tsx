@@ -1,6 +1,13 @@
+import { computeWelchComparison, formatPValue } from "@ntpo/shared/studyInference";
 import { metricLabel } from "../i18n";
 import { nextExperimentRequest, nextExperimentQuestion } from "../study/nextExperiment";
-import { metricChange } from "../study/studyStats";
+import {
+  formatNum,
+  measureStats,
+  measureText,
+  metricChange,
+  secondaryMetricsOf,
+} from "../study/studyStats";
 import { Button } from "~/components/ui/button";
 import { ArrowRightIcon } from "~/components/solar";
 import { createContext, type ReactNode } from "react";
@@ -94,7 +101,7 @@ export function comparableRuns(view: StudyView, state: ResearchStudyState) {
     .toSorted((a, b) => b.startedAt - a.startedAt);
 }
 
-function buildNextRoundPrompt(view: StudyView, state: ResearchStudyState, ko: boolean) {
+export function buildNextRoundPrompt(view: StudyView, state: ResearchStudyState, ko: boolean) {
   const pair = comparablePair(view);
   const delta = resultChange(pair, ko);
   const { checks, comparison, limitation } = view.material;
@@ -107,6 +114,50 @@ function buildNextRoundPrompt(view: StudyView, state: ResearchStudyState, ko: bo
     : ko
       ? "직접 비교 불가"
       : "No comparable measurements";
+  const baseStats = measureStats(comparison.baseline);
+  const condStats = measureStats(comparison.condition);
+  const inference = pair
+    ? computeWelchComparison(
+        { mean: pair.from, stdDev: baseStats.stdDev, n: baseStats.sampleCount },
+        { mean: pair.to, stdDev: condStats.stdDev, n: condStats.sampleCount },
+      )
+    : null;
+  const signed = (v: number) => `${v > 0 ? "+" : ""}${formatNum(v)}`;
+  const unitSuffix = pair ? (pair.unit === "%" ? "%" : pair.unit ? ` ${pair.unit}` : "") : "";
+  const statsLine = inference
+    ? (ko ? "통계 요약 · " : "Statistics · ") +
+      `n=${inference.nBaseline}/${inference.nCondition}, 95% CI ${signed(inference.ciLow)} ~ ${signed(inference.ciHigh)}${unitSuffix}, Welch p=${formatPValue(inference.pValue)}` +
+      (inference.hedgesG !== null ? `, Hedges' g=${Math.abs(inference.hedgesG).toFixed(2)}` : "")
+    : "";
+  const secondary = secondaryMetricsOf(view.material);
+  const secondaryLine = secondary.length
+    ? (ko ? "보조·보호 지표 · " : "Secondary & guardrails · ") +
+      secondary
+        .map((s) => {
+          const u = s.unit ?? "";
+          const values =
+            s.baseline != null && s.condition != null
+              ? `${measureText(s.baseline, u)} → ${measureText(s.condition, u)}`
+              : s.condition != null
+                ? measureText(s.condition, u)
+                : s.baseline != null
+                  ? measureText(s.baseline, u)
+                  : "-";
+          const guardrail = s.guardrail
+            ? s.guardrail.passed === true
+              ? ko
+                ? ` (보호 조건 ${s.guardrail.operator} ${s.guardrail.threshold}${u} 통과)`
+                : ` (guardrail ${s.guardrail.operator} ${s.guardrail.threshold}${u} pass)`
+              : s.guardrail.passed === false
+                ? ko
+                  ? ` (보호 조건 ${s.guardrail.operator} ${s.guardrail.threshold}${u} 미달)`
+                  : ` (guardrail ${s.guardrail.operator} ${s.guardrail.threshold}${u} fail)`
+                : ""
+            : "";
+          return `${s.metric}: ${values}${guardrail}`;
+        })
+        .join(" · ")
+    : "";
   const conditions = [comparison.baseline, comparison.condition]
     .map((row) => row && resultConditionLabel(row.condition, ko))
     .filter(Boolean)
@@ -122,6 +173,8 @@ function buildNextRoundPrompt(view: StudyView, state: ResearchStudyState, ko: bo
     (ko ? "비교 조건 · " : "Conditions · ") +
       [conditions, resultExplanation(comparison.explanation, ko)].filter(Boolean).join(" · "),
     (ko ? "측정 · " : "Measurement · ") + measure,
+    statsLine,
+    secondaryLine,
     (ko ? "검사 통과 · " : "Checks passed · ") +
       (checks.length ? count : ko ? "기록 없음" : "No checks recorded"),
     (ko ? "한계 · " : "Limitations · ") + limitation,
