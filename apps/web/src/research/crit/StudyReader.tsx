@@ -15,6 +15,7 @@ import {
   BoardResult,
   ResultSummary,
   comparablePair,
+  comparableRuns,
   resultChange,
   resultMetricLabel,
   resultConditionLabel,
@@ -34,6 +35,10 @@ import { createResource } from "../resource";
 import { MetricText } from "../MetricText";
 import { StudyProvenance } from "./StudyProvenance";
 import { StudyRunRow } from "../study/StudyRunRow";
+import { StudyRunMatrix } from "../study/StudyRunMatrix";
+import { StudySecondaryMetrics } from "../study/StudySecondaryMetrics";
+import { StudyExportBar } from "./StudyExportBar";
+import { measureStats, secondaryMetricsOf } from "../study/studyStats";
 import { StudyBarComparisonSvg, StudyProgressionSvg } from "../study/StudyMetricChart";
 import { approvalAmount } from "../study/approvalBudget";
 import { DisclosureSummary, ResearchFailureNotice } from "../ui";
@@ -283,19 +288,14 @@ function Comparison({
   };
   const study = board?.state.study;
   const displayMetric = pair ? resultMetricLabel(pair.metric, ko) : undefined;
-  const runs =
-    board && study && pair && study.metric === pair.metric && study.metricUnit === pair.unit
-      ? board.state.runs
-          .filter(
-            (r) =>
-              r.studyId === study.studyId &&
-              r.status === "completed" &&
-              (r.unit ?? study.metricUnit) === pair.unit &&
-              Number.isFinite(r.baselineValue) &&
-              Number.isFinite(r.conditionValue),
-          )
-          .toSorted((a, b) => b.startedAt - a.startedAt)
-      : [];
+  const runs = board ? comparableRuns(view, board.state) : [];
+  const lowerIsBetter =
+    study && pair && study.metric === pair.metric && study.metricUnit === pair.unit
+      ? study.metricDirection === "lower_is_better"
+      : undefined;
+  const secondaryMetrics = secondaryMetricsOf(view.material);
+  const baseStats = measureStats(baseline);
+  const condStats = measureStats(condition);
   const table = (
     <div className="min-w-0 overflow-x-auto border-y border-border">
       <table className="w-full table-fixed text-start text-sm leading-relaxed tabular-nums [&_td]:p-2 [&_th]:p-2 [&_tr]:align-top @md/reader:[&_td]:p-3 @md/reader:[&_th]:p-3 @max-md/reader:[&_tr]:grid @max-md/reader:[&_tr]:grid-cols-[2fr_3fr] @max-md/reader:[&_tr>*:last-child]:col-span-full @max-md/reader:[&_tr>*:last-child]:pt-0 @max-md/reader:[&_thead_th:last-child]:sr-only">
@@ -343,9 +343,7 @@ function Comparison({
       <StudyBarComparisonSvg
         board
         metric={displayMetric ?? pair.metric}
-        {...(study && study.metric === pair.metric && study.metricUnit === pair.unit
-          ? { lowerIsBetter: study.metricDirection === "lower_is_better" }
-          : {})}
+        {...(lowerIsBetter !== undefined ? { lowerIsBetter } : {})}
         unit={pair.unit}
         ko={ko}
         onSelect={
@@ -360,11 +358,17 @@ function Comparison({
           {
             label: resultConditionLabel(baseline.condition, ko),
             value: pair.from,
+            stdDev: baseStats.stdDev,
+            sampleCount: baseStats.sampleCount,
+            samples: baseStats.samples,
             accent: false,
           },
           {
             label: resultConditionLabel(condition.condition, ko),
             value: pair.to,
+            stdDev: condStats.stdDev,
+            sampleCount: condStats.sampleCount,
+            samples: condStats.samples,
             accent: true,
           },
         ]}
@@ -381,6 +385,16 @@ function Comparison({
             board
             metric={displayMetric ?? pair.metric}
             unit={pair.unit}
+            {...(lowerIsBetter !== undefined ? { lowerIsBetter } : {})}
+            ko={ko}
+            onSelectRun={inspect && ((run) => inspect({ run }))}
+          />
+          <StudyRunMatrix
+            runs={runs}
+            activeRunId={runs[0].runId}
+            metric={displayMetric ?? pair.metric}
+            unit={pair.unit}
+            {...(lowerIsBetter !== undefined ? { lowerIsBetter } : {})}
             ko={ko}
             onSelectRun={inspect && ((run) => inspect({ run }))}
           />
@@ -412,6 +426,7 @@ function Comparison({
           {bars}
         </>
       )}
+      {secondaryMetrics.length > 0 && <StudySecondaryMetrics items={secondaryMetrics} ko={ko} />}
       {!board && (
         <div className="space-y-1 border-t py-4">
           <h4 className="text-section font-semibold">{ko ? "평가 기준" : "Evaluation criteria"}</h4>
@@ -637,6 +652,23 @@ export function StudyReader({
     </span>
   );
   const otherSources = m.sources.filter((s) => !rows.some((r) => r.source === s.id));
+  const secondaryMetrics = secondaryMetricsOf(m);
+  const runsForExport = board ? comparableRuns(view, board.state) : [];
+  const lowerIsBetterForExport =
+    board?.state.study?.metric === m.comparison.baseline?.metric &&
+    board?.state.study?.metricUnit === m.comparison.baseline?.unit
+      ? board?.state.study?.metricDirection === "lower_is_better"
+      : undefined;
+  const exportBar = (
+    <StudyExportBar
+      view={view}
+      runs={runsForExport}
+      secondaryMetrics={secondaryMetrics}
+      lowerIsBetter={lowerIsBetterForExport}
+      markdown={document?.markdown}
+      ko={ko}
+    />
+  );
   return (
     <article
       lang={ko ? "ko" : "en"}
@@ -657,6 +689,7 @@ export function StudyReader({
             reason={<AssessmentReason view={view} board />}
             reading={reading}
             limits={limits}
+            actions={exportBar}
           >
             <Comparison view={view} board={board} sourceLink={sourceLink} inspect={inspect} />
           </ResultSummary>,
@@ -668,7 +701,13 @@ export function StudyReader({
         createPortal(<ReviewHandoff summary document={document} />, reviewTarget)}
       {(!board?.target || hitLine === 1) && (
         <header className="space-y-2">
-          {current && document && !board && <ReviewHandoff document={document} />}
+          {current && document && !board && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <ReviewHandoff document={document} />
+              {exportBar}
+            </div>
+          )}
+          {(!current || !document) && !board && exportBar}
           {m.synthetic && !board ? (
             <p className="text-reading font-semibold text-warning-foreground">
               {ko ? "데모 · 합성 연구 데이터" : "DEMO · Synthetic study data"}

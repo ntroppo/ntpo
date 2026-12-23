@@ -1,0 +1,109 @@
+import { useState } from "react";
+import type { ResearchStudyRun, StudyView } from "@ntpo/contracts";
+import { Button } from "~/components/ui/button";
+import { buildStandaloneHtmlReport, buildStudyCsv, downloadBlob } from "./studyReportExport";
+import type { SecondaryMetricView } from "../study/studyStats";
+
+function slugify(question: string): string {
+  const clean = question
+    .toLowerCase()
+    .replace(/[^a-z0-9가-힣]+/gu, "-")
+    .replace(/^-+|-+$/gu, "")
+    .slice(0, 48);
+  return clean || "ntpo-study-report";
+}
+
+export function StudyExportBar({
+  view,
+  runs,
+  secondaryMetrics,
+  lowerIsBetter,
+  markdown,
+  ko,
+}: {
+  readonly view: StudyView;
+  readonly runs: ReadonlyArray<ResearchStudyRun>;
+  readonly secondaryMetrics: ReadonlyArray<SecondaryMetricView>;
+  readonly lowerIsBetter?: boolean | undefined;
+  readonly markdown?: string | undefined;
+  readonly ko: boolean;
+}) {
+  const [status, setStatus] = useState<"" | "html" | "csv" | "md">("");
+
+  const flash = (next: "html" | "csv" | "md") => {
+    setStatus(next);
+    window.setTimeout(() => setStatus((prev) => (prev === next ? "" : prev)), 2200);
+  };
+
+  const baseName = slugify(view.material.question);
+
+  const exportHtml = () => {
+    const html = buildStandaloneHtmlReport({
+      view,
+      runs,
+      secondaryMetrics,
+      lowerIsBetter,
+      ko,
+    });
+    downloadBlob(html, `${baseName}.html`, "text/html;charset=utf-8");
+    flash("html");
+  };
+
+  const exportCsv = () => {
+    const csv = buildStudyCsv({ view, runs, secondaryMetrics });
+    downloadBlob(csv, `${baseName}.csv`, "text/csv;charset=utf-8");
+    flash("csv");
+  };
+
+  const copyMarkdown = () => {
+    const text =
+      markdown?.trim() ||
+      [
+        `# ${view.material.question}`,
+        "",
+        view.material.interpretation,
+        "",
+        view.material.limitation,
+      ].join("\n");
+    void navigator.clipboard?.writeText(text).then(() => flash("md"));
+  };
+
+  return (
+    <div
+      role="group"
+      aria-label={ko ? "보고서 내보내기" : "Export report"}
+      className="flex flex-wrap items-center gap-1"
+    >
+      <Button type="button" size="sm" variant="outline" onClick={exportHtml}>
+        {status === "html"
+          ? ko
+            ? "HTML 저장됨"
+            : "HTML saved"
+          : ko
+            ? "HTML 보고서"
+            : "HTML report"}
+      </Button>
+      <Button type="button" size="sm" variant="outline" onClick={exportCsv}>
+        {status === "csv" ? (ko ? "CSV 저장됨" : "CSV saved") : "CSV"}
+      </Button>
+      <Button type="button" size="sm" variant="ghost" onClick={copyMarkdown}>
+        {status === "md" ? (ko ? "복사됨" : "Copied") : ko ? "Markdown 복사" : "Copy Markdown"}
+      </Button>
+      <span role="status" aria-live="polite" className="sr-only">
+        {status === "html"
+          ? ko
+            ? "HTML 보고서를 저장했어요."
+            : "HTML report saved."
+          : status === "csv"
+            ? ko
+              ? "CSV 데이터를 저장했어요."
+              : "CSV data saved."
+            : status === "md"
+              ? ko
+                ? "Markdown을 복사했어요."
+                : "Markdown copied."
+              : ""}
+      </span>
+    </div>
+  );
+}

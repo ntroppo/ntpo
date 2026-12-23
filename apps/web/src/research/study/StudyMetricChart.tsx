@@ -1,28 +1,123 @@
 import type { ResearchStudyRun } from "@ntpo/contracts";
 import { useState, type KeyboardEvent } from "react";
+import { Badge } from "~/components/ui/badge";
 import { observeResize } from "~/lib/observeResize";
+import { DeltaBadge } from "./DeltaBadge";
+import {
+  changeLabel,
+  formatNum,
+  jitter,
+  measureText,
+  sampleMean,
+  trendOf,
+  trendWord,
+} from "./studyStats";
 
 export interface BarDatum {
   readonly label: string;
   readonly value: number;
   readonly stdDev?: number | null;
+  readonly sampleCount?: number;
+  readonly samples?: ReadonlyArray<number>;
   readonly accent?: boolean;
 }
 
-function activate(event: KeyboardEvent, action: () => void) {
-  if (event.key !== "Enter" && event.key !== " ") return;
-  event.preventDefault();
-  action();
-}
 const pickable =
   "cursor-pointer outline-none hover:opacity-80 focus-visible:outline-2 focus-visible:outline-ring";
+const focusable = "outline-none focus-visible:outline-2 focus-visible:outline-ring";
 
-function formatNum(value: number): string {
-  if (!Number.isFinite(value)) return "-";
-  const abs = Math.abs(value);
-  if (abs >= 1000) return value.toFixed(1);
-  if (abs >= 10) return Number(value.toFixed(2)).toString();
-  return Number(value.toPrecision(4)).toString();
+function useActiveMark() {
+  const [hovered, setHovered] = useState<number | null>(null);
+  const [focused, setFocused] = useState<number | null>(null);
+  const bind = (index: number, label: string, onSelect?: () => void) => ({
+    role: onSelect ? "button" : "img",
+    tabIndex: 0,
+    "aria-label": label,
+    onPointerEnter: () => setHovered(index),
+    onPointerLeave: () => setHovered(null),
+    onFocus: () => setFocused(index),
+    onBlur: () => setFocused(null),
+    ...(onSelect && {
+      onClick: onSelect,
+      onKeyDown: (event: KeyboardEvent) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        onSelect();
+      },
+    }),
+  });
+  return { active: hovered ?? focused, bind };
+}
+
+const countOf = (bar: BarDatum) => bar.sampleCount ?? bar.samples?.length ?? 0;
+const dotsOf = (bar: BarDatum) => (bar.samples && bar.samples.length >= 2 ? bar.samples : []);
+
+function barDetail(bar: BarDatum, baseline: BarDatum | undefined, unit: string, ko: boolean) {
+  const count = countOf(bar);
+  const samples = dotsOf(bar);
+  const value = measureText(samples.length ? sampleMean(samples) : bar.value, unit, bar.stdDev);
+  const change =
+    baseline && baseline !== bar ? changeLabel(baseline.value, bar.value, unit, ko) : null;
+  return [
+    bar.label,
+    count >= 2 ? `n=${count}` : null,
+    count >= 2 ? `${ko ? "평균" : "mean"} ${value}` : value,
+    samples.length
+      ? `${ko ? "범위" : "range"} ${formatNum(Math.min(...samples))}–${measureText(Math.max(...samples), unit)}`
+      : null,
+    change && (ko ? `기준 대비 ${change}` : `${change} vs baseline`),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function BarSpread({
+  bar,
+  x,
+  mid,
+  spread,
+}: {
+  readonly bar: BarDatum;
+  readonly x: (value: number) => number | string;
+  readonly mid: number;
+  readonly spread: number;
+}) {
+  const sd = bar.stdDev ?? 0;
+  const low = x(bar.value - sd);
+  const high = x(bar.value + sd);
+  const whisker = (
+    <>
+      <line x1={low} x2={high} y1={mid} y2={mid} />
+      <line x1={low} x2={low} y1={mid - 4} y2={mid + 4} />
+      <line x1={high} x2={high} y1={mid - 4} y2={mid + 4} />
+    </>
+  );
+  return (
+    <>
+      {sd > 0 && (
+        <g data-mark="whisker">
+          <g className="stroke-background" strokeWidth={3.5}>
+            {whisker}
+          </g>
+          <g className="stroke-foreground" strokeWidth={1.25}>
+            {whisker}
+          </g>
+        </g>
+      )}
+      {dotsOf(bar).map((value, index) => (
+        <circle
+          // oxlint-disable-next-line react/no-array-index-key -- repeats are positional and may hold equal values
+          key={index}
+          data-mark="sample"
+          cx={x(value)}
+          cy={mid + jitter(index) * spread}
+          r={2.5}
+          className="fill-foreground stroke-background"
+          strokeWidth={1}
+        />
+      ))}
+    </>
+  );
 }
 
 export function StudyBarComparisonSvg({
@@ -42,17 +137,47 @@ export function StudyBarComparisonSvg({
   readonly ko: boolean;
   readonly onSelect?: ((index: number) => void) | undefined;
 }) {
-  const source = ko ? "출처 보기" : "Open source";
-  if (bars.length === 0) return null;
-  const lows = bars.map((b) => b.value - (b.stdDev ?? 0));
-  const highs = bars.map((b) => b.value + (b.stdDev ?? 0));
-  const domainMin = Math.min(0, ...lows);
-  const domainMax = Math.max(0, ...highs);
+  const { active, bind } = useActiveMark();
+  const [baseline, condition] = bars;
+  if (!baseline) return null;
+  const extents = bars.flatMap((bar) => [
+    bar.value - (bar.stdDev ?? 0),
+    bar.value + (bar.stdDev ?? 0),
+    ...dotsOf(bar),
+  ]);
+  const domainMin = Math.min(0, ...extents);
+  const domainMax = Math.max(0, ...extents);
+  const details = bars.map((bar) => barDetail(bar, baseline, unit, ko));
+  const mark = (index: number) =>
+    bind(
+      index,
+      (details[index] ?? "") + (onSelect ? ` · ${ko ? "출처 보기" : "Open source"}` : ""),
+      onSelect && (() => onSelect(index)),
+    );
+  const delta = condition && (
+    <DeltaBadge
+      from={baseline.value}
+      to={condition.value}
+      unit={unit}
+      lowerIsBetter={lowerIsBetter}
+      ko={ko}
+    />
+  );
+  const readout = (
+    <p data-readout className="min-h-9 text-meta text-muted-foreground @sm/comparison:min-h-4.5">
+      {(active !== null && details[active]) ||
+        (ko ? "막대를 가리키면 자세한 값이 보여요." : "Point to a bar for exact values.")}
+    </p>
+  );
   if (board) {
     const scale = Math.max(Math.abs(domainMin), Math.abs(domainMax)) || 1;
     const low = domainMin / scale;
     const span = domainMax / scale - low || 1;
     const x = (value: number) => ((value / scale - low) / span) * 100;
+    const repeated = bars.some((bar) => (bar.stdDev ?? 0) > 0 || countOf(bar) >= 2);
+    const columns = repeated
+      ? "@sm/comparison:grid-cols-[9rem_minmax(0,1fr)_9rem]"
+      : "@sm/comparison:grid-cols-[7rem_minmax(0,1fr)_6rem]";
     return (
       <figure
         aria-label={ko ? "측정값 비교 차트" : "Measured comparison chart"}
@@ -64,23 +189,16 @@ export function StudyBarComparisonSvg({
         {bars.map((bar, index) => (
           <div
             key={bar.accent ? "condition" : "baseline"}
-            className={
-              "grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 text-sm @sm/comparison:grid-cols-[7rem_minmax(0,1fr)_6rem]" +
-              (onSelect ? " rounded-sm " + pickable : "")
-            }
-            {...(onSelect && {
-              role: "button",
-              tabIndex: 0,
-              title: source,
-              "aria-label": `${bar.label} · ${bar.value} ${unit} · ${source}`,
-              onClick: () => onSelect(index),
-              onKeyDown: (event: KeyboardEvent) => activate(event, () => onSelect(index)),
-            })}
+            className={`grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-sm text-sm ${columns} ${onSelect ? pickable : focusable}`}
+            {...mark(index)}
           >
-            <span>{bar.label}</span>
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+              {bar.label}
+              {countOf(bar) >= 2 && <Badge variant="secondary">n={countOf(bar)}</Badge>}
+            </span>
             <svg
               aria-hidden
-              className="col-span-2 row-start-2 h-3.5 w-full @sm/comparison:col-span-1 @sm/comparison:col-start-2 @sm/comparison:row-start-1"
+              className={`col-span-2 row-start-2 w-full overflow-visible @sm/comparison:col-span-1 @sm/comparison:col-start-2 @sm/comparison:row-start-1 ${repeated ? "h-6" : "h-3.5"}`}
             >
               <rect width="100%" height="100%" rx="3" className="fill-muted/60" />
               <rect
@@ -98,12 +216,17 @@ export function StudyBarComparisonSvg({
                   className="stroke-muted-foreground"
                 />
               )}
+              <BarSpread bar={bar} x={(value) => x(value) + "%"} mid={12} spread={17} />
             </svg>
             <span className="text-end font-semibold">
-              {bar.value} {unit}
+              {bar.stdDev ? measureText(bar.value, unit, bar.stdDev) : `${bar.value} ${unit}`}
             </span>
           </div>
         ))}
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+          <div className="min-w-0 flex-1">{readout}</div>
+          {delta}
+        </div>
       </figure>
     );
   }
@@ -118,47 +241,21 @@ export function StudyBarComparisonSvg({
   const toX = (v: number) => labelW + ((v - domainMin) / span) * plotW;
   const zeroX = toX(0);
 
-  const baseline = bars[0]?.value;
-  const condition = bars[1]?.value;
-  const pct =
-    baseline != null && condition != null && baseline !== 0
-      ? ((condition - baseline) / Math.abs(baseline)) * 100
-      : null;
-  const improved =
-    baseline != null && condition != null && baseline !== condition
-      ? lowerIsBetter !== undefined
-        ? condition < baseline === lowerIsBetter
-        : undefined
-      : undefined;
-
   return (
     <figure
       aria-label={ko ? "측정값 비교 차트" : "Measured comparison chart"}
-      className="my-3 py-2 tabular-nums"
+      className="@container/comparison my-3 py-2 tabular-nums"
     >
       <figcaption className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2 text-meta">
         <span className="font-semibold text-foreground">
           {metric} {unit ? `(${unit})` : ""}
         </span>
-        {pct !== null && Number.isFinite(pct) ? (
-          <span
-            className={
-              improved === true
-                ? "font-medium text-success-foreground"
-                : improved === false
-                  ? "font-medium text-destructive-foreground"
-                  : "text-muted-foreground"
-            }
-          >
-            {pct > 0 ? "+" : ""}
-            {pct.toFixed(1)}%
-          </span>
-        ) : null}
+        {delta}
       </figcaption>
       <svg
         viewBox={`0 0 ${width} ${height}`}
         className="h-auto w-full overflow-visible"
-        role={onSelect ? "group" : "img"}
+        role="group"
         aria-label={`${metric} (${unit})`}
       >
         <line
@@ -173,34 +270,32 @@ export function StudyBarComparisonSvg({
           const y = padTop + index * rowH;
           const x1 = toX(Math.min(0, bar.value));
           const x2 = toX(Math.max(0, bar.value));
-          const barW = Math.max(2, x2 - x1);
           const midY = y + 9;
-          const sd = bar.stdDev ?? null;
-          const labelText = bar.label.length > 14 ? bar.label.slice(0, 13) + "…" : bar.label;
+          const count = countOf(bar);
           return (
             <g
               key={`${bar.accent ? "exp" : "base"}-${bar.label}`}
-              {...(onSelect && {
-                role: "button",
-                tabIndex: 0,
-                className: pickable,
-                "aria-label": `${bar.label} · ${formatNum(bar.value)} ${unit} · ${source}`,
-                onClick: () => onSelect(index),
-                onKeyDown: (event: KeyboardEvent) => activate(event, () => onSelect(index)),
-              })}
+              className={onSelect ? pickable : focusable}
+              {...mark(index)}
             >
-              <title>
-                {bar.label}: {formatNum(bar.value)} {unit}
-                {sd !== null ? ` (±${formatNum(sd)})` : ""}
-              </title>
               <text
                 x={labelW - 8}
                 y={midY + 4}
                 textAnchor="end"
                 className="fill-muted-foreground text-2xs"
               >
-                {labelText}
+                {bar.label.length > 14 ? bar.label.slice(0, 13) + "…" : bar.label}
               </text>
+              {count >= 2 && (
+                <text
+                  x={labelW - 8}
+                  y={midY + 15}
+                  textAnchor="end"
+                  className="fill-muted-foreground text-3xs"
+                >
+                  n={count}
+                </text>
+              )}
               <rect
                 x={labelW}
                 y={y + 2}
@@ -212,43 +307,36 @@ export function StudyBarComparisonSvg({
               <rect
                 x={x1}
                 y={y + 2}
-                width={barW}
+                width={Math.max(2, x2 - x1)}
                 height={14}
                 rx={3}
                 className={bar.accent ? "fill-info" : "fill-muted-foreground/45"}
               />
-              {sd !== null && sd > 0 ? (
-                <g className="stroke-foreground" strokeWidth={1.25}>
-                  <line x1={toX(bar.value - sd)} y1={midY} x2={toX(bar.value + sd)} y2={midY} />
-                  <line
-                    x1={toX(bar.value - sd)}
-                    y1={midY - 4}
-                    x2={toX(bar.value - sd)}
-                    y2={midY + 4}
-                  />
-                  <line
-                    x1={toX(bar.value + sd)}
-                    y1={midY - 4}
-                    x2={toX(bar.value + sd)}
-                    y2={midY + 4}
-                  />
-                </g>
-              ) : null}
+              <BarSpread bar={bar} x={toX} mid={midY} spread={12} />
               <text
                 x={labelW + plotW + 8}
                 y={midY + 4}
                 textAnchor="start"
                 className="fill-foreground text-2xs font-semibold"
               >
-                {formatNum(bar.value)}
-                {sd !== null ? ` ±${formatNum(sd)}` : ""}
+                {measureText(bar.value, "", bar.stdDev)}
               </text>
             </g>
           );
         })}
       </svg>
+      {readout}
     </figure>
   );
+}
+
+function formatRunTime(time: number, ko: boolean) {
+  const date = new Date(time);
+  if (!Number.isFinite(date.getTime())) return ko ? "시각 알 수 없음" : "Time unknown";
+  return new Intl.DateTimeFormat(ko ? "ko-KR" : "en-US", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date);
 }
 
 export function StudyProgressionSvg({
@@ -256,6 +344,7 @@ export function StudyProgressionSvg({
   activeRunId,
   metric,
   unit,
+  lowerIsBetter,
   ko,
   board = false,
   onSelectRun,
@@ -266,10 +355,12 @@ export function StudyProgressionSvg({
   readonly activeRunId: string;
   readonly metric: string;
   readonly unit: string;
+  readonly lowerIsBetter?: boolean | undefined;
   readonly ko: boolean;
 }) {
   // Match SVG coordinates to the board width so text stays legible in split views.
   const [measured, setMeasured] = useState(420);
+  const { active, bind } = useActiveMark();
   const measure = (node: HTMLElement | null) => {
     if (!node) return;
     return observeResize(node, ([entry]) => {
@@ -293,16 +384,18 @@ export function StudyProgressionSvg({
   const maxY = rawMax + pad;
   const spanY = maxY - minY || 1;
 
+  const reference = ordered.find((r) => r.status === "completed" && r.baselineValue != null);
+  const referenceValue = reference?.baselineValue ?? null;
   const width = board ? measured : 420;
   const height = board ? 180 : 148;
   const left = board && Math.max(formatNum(rawMin).length, formatNum(rawMax).length) > 4 ? 76 : 48;
-  const right = board ? 24 : 18;
+  const right = referenceValue === null ? (board ? 24 : 18) : ko ? 40 : 60;
   const top = 14;
   const bottom = 26;
   const plotW = width - left - right;
   const plotH = height - top - bottom;
-  const toX = (i: number) =>
-    left + (ordered.length === 1 ? plotW / 2 : (i / (ordered.length - 1)) * plotW);
+  const step = plotW / (ordered.length - 1);
+  const toX = (i: number) => left + i * step;
   const toY = (v: number) => top + plotH - ((v - minY) / spanY) * plotH;
 
   const linePath = (pick: (r: ResearchStudyRun) => number | null) => {
@@ -328,11 +421,44 @@ export function StudyProgressionSvg({
   const every = board
     ? Math.max(1, Math.ceil(((ordered.length - 1) * 46) / Math.max(1, plotW)))
     : 1;
+  const points = ordered.map((run, i) => {
+    const { baselineValue: from, conditionValue: to } = run;
+    const paired = from != null && to != null && run.status === "completed";
+    const trend = paired ? trendOf(from, to, lowerIsBetter) : "neutral";
+    const round = board && ko ? i + 1 + "회" : "R" + (i + 1);
+    const value = (v: number | null) => (v == null ? (ko ? "없음" : "none") : formatNum(v));
+    const change = from != null && to != null ? changeLabel(from, to, unit, ko) : null;
+    const word = trendWord(trend, ko);
+    const detail = [
+      round,
+      run.conditionLabel,
+      `${value(from)} → ${value(to)}${unit ? " " + unit : ""}`,
+      change && word ? `${change} (${word})` : change,
+      formatRunTime(run.startedAt, ko),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return { run, trend, round, detail };
+  });
+  const legend = [
+    { label: ko ? (board ? "기준선" : "기준") : "Baseline", dot: "bg-muted-foreground/60" },
+    { label: ko ? "실험" : "Experiment", dot: "bg-info" },
+    ...(["better", "worse"] as const).flatMap((trend) =>
+      points.some((point) => point.trend === trend)
+        ? [
+            {
+              label: ko ? (trend === "better" ? "개선" : "악화") : trendWord(trend, ko),
+              dot: trend === "better" ? "bg-success" : "bg-destructive",
+            },
+          ]
+        : [],
+    ),
+  ];
   return (
     <figure
       ref={board ? measure : undefined}
       aria-label={ko ? "라운드별 측정 추이" : "Multi-run metric progression"}
-      className={board ? "mb-2 tabular-nums" : "my-3 py-2 tabular-nums"}
+      className={"@container/comparison tabular-nums " + (board ? "mb-2" : "my-3 py-2")}
     >
       <figcaption className="mb-1 flex flex-wrap items-center justify-between gap-2 text-meta">
         <span className={board ? "text-reading font-semibold" : "font-semibold text-foreground"}>
@@ -342,25 +468,23 @@ export function StudyProgressionSvg({
         <span
           className={
             board
-              ? "flex items-center gap-3 text-detail text-muted-foreground"
-              : "flex items-center gap-3 text-2xs text-muted-foreground"
+              ? "flex flex-wrap items-center gap-x-3 text-detail text-muted-foreground"
+              : "flex flex-wrap items-center gap-x-3 text-2xs text-muted-foreground"
           }
         >
-          <span className="inline-flex items-center gap-1">
-            <span className="inline-block h-2 w-2 rounded-full bg-muted-foreground/60" />
-            {ko ? (board ? "기준선" : "기준") : "Baseline"}
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="inline-block h-2 w-2 rounded-full bg-info" />
-            {ko ? "실험" : "Experiment"}
-          </span>
+          {legend.map((item) => (
+            <span key={item.dot} className="inline-flex items-center gap-1">
+              <span className={"inline-block h-2 w-2 rounded-full " + item.dot} />
+              {item.label}
+            </span>
+          ))}
         </span>
       </figcaption>
       <svg
         viewBox={`0 0 ${width} ${height}`}
         height={board ? height : undefined}
         className={board ? "w-full" : "h-auto w-full"}
-        role={onSelectRun ? "group" : "img"}
+        role="group"
         aria-label={board ? metric + " (" + unit + ")" : undefined}
       >
         {ticks
@@ -390,77 +514,108 @@ export function StudyProgressionSvg({
               </text>
             </g>
           ))}
+        {referenceValue !== null && (
+          <g data-mark="baseline-reference">
+            <line
+              x1={left}
+              x2={width - right}
+              y1={toY(referenceValue)}
+              y2={toY(referenceValue)}
+              className="stroke-muted-foreground"
+              strokeDasharray="6 4"
+              strokeWidth={1}
+            />
+            <text
+              x={width - right + 9}
+              y={toY(referenceValue) + 4}
+              className={
+                board ? "fill-muted-foreground text-meta" : "fill-muted-foreground text-3xs"
+              }
+            >
+              {ko ? "기준" : "Baseline"}
+            </text>
+          </g>
+        )}
         {basePath ? (
           <path
             d={basePath}
             fill="none"
             className="stroke-muted-foreground/60"
             strokeWidth={1.75}
-            strokeDasharray="4 3"
           />
         ) : null}
         {condPath ? (
           <path d={condPath} fill="none" className="stroke-info" strokeWidth={2} />
         ) : null}
-        {ordered.map((r, i) => {
+        {points.map(({ run, trend, round, detail }, i) => {
           const x = toX(i);
-          const active = r.runId === activeRunId;
+          const current = run.runId === activeRunId;
           const last = ordered.length - 1;
-          const round = board && ko ? i + 1 + "회" : "R" + (i + 1);
+          const hit = Math.min(step, 48);
           return (
             <g
-              key={r.runId}
-              {...(onSelectRun && {
-                role: "button",
-                tabIndex: 0,
-                className: pickable,
-                "aria-label": `${round} · ${r.conditionLabel} · ${ko ? "실행 기록 보기" : "Open run record"}`,
-                onClick: () => onSelectRun(r),
-                onKeyDown: (event: KeyboardEvent) => activate(event, () => onSelectRun(r)),
-              })}
+              key={run.runId}
+              className={onSelectRun ? pickable : focusable}
+              {...bind(
+                i,
+                detail + (onSelectRun ? ` · ${ko ? "실행 기록 보기" : "Open run record"}` : ""),
+                onSelectRun && (() => onSelectRun(run)),
+              )}
             >
+              <rect
+                x={x - hit / 2}
+                y={top}
+                width={hit}
+                height={plotH}
+                className={active === i ? "fill-muted-foreground/10" : "fill-transparent"}
+              />
               {(i === 0 || i === last || (i % every === 0 && last - i >= every)) && (
                 <text
                   x={x}
                   y={height - 8}
                   textAnchor="middle"
                   className={
-                    (active ? "fill-foreground font-semibold " : "fill-muted-foreground ") +
+                    (current ? "fill-foreground font-semibold " : "fill-muted-foreground ") +
                     (board ? "text-meta" : "text-3xs")
                   }
                 >
                   {round}
                 </text>
               )}
-              {r.baselineValue != null ? (
+              {run.baselineValue != null ? (
                 <circle
                   cx={x}
-                  cy={toY(r.baselineValue)}
-                  r={active ? 4 : 3}
+                  cy={toY(run.baselineValue)}
+                  r={current ? 4 : 3}
                   className="fill-muted-foreground/60"
-                >
-                  <title>
-                    {round} ({r.conditionLabel}) {board && ko ? "기준선" : "baseline"}:{" "}
-                    {formatNum(r.baselineValue)} {unit}
-                  </title>
-                </circle>
+                />
               ) : null}
-              {r.conditionValue != null ? (
+              {run.conditionValue != null ? (
                 <circle
+                  data-trend={trend}
                   cx={x}
-                  cy={toY(r.conditionValue)}
-                  r={active ? 4.5 : 3.2}
-                  className="fill-info"
-                >
-                  <title>
-                    {round} ({r.conditionLabel}): {formatNum(r.conditionValue)} {unit}
-                  </title>
-                </circle>
+                  cy={toY(run.conditionValue)}
+                  r={current ? 4.5 : 3.5}
+                  strokeWidth={1}
+                  className={
+                    trend === "better"
+                      ? "fill-success stroke-background"
+                      : trend === "worse"
+                        ? "fill-destructive stroke-background"
+                        : run.status === "completed"
+                          ? "fill-info stroke-background"
+                          : "fill-background stroke-info"
+                  }
+                />
               ) : null}
             </g>
           );
         })}
       </svg>
+      <p data-readout className="min-h-9 text-meta text-muted-foreground @sm/comparison:min-h-4.5">
+        {(active !== null && points[active]?.detail) ||
+          (ko ? "회차를 가리키면 자세한 값이 보여요." : "Point to a run for exact values.")}
+      </p>
     </figure>
   );
 }
