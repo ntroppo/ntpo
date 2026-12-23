@@ -274,6 +274,6 @@ it("renders sample spread and secondary guardrail metrics in markdown", () => {
     3,
   );
   assert.include(withStats, "Statistical summary: 95% CI");
-  assert.include(withStats, "Welch p = < 0.001");
+  assert.include(withStats, "Welch p < 0.001");
   assert.include(withStats, "Hedges' g =");
 });

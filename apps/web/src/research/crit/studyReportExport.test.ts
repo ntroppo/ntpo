@@ -149,7 +149,7 @@ describe("studyReportExport", () => {
     } as unknown as StudyView;
     const htmlWithStats = buildStandaloneHtmlReport({ view: multiSampleView, runs: [], ko: false });
     expect(htmlWithStats).toContain("95% CI");
-    expect(htmlWithStats).toContain("Welch p =");
+    expect(htmlWithStats).toContain("Welch p &lt; 0.001");
     expect(htmlWithStats).toContain("Hedges' g =");
     const runs = [
       { startedAt: 1, baselineValue: 100, conditionValue: 85 },
@@ -216,6 +216,46 @@ describe("studyReportExport", () => {
     expect(tex).toContain("p95\\_ms (ms) & 100 $\\pm$ 4 & 70 $\\pm$ 2 & -30\\% \\\\");
     expect(tex).toContain("accuracy (\\%) [pass]");
     expect(tex).toContain("% 95% CI");
-    expect(tex).toContain("Welch p =");
+    expect(tex).toContain("Welch p < 0.001");
+  });
+
+  it("includes print/PDF CSS and KPI cards without scripts, and omits delta when incomparable", () => {
+    const html = buildStandaloneHtmlReport({ view, runs: [], ko: true });
+    expect(html).toContain("@media print");
+    expect(html).toContain("@page");
+    expect(html).toContain("break-inside: avoid");
+    expect(html).toContain("kpi-grid");
+    expect(html).toContain("변화량 (Δ)");
+    expect(html).not.toContain("<script>");
+
+    const incomparableView = {
+      ...view,
+      comparable: false,
+      material: {
+        ...view.material,
+        comparison: {
+          ...view.material.comparison,
+          compatible: false,
+          baseline: {
+            ...view.material.comparison.baseline!,
+            stdDev: 4,
+            sampleCount: 5,
+            samples: [95, 98, 100, 102, 105],
+          },
+          condition: {
+            ...view.material.comparison.condition!,
+            stdDev: 2,
+            sampleCount: 5,
+            samples: [68, 69, 70, 71, 72],
+          },
+        },
+      },
+    } as unknown as StudyView;
+    const incompHtml = buildStandaloneHtmlReport({ view: incomparableView, runs: [], ko: true });
+    expect(incompHtml).toContain("kpi-grid");
+    expect(incompHtml).not.toContain("변화량 (Δ)");
+    expect(incompHtml).not.toContain("Δ ");
+    expect(incompHtml).not.toContain("Welch p");
+    expect(incompHtml).not.toContain("<script>");
   });
 });

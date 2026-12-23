@@ -1,3 +1,4 @@
+import { setNtpoRuntimeFeatureOverride } from "@ntpo/shared/ntpoFeatures";
 import { SingleBoardClose } from "~/components/SingleBoardHeader";
 import { localTarget, captureBoard, liveStudyFixture } from "./researchBoard.testkit";
 import { RegistryContext } from "@effect/atom-react";
@@ -464,6 +465,8 @@ it("reopens a snapshot as a fresh draft and rejects embedded execution settings"
 });
 
 it("saves project roles locally without persisting selected journal text", async () => {
+  setNtpoRuntimeFeatureOverride("inAppBot", true);
+  using _bot = { [Symbol.dispose]: () => setNtpoRuntimeFeatureOverride("inAppBot", undefined) };
   using _locale = researchLocaleScope("ko");
   const shell = setup({
     reports: true,

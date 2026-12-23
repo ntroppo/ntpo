@@ -1,4 +1,4 @@
-import { computeWelchComparison, formatPValue } from "@ntpo/shared/studyInference";
+import { computeWelchComparison, formatWelchP } from "@ntpo/shared/studyInference";
 import { metricLabel } from "../i18n";
 import { nextExperimentRequest, nextExperimentQuestion } from "../study/nextExperiment";
 import {
@@ -126,7 +126,7 @@ export function buildNextRoundPrompt(view: StudyView, state: ResearchStudyState,
   const unitSuffix = pair ? (pair.unit === "%" ? "%" : pair.unit ? ` ${pair.unit}` : "") : "";
   const statsLine = inference
     ? (ko ? "통계 요약 · " : "Statistics · ") +
-      `n=${inference.nBaseline}/${inference.nCondition}, 95% CI ${signed(inference.ciLow)} ~ ${signed(inference.ciHigh)}${unitSuffix}, Welch p=${formatPValue(inference.pValue)}` +
+      `n=${inference.nBaseline}/${inference.nCondition}, 95% CI ${signed(inference.ciLow)} ~ ${signed(inference.ciHigh)}${unitSuffix}, ${formatWelchP(inference.pValue)}` +
       (inference.hedgesG !== null ? `, Hedges' g=${Math.abs(inference.hedgesG).toFixed(2)}` : "")
     : "";
   const secondary = secondaryMetricsOf(view.material);

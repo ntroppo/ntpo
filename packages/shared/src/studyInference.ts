@@ -196,3 +196,8 @@ export function formatPValue(p: number): string {
   if (p < 0.01) return p.toFixed(3);
   return p.toFixed(2);
 }
+
+export function formatWelchP(p: number): string {
+  const value = formatPValue(p);
+  return value.startsWith("<") ? `Welch p ${value}` : `Welch p = ${value}`;
+}

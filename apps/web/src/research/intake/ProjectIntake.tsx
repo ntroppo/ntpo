@@ -478,21 +478,9 @@ function ProjectReview({
                   <BookOpenIcon />
                   <span className="text-sm">{ko ? "저장한 보고서" : "Saved reports"}</span>
                 </Button>
-              </div>
-              <div className="flex min-w-0 items-center gap-2">
-                <Input
-                  size="lg"
-                  className="min-w-0 flex-1"
-                  type="search"
-                  aria-label={ko ? "자료 검색" : "Find sources"}
-                  disabled={busy}
-                  value={query}
-                  onChange={(e) => search(e.target.value)}
-                  placeholder={ko ? "파일명 또는 폴더로 검색" : "File or folder name"}
-                />
                 <Button
                   variant="ghost-muted"
-                  size="icon-lg"
+                  size="icon-sm"
                   aria-label={ko ? "자료 새로고침" : "Refresh files"}
                   disabled={busy || results.isPending}
                   onClick={results.refresh}
@@ -500,6 +488,16 @@ function ProjectReview({
                   <RefreshCwIcon />
                 </Button>
               </div>
+              <Input
+                size="lg"
+                className="w-full min-w-0"
+                type="search"
+                aria-label={ko ? "자료 검색" : "Find sources"}
+                disabled={busy}
+                value={query}
+                onChange={(e) => search(e.target.value)}
+                placeholder={ko ? "파일명 또는 폴더로 검색" : "File or folder name"}
+              />
             </div>
             {results.isPending ? (
               <p role="status" className="text-detail">

@@ -98,7 +98,7 @@ describe("buildNextRoundPrompt", () => {
 
     const koPrompt = buildNextRoundPrompt(rich, state, true);
     expect(koPrompt).toContain("통계 요약 · n=5/5");
-    expect(koPrompt).toContain("Welch p=< 0.001");
+    expect(koPrompt).toContain("Welch p < 0.001");
     expect(koPrompt).toContain("보조·보호 지표 · accuracy: 96.4% → 93.8% (보호 조건 >= 95% 미달)");
 
     const enPrompt = buildNextRoundPrompt(rich, state, false);

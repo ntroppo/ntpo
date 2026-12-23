@@ -7,6 +7,7 @@ import {
   buildStudyCsv,
   buildStudyLatexTable,
   downloadBlob,
+  printHtmlReport,
 } from "./studyReportExport";
 import type { SecondaryMetricView } from "../study/studyStats";
 
@@ -34,9 +35,9 @@ export function StudyExportBar({
   readonly markdown?: string | undefined;
   readonly ko: boolean;
 }) {
-  const [status, setStatus] = useState<"" | "html" | "svg" | "csv" | "md" | "latex">("");
+  const [status, setStatus] = useState<"" | "html" | "print" | "svg" | "csv" | "md" | "latex">("");
 
-  const flash = (next: "html" | "svg" | "csv" | "md" | "latex") => {
+  const flash = (next: "html" | "print" | "svg" | "csv" | "md" | "latex") => {
     setStatus(next);
     window.setTimeout(() => setStatus((prev) => (prev === next ? "" : prev)), 2200);
   };
@@ -54,6 +55,17 @@ export function StudyExportBar({
     });
     downloadBlob(html, `${baseName}.html`, "text/html;charset=utf-8");
     flash("html");
+  };
+
+  const printReport = () => {
+    const html = buildStandaloneHtmlReport({
+      view,
+      runs,
+      secondaryMetrics,
+      lowerIsBetter,
+      ko,
+    });
+    if (printHtmlReport(html)) flash("print");
   };
 
   const exportSvg = () => {
@@ -101,6 +113,15 @@ export function StudyExportBar({
             ? "HTML 보고서"
             : "HTML report"}
       </Button>
+      <Button type="button" size="sm" variant="outline" onClick={printReport}>
+        {status === "print"
+          ? ko
+            ? "인쇄 준비됨"
+            : "Print ready"
+          : ko
+            ? "인쇄 / PDF"
+            : "Print / PDF"}
+      </Button>
       {chartSvg && (
         <Button type="button" size="sm" variant="outline" onClick={exportSvg}>
           {status === "svg" ? (ko ? "SVG 저장됨" : "SVG saved") : ko ? "SVG 차트" : "SVG chart"}
@@ -126,7 +147,11 @@ export function StudyExportBar({
           ? ko
             ? "HTML 보고서를 저장했어요."
             : "HTML report saved."
-          : status === "svg"
+          : status === "print"
+            ? ko
+              ? "인쇄 창을 열었어요."
+              : "Print dialog opened."
+            : status === "svg"
             ? ko
               ? "SVG 차트를 저장했어요."
               : "SVG chart saved."

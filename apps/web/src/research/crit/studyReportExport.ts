@@ -1,5 +1,5 @@
 import type { ResearchStudyRun, StudyView } from "@ntpo/contracts";
-import { computeWelchComparison, formatPValue } from "../study/studyInference";
+import { computeWelchComparison, formatWelchP } from "../study/studyInference";
 import {
   changeLabel,
   formatNum,
@@ -343,6 +343,30 @@ export function buildStandaloneHtmlReport({
         )
       : "";
   const progressionHtml = runs.length >= 2 ? renderProgressionSvg(runs, unit) : "";
+  const kpiCards: string[] = [];
+  if (baseline?.value != null) {
+    const nNote = baseStats.sampleCount > 1 ? ` (n=${baseStats.sampleCount})` : "";
+    kpiCards.push(
+      `<div class="kpi-card"><div class="kpi-label">${escapeHtml(baseline.condition)}${escapeHtml(nNote)}</div><div class="kpi-val">${escapeHtml(measureText(baseline.value, unit, baseStats.stdDev))}</div></div>`,
+    );
+  }
+  if (condition?.value != null) {
+    const nNote = condStats.sampleCount > 1 ? ` (n=${condStats.sampleCount})` : "";
+    kpiCards.push(
+      `<div class="kpi-card"><div class="kpi-label">${escapeHtml(condition.condition)}${escapeHtml(nNote)}</div><div class="kpi-val">${escapeHtml(measureText(condition.value, unit, condStats.stdDev))}</div></div>`,
+    );
+  }
+  if (canCompare && delta) {
+    kpiCards.push(
+      `<div class="kpi-card"><div class="kpi-label">${ko ? "변화량 (Δ)" : "Change (Δ)"}</div><div class="kpi-val">${escapeHtml(delta)}</div></div>`,
+    );
+  }
+  if (kpiCards.length > 0 && view.proposal.target) {
+    kpiCards.push(
+      `<div class="kpi-card"><div class="kpi-label">${ko ? "실행 대상" : "Target"}</div><div class="kpi-val">${escapeHtml(view.proposal.target)}</div></div>`,
+    );
+  }
+  const kpiHtml = kpiCards.length ? `<div class="kpi-grid">${kpiCards.join("")}</div>` : "";
   const inference =
     canCompare && baseline?.value != null && condition?.value != null
       ? computeWelchComparison(
@@ -353,7 +377,7 @@ export function buildStandaloneHtmlReport({
   const statsHtml = inference
     ? `<p class="meta">95% CI ${escapeHtml(
         `${inference.ciLow > 0 ? "+" : ""}${formatNum(inference.ciLow)} ~ ${inference.ciHigh > 0 ? "+" : ""}${formatNum(inference.ciHigh)}${unit && unit !== "%" ? " " + unit : unit}`,
-      )} · Welch p = ${escapeHtml(formatPValue(inference.pValue))} (df=${inference.df.toFixed(1)})${
+      )} · ${escapeHtml(formatWelchP(inference.pValue))} (df=${inference.df.toFixed(1)})${
         inference.hedgesG !== null ? ` · Hedges' g = ${Math.abs(inference.hedgesG).toFixed(2)}` : ""
       }</p>`
     : "";
@@ -363,7 +387,7 @@ export function buildStandaloneHtmlReport({
         .map((s) => {
           const u = s.unit ?? "";
           const g = s.guardrail
-            ? `${escapeHtml(s.guardrail.operator)} ${escapeHtml(String(s.guardrail.threshold))} ${escapeHtml(u)} (${s.guardrail.passed === true ? (ko ? "통과" : "Pass") : s.guardrail.passed === false ? (ko ? "미달" : "Fail") : ko ? "미측정" : "Missing"})`
+            ? `${escapeHtml(s.guardrail.operator)} ${escapeHtml(String(s.guardrail.threshold))}${u === "%" ? "%" : u ? ` ${escapeHtml(u)}` : ""} (${s.guardrail.passed === true ? (ko ? "통과" : "Pass") : s.guardrail.passed === false ? (ko ? "미달" : "Fail") : ko ? "미측정" : "Missing"})`
             : "-";
           return `<tr><td>${escapeHtml(s.metric)}</td><td>${s.baseline != null ? escapeHtml(measureText(s.baseline, u, s.baselineStdDev)) : "-"}</td><td>${s.condition != null ? escapeHtml(measureText(s.condition, u, s.conditionStdDev)) : "-"}</td><td>${g}</td></tr>`;
         })
@@ -397,8 +421,21 @@ export function buildStandaloneHtmlReport({
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e2e8f0; }
   th { background: #f8fafc; font-weight: 600; }
   .meta { color: #64748b; font-size: 0.85rem; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 18px 0 6px; }
+  .kpi-card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; background: #f8fafc; }
+  .kpi-label { font-size: 0.75rem; color: #64748b; margin-bottom: 2px; }
+  .kpi-val { font-size: 1.05rem; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; }
   code { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.82rem; }
   footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #e2e8f0; color: #64748b; font-size: 0.8rem; }
+  @page { margin: 16mm 14mm; }
+  @media print {
+    body { max-width: none; padding: 0; font-size: 10.5pt; color: #0f172a; background: #ffffff; }
+    section, table, svg, .kpi-grid, .kpi-card { break-inside: avoid; page-break-inside: avoid; }
+    h1, h2 { break-after: avoid; page-break-after: avoid; }
+    .badge, .kpi-card { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .badge { border: 1px solid currentColor; }
+    footer { margin-top: 20px; }
+  }
 </style>
 </head>
 <body>
@@ -407,6 +444,7 @@ export function buildStandaloneHtmlReport({
     <p><span class="badge ${escapeHtml(view.assessment)}">${escapeHtml(assessmentLabel(view.assessment, ko))}</span>${delta ? ` <strong style="margin-left:8px">Δ ${escapeHtml(delta)}</strong>` : ""}</p>
     <p class="meta">${ko ? "실행 상태" : "Execution"}: ${escapeHtml(m.execution)} · ${ko ? "대상" : "Target"}: ${escapeHtml(view.proposal.target)}</p>
   </header>
+  ${kpiHtml}
   <section>
     <h2>${ko ? "결과 해석" : "Interpretation"}</h2>
     <p>${escapeHtml(m.interpretation)}</p>
@@ -612,7 +650,7 @@ export function buildStudyLatexTable({
     ? "지표 & 기준선 & 실험 & $\\Delta$ \\\\"
     : "Metric & Baseline & Condition & $\\Delta$ \\\\";
   const comment = inf
-    ? `% 95% CI ${inf.ciLow > 0 ? "+" : ""}${formatNum(inf.ciLow)} to ${inf.ciHigh > 0 ? "+" : ""}${formatNum(inf.ciHigh)}${unit ? " " + escapeLatex(unit) : ""}, Welch p = ${formatPValue(inf.pValue)} (df=${inf.df.toFixed(1)})${inf.hedgesG !== null ? `, Hedges' g = ${Math.abs(inf.hedgesG).toFixed(2)}` : ""}\n`
+    ? `% 95% CI ${inf.ciLow > 0 ? "+" : ""}${formatNum(inf.ciLow)} to ${inf.ciHigh > 0 ? "+" : ""}${formatNum(inf.ciHigh)}${unit ? " " + escapeLatex(unit) : ""}, ${formatWelchP(inf.pValue)} (df=${inf.df.toFixed(1)})${inf.hedgesG !== null ? `, Hedges' g = ${Math.abs(inf.hedgesG).toFixed(2)}` : ""}\n`
     : "";
 
   return (
@@ -644,4 +682,41 @@ export function downloadBlob(content: string, filename: string, mimeType: string
   anchor.click();
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Opens the standalone HTML report in an off-screen iframe and triggers the system print/PDF dialog. */
+export function printHtmlReport(html: string): boolean {
+  if (typeof document === "undefined") return false;
+  const iframe = document.createElement("iframe");
+  iframe.style.position = "fixed";
+  iframe.style.right = "0";
+  iframe.style.bottom = "0";
+  iframe.style.width = "0";
+  iframe.style.height = "0";
+  iframe.style.border = "0";
+  iframe.setAttribute("aria-hidden", "true");
+  try {
+    let timer = 0;
+    const cleanup = () => {
+      if (timer) window.clearTimeout(timer);
+      iframe.remove();
+    };
+    iframe.onload = () => {
+      const win = iframe.contentWindow;
+      if (!win) {
+        cleanup();
+        return;
+      }
+      win.addEventListener("afterprint", cleanup, { once: true });
+      timer = window.setTimeout(cleanup, 60_000);
+      win.focus();
+      win.print();
+    };
+    iframe.srcdoc = html;
+    document.body.append(iframe);
+    return true;
+  } catch {
+    iframe.remove();
+    return false;
+  }
 }

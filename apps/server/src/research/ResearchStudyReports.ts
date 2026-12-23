@@ -11,7 +11,7 @@ import {
   type ThreadId,
 } from "@ntpo/contracts";
 import { canonicalJson, sha256Hex } from "@ntpo/shared/researchDirectionContext";
-import { computeWelchComparison, formatPValue } from "@ntpo/shared/studyInference";
+import { computeWelchComparison, formatWelchP } from "@ntpo/shared/studyInference";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -171,7 +171,7 @@ export const renderStudyMarkdown = (m: StudyMaterial, version: number): string =
         const u = baseline.unit && baseline.unit !== "%" ? ` ${baseline.unit}` : baseline.unit;
         lines.push(
           "",
-          `> Statistical summary: 95% CI ${signed(inf.ciLow)} to ${signed(inf.ciHigh)}${u} · Welch p = ${formatPValue(inf.pValue)} (df=${inf.df.toFixed(1)})${inf.hedgesG !== null ? ` · Hedges' g = ${Math.abs(inf.hedgesG).toFixed(2)}` : ""}${inf.smallSample ? " (small sample, directional)" : ""}`,
+          `> Statistical summary: 95% CI ${signed(inf.ciLow)} to ${signed(inf.ciHigh)}${u} · ${formatWelchP(inf.pValue)} (df=${inf.df.toFixed(1)})${inf.hedgesG !== null ? ` · Hedges' g = ${Math.abs(inf.hedgesG).toFixed(2)}` : ""}${inf.smallSample ? " (small sample, directional)" : ""}`,
         );
       }
     }
