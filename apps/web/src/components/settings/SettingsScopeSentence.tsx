@@ -1,0 +1,385 @@
+import { useGT } from "gt-react";
+import { resolveEnvironmentMachineKind } from "@ntpo/contracts";
+import { fileDisplayName } from "@ntpo/shared/path";
+import { CheckIcon, FolderIcon, LayersIcon } from "~/components/solar";
+import { Fragment, useState, type ReactNode } from "react";
+
+import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
+import { useEnvironments, type EnvironmentPresentation } from "../../state/environments";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { ProjectFavicon } from "../ProjectFavicon";
+import {
+  Combobox,
+  ComboboxEmpty,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxPopup,
+  ComboboxSearchInput,
+  ComboboxTrigger,
+} from "../ui/combobox";
+import {
+  Menu,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuRadioItemIndicator,
+  MenuSeparator,
+  MenuTrigger,
+} from "../ui/menu";
+import { SelectButton } from "../ui/select";
+import { useOptionalSettingsScope } from "./SettingsScopeContext";
+import { resolveSettingsScope, type SettingsScopeSearch } from "./settingsScope";
+import {
+  ALL_CHECKOUTS_VALUE,
+  ALL_ENVIRONMENTS_VALUE,
+  ALL_PROJECTS_VALUE,
+  environmentAxisValue,
+  projectAxisValue,
+  projectScopeMenuGroups,
+  selectCheckoutAxis,
+  selectEnvironmentAxis,
+  selectProjectAxis,
+  settingsScopeCheckoutChoices,
+  settingsScopeCheckoutLabel,
+  settingsScopeEnvironmentAddress,
+  settingsScopeEnvironmentLabel,
+  settingsScopeEnvironmentLabels,
+  settingsScopeProjectMachines,
+} from "./settingsScopeAxis";
+import { useRenderedSettingsPathname } from "./useRenderedSettingsPathname";
+
+export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
+  "/settings/appearance",
+  "/settings/snap-shot",
+  "/settings/connections",
+]);
+
+interface SettingsScopeMenuProps {
+  readonly value: SettingsScopeSearch;
+  readonly groups: readonly SidebarProjectSnapshot[];
+  readonly environments: readonly EnvironmentPresentation[];
+  readonly singleEnvironment: boolean;
+  readonly onChange: (next: SettingsScopeSearch) => void;
+}
+
+export function SettingsScopeSentence() {
+  const gt = useGT();
+  const scope = useOptionalSettingsScope();
+  const pathname = useRenderedSettingsPathname();
+  const { environments } = useEnvironments();
+  if (scope === null || SETTINGS_DEVICE_ONLY_PATHS.has(pathname)) return null;
+  const props: SettingsScopeMenuProps = {
+    value: scope.search,
+    singleEnvironment: scope.singleEnvironment,
+    groups: scope.groups,
+    environments,
+    onChange: scope.selectScope,
+  };
+  return (
+    <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 px-3 text-sm text-muted-foreground sm:px-4">
+      <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <span className="shrink-0">{gt("Applying settings for")}</span>
+        <ProjectScopeMenu {...props} />
+      </span>
+      <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <span className="shrink-0">
+          {scope.search.machine || scope.scope.kind === "checkout" ? gt("on") : gt("across")}
+        </span>
+        <EnvironmentScopeMenu {...props} />
+      </span>
+      <CheckoutScopeMenu {...props} />
+    </p>
+  );
+}
+
+interface ScopeOption {
+  value: string;
+  label: string;
+  secondary?: string;
+  icon?: ReactNode;
+  offline?: boolean;
+}
+
+function ScopeOptionLabel({ option }: { option: ScopeOption }) {
+  const gt = useGT();
+  return (
+    <>
+      {option.icon}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{option.label}</span>
+        {option.secondary ? (
+          <span className="block truncate text-xs text-muted-foreground">{option.secondary}</span>
+        ) : null}
+      </span>
+      {option.offline ? (
+        <span className="shrink-0 text-xs text-muted-foreground">{gt("Offline")}</span>
+      ) : null}
+    </>
+  );
+}
+
+function ScopeMenu({
+  ariaLabel,
+  icon,
+  label,
+  value,
+  options,
+  allOption,
+  searchLabel,
+  onChange,
+}: {
+  ariaLabel: string;
+  icon: ReactNode;
+  label: string;
+  value: string;
+  options: ScopeOption[];
+  allOption: ScopeOption | null;
+  searchLabel: string;
+  onChange: (next: string) => void;
+}) {
+  const gt = useGT();
+  const [query, setQuery] = useState("");
+  const Trigger = options.length > 6 ? ComboboxTrigger : MenuTrigger;
+  const trigger = (
+    <Trigger aria-label={`${ariaLabel}: ${label}`} render={<SelectButton variant="soft" />}>
+      <span className="flex min-w-0 items-center gap-1.5">
+        {icon}
+        <span className="min-w-0 truncate">{label}</span>
+      </span>
+    </Trigger>
+  );
+  const choices = allOption ? [allOption, ...options] : options;
+  if (options.length > 6) {
+    const needle = query.trim().toLowerCase();
+    const filteredItems = choices.filter((option) =>
+      `${option.label} ${option.secondary ?? ""} ${option.value}`.toLowerCase().includes(needle),
+    );
+    return (
+      <Combobox
+        items={choices}
+        filteredItems={filteredItems}
+        filter={null}
+        autoHighlight
+        itemToStringLabel={(option) => option.label}
+        isItemEqualToValue={(a, b) => a.value === b.value}
+        value={choices.find((option) => option.value === value) ?? null}
+        onOpenChange={(open) => {
+          if (!open) setQuery("");
+        }}
+        onValueChange={(option) => {
+          if (option) onChange(option.value);
+        }}
+      >
+        {trigger}
+        <ComboboxPopup align="start" className="w-80">
+          <ComboboxSearchInput
+            aria-label={searchLabel}
+            placeholder={searchLabel}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <ComboboxEmpty>{gt("No matches found.")}</ComboboxEmpty>
+          <ComboboxList>
+            {(option: ScopeOption) => (
+              <ComboboxItem key={option.value} value={option}>
+                <ScopeOptionLabel option={option} />
+                {option.value === value ? (
+                  <CheckIcon aria-hidden className="size-3.5 shrink-0" />
+                ) : null}
+              </ComboboxItem>
+            )}
+          </ComboboxList>
+        </ComboboxPopup>
+      </Combobox>
+    );
+  }
+  return (
+    <Menu>
+      {trigger}
+      <MenuPopup align="start">
+        <div className="w-72 max-w-full">
+          <MenuRadioGroup
+            value={value}
+            onValueChange={(next) => {
+              if (typeof next === "string") onChange(next);
+            }}
+          >
+            {choices.map((option, index) => (
+              <Fragment key={option.value}>
+                <MenuRadioItem value={option.value} closeOnClick>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <ScopeOptionLabel option={option} />
+                    <MenuRadioItemIndicator />
+                  </span>
+                </MenuRadioItem>
+                {index === 0 && allOption ? <MenuSeparator /> : null}
+              </Fragment>
+            ))}
+          </MenuRadioGroup>
+        </div>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+function EnvironmentScopeMenu({
+  value,
+  groups,
+  environments,
+  onChange,
+  singleEnvironment,
+}: SettingsScopeMenuProps) {
+  const gt = useGT();
+  const resolved = resolveSettingsScope(value, groups, environments);
+  const environmentValue = environmentAxisValue(
+    value,
+    resolved.kind === "checkout" ? resolved.environmentId : null,
+  );
+  const selected = environments.find(
+    (environment) => environment.environmentId === environmentValue,
+  );
+  const project = groups.find((group) => group.projectKey === value.project);
+  const memberEnvironmentIds = project
+    ? new Set(project.memberProjects.map((member) => member.environmentId))
+    : null;
+  const options = memberEnvironmentIds
+    ? environments.filter((environment) => memberEnvironmentIds.has(environment.environmentId))
+    : environments;
+  return (
+    <ScopeMenu
+      ariaLabel={gt("Environment scope")}
+      icon={
+        selected ? (
+          <EnvironmentMachineIcon
+            aria-hidden
+            kind={resolveEnvironmentMachineKind(selected.serverConfig)}
+            className="size-3.5 shrink-0"
+          />
+        ) : null
+      }
+      label={
+        selected
+          ? settingsScopeEnvironmentLabel(selected, environments)
+          : environmentValue !== ALL_ENVIRONMENTS_VALUE
+            ? gt("Unavailable environment")
+            : singleEnvironment
+              ? gt("No environments")
+              : gt("All environments")
+      }
+      value={environmentValue}
+      onChange={(next) => onChange(selectEnvironmentAxis(value, next))}
+      searchLabel={gt("Search environments")}
+      allOption={
+        singleEnvironment
+          ? null
+          : {
+              value: ALL_ENVIRONMENTS_VALUE,
+              label: gt("All environments"),
+              icon: <LayersIcon aria-hidden className="size-3.5 shrink-0" />,
+            }
+      }
+      options={options.map((environment) => {
+        const { primary, secondary } = settingsScopeEnvironmentLabels(environment, environments);
+        return {
+          value: environment.environmentId,
+          label: primary,
+          secondary:
+            environments.length <= 1
+              ? ""
+              : secondary || settingsScopeEnvironmentAddress(environment),
+          icon: (
+            <EnvironmentMachineIcon
+              aria-hidden
+              kind={resolveEnvironmentMachineKind(environment.serverConfig)}
+              className="size-3.5 shrink-0"
+            />
+          ),
+          offline: environment.connection.phase !== "connected",
+        };
+      })}
+    />
+  );
+}
+
+function CheckoutScopeMenu({ value, groups, onChange }: SettingsScopeMenuProps) {
+  const gt = useGT();
+  const group = groups.find((candidate) => candidate.projectKey === value.project);
+  const checkouts = group ? settingsScopeCheckoutChoices(group, value) : [];
+  if (checkouts.length === 0) return null;
+  const selected = checkouts.find((member) => member.physicalProjectKey === value.checkout);
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+      <span className="shrink-0">{gt("in")}</span>
+      <ScopeMenu
+        ariaLabel={gt("Checkout scope")}
+        icon={<FolderIcon aria-hidden className="size-3.5 shrink-0" />}
+        label={
+          selected
+            ? settingsScopeCheckoutLabel(selected, checkouts)
+            : value.checkout
+              ? gt("Unavailable checkout")
+              : gt("All checkouts")
+        }
+        value={value.checkout ?? ALL_CHECKOUTS_VALUE}
+        onChange={(next) =>
+          onChange(
+            selectCheckoutAxis(
+              value,
+              checkouts.find((member) => member.physicalProjectKey === next) ?? null,
+            ),
+          )
+        }
+        searchLabel={gt("Search checkouts")}
+        allOption={{ value: ALL_CHECKOUTS_VALUE, label: gt("All checkouts") }}
+        options={checkouts.map((member) => ({
+          value: member.physicalProjectKey,
+          label: fileDisplayName(member.workspaceRoot),
+          secondary: member.workspaceRoot,
+        }))}
+      />
+    </span>
+  );
+}
+
+function ProjectScopeMenu({ value, groups, environments, onChange }: SettingsScopeMenuProps) {
+  const gt = useGT();
+  const selected = groups.find((group) => group.projectKey === value.project);
+  const projects = projectScopeMenuGroups(groups, value).map((group) => ({
+    group,
+    machines: settingsScopeProjectMachines(group, environments, true).join(", "),
+  }));
+  return (
+    <ScopeMenu
+      ariaLabel={gt("Project scope")}
+      icon={selected ? <ProjectFavicon project={selected} className="size-3.5 shrink-0" /> : null}
+      label={
+        selected?.displayName ?? (value.project ? gt("Unavailable project") : gt("All projects"))
+      }
+      value={projectAxisValue(value)}
+      onChange={(next) => onChange(selectProjectAxis(value, next))}
+      searchLabel={gt("Search projects")}
+      allOption={{ value: ALL_PROJECTS_VALUE, label: gt("All projects") }}
+      options={projects.map(({ group, machines }) => {
+        const sameName = projects.filter(
+          (other) =>
+            other.group.projectKey !== group.projectKey &&
+            other.group.displayName === group.displayName,
+        );
+        const location =
+          sameName.length === 0
+            ? environments.length > 1
+              ? group.workspaceRoot
+              : ""
+            : sameName.some((other) => other.machines === machines)
+              ? `${machines} · ${group.workspaceRoot}`
+              : machines;
+        return {
+          value: group.projectKey,
+          label: group.displayName,
+          secondary: group.archived ? ["Archived", location].filter(Boolean).join(" · ") : location,
+          icon: <ProjectFavicon project={group} className="size-3.5 shrink-0" />,
+        };
+      })}
+    />
+  );
+}

@@ -1,0 +1,175 @@
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { cn } from "~/lib/utils";
+import { useResearchLocale } from "~/research/i18n";
+import { useRegisteredSshHosts } from "~/state/registeredSshHosts";
+import { RegisterDevices } from "./RegisterDevices";
+import {
+  canOpenTerminalWorkspaces,
+  useTerminalWorkspaceLauncher,
+} from "../fleet/terminalWorkspaceRequest";
+import { Columns2Icon, XIcon } from "../solar";
+import { SidebarTool } from "./SidebarTool";
+import { SidebarDeviceTasks } from "./SidebarDeviceTasks";
+import { usePrimaryEnvironmentId } from "~/state/environments";
+import { fleetEnvironmentsAtom, useFleetSummary } from "~/state/fleet";
+
+import { deviceCounts, useDeviceTasks } from "../fleet/deviceTasks";
+import { fleetView, sidebarDevices } from "../fleet/fleetDevices";
+
+export function SidebarDevices({ onNavigate }: { onNavigate?: () => void }) {
+  const ko = useResearchLocale() === "ko";
+  const { machines } = useFleetSummary();
+  const environments = useAtomValue(fleetEnvironmentsAtom);
+  const navigate = useNavigate();
+  const primary = usePrimaryEnvironmentId();
+  const tasks = useDeviceTasks();
+  const workspaces = useTerminalWorkspaceLauncher();
+  const open = useAtomSet(fleetView);
+  const saved = environments.flatMap((e) => e.sshAliases);
+  const { data, enabled, refresh, aliases: registered, save } = useRegisteredSshHosts(saved);
+  // oxlint-disable-next-line ntpo/react-effect-budget -- refresh the shared SSH config when returning from an external editor.
+  useEffect(() => {
+    if (!enabled) return;
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [enabled, refresh]);
+  const devices = sidebarDevices(machines, environments, primary, data);
+  if (!devices.length && !enabled) return null;
+  const title = ko ? "기기" : "Devices";
+  return (
+    <section aria-label={title} className="mx-2 min-w-0 py-1">
+      <div className="flex items-center justify-between pr-1">
+        <h2 className="px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground">{title}</h2>
+        {enabled ? <RegisterDevices ko={ko} saved={saved} /> : null}
+      </div>
+      <ul className="space-y-0.5">
+        {devices.map(({ key, label, machine, aliases }) => {
+          const alias = aliases[0];
+          const name = [label, ...aliases.filter((a) => a !== label)].join(" · ");
+          const snapshot = alias ? tasks.devices.get(alias) : undefined;
+          const panes = snapshot && "panes" in snapshot ? snapshot.panes : [];
+          const { running, idle } = deviceCounts(panes);
+          const total = running + (machine?.running ?? 0);
+          const connected =
+            !!machine ||
+            snapshot?.kind === "list" ||
+            (snapshot?.kind === "loading" && snapshot.refreshing);
+          const state = connected
+            ? null
+            : snapshot?.kind === "loading"
+              ? ko
+                ? "확인 중…"
+                : "Checking…"
+              : snapshot?.kind === "error"
+                ? ko
+                  ? "연결 실패"
+                  : "Connection failed"
+                : ko
+                  ? "연결 안 됨"
+                  : "Not connected";
+          const counts = [
+            state,
+            machine?.attention ? (ko ? "할 일 " : "To do ") + machine.attention : null,
+            total ? (ko ? "실행 " : "Running ") + total : null,
+            idle ? (ko ? "대기 " : "Idle ") + idle : null,
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          // An empty device search opens all machines for a device without an alias.
+          const show = () => {
+            open({ panel: "ssh", alias: alias ?? "" });
+            if (alias) void tasks.refresh(alias);
+            onNavigate?.();
+          };
+          const terminals = !!alias && canOpenTerminalWorkspaces();
+          const removable = !machine && !!alias && registered.includes(alias);
+          return (
+            <li key={key}>
+              <div className="group/device relative flex items-center">
+                <Link
+                  to="/fleet"
+                  onClick={(event) => {
+                    if (
+                      event.button === 0 &&
+                      !event.ctrlKey &&
+                      !event.metaKey &&
+                      !event.shiftKey &&
+                      !event.altKey
+                    )
+                      show();
+                  }}
+                  aria-label={[name, connected ? (ko ? "연결됨" : "Connected") : null, counts]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  title={name}
+                  className="flex h-8 min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 text-left outline-hidden hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "size-1.5 shrink-0 rounded-full",
+                      !connected
+                        ? "border border-sidebar-muted-foreground"
+                        : total
+                          ? "bg-info"
+                          : "bg-sidebar-foreground",
+                    )}
+                  />
+                  <span className="min-w-0 flex-1 truncate text-sm text-sidebar-foreground">
+                    {name}
+                  </span>
+                  <span
+                    className={cn(
+                      "shrink-0 text-xs text-sidebar-muted-foreground tabular-nums",
+                      (terminals || removable) &&
+                        "pointer-fine:group-has-focus-visible/device:hidden pointer-fine:group-hover/device:hidden",
+                    )}
+                  >
+                    {counts}
+                  </span>
+                </Link>
+                {terminals || removable ? (
+                  <div className="flex items-center pointer-fine:absolute pointer-fine:right-0 pointer-fine:opacity-0 group-hover/device:static group-hover/device:opacity-100 group-has-focus-visible/device:static group-has-focus-visible/device:opacity-100">
+                    {terminals ? (
+                      <SidebarTool
+                        label={ko ? `${name} 워크스페이스 열기` : `Open ${name} workspace`}
+                        onClick={() => {
+                          workspaces.openForDevice(alias);
+                          onNavigate?.();
+                        }}
+                      >
+                        <Columns2Icon />
+                      </SidebarTool>
+                    ) : null}
+                    {removable ? (
+                      <SidebarTool
+                        label={ko ? alias + " 목록에서 빼기" : "Remove " + alias + " from list"}
+                        onClick={() => save((prev) => prev.filter((n) => n !== alias))}
+                      >
+                        <XIcon />
+                      </SidebarTool>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+              {alias ? (
+                <SidebarDeviceTasks
+                  alias={alias}
+                  panes={panes}
+                  ko={ko}
+                  onNavigate={onNavigate}
+                  onShowDevice={() => {
+                    show();
+                    void navigate({ to: "/fleet" });
+                  }}
+                />
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}

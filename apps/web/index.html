@@ -1,0 +1,824 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="theme-color" content="#191919" />
+    <link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      (() => {
+        const readStorage = (key) => window.localStorage.getItem(key);
+        const LIGHT_BACKGROUND = "#f9f9f9";
+        const DARK_BACKGROUND = "#191919";
+        const CUSTOM_THEMES_STORAGE_KEY = "ntpo:themes:v1";
+        const ENVIRONMENT_THEMES_STORAGE_KEY = "ntpo:environment-themes:v1";
+        const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "ntpo:theme-follow-system";
+        const THEME_APPEARANCE_MODE_STORAGE_KEY = "ntpo:theme-appearance-mode";
+        const THEME_HALVES_STORAGE_KEY = "ntpo:theme-halves:v1";
+        const SPLASH_COLORS = {
+          light: {
+            background: "#f9f9f9",
+            foreground: "#262626",
+            accent: "#0568e9",
+          },
+          dark: {
+            background: "#111111",
+            foreground: "#f5f5f5",
+            accent: "#1c70ea",
+          },
+        };
+
+        const DEFAULT_THEME_PALETTES = {
+          light: {
+            background: "oklch(0.982446 0.010114 325.653)",
+            foreground: "oklch(0.325698 0.116116 325.037)",
+            accent: "oklch(0.591646 0.217985 0.584)",
+            chrome: "oklch(0.982446 0.010114 325.653)",
+          },
+          dark: {
+            background: "oklch(0.22813 0.020366 307.469)",
+            foreground: "oklch(0.980735 0.004092 301.426)",
+            accent: "oklch(0.460685 0.185347 4.099)",
+            chrome: "oklch(0.22813 0.020366 307.469)",
+          },
+        };
+
+        const BUILT_IN_THEME_PALETTES = {
+          "ntpo-chat": {
+            light: {
+              background: "oklch(0.982446 0.010114 325.653)",
+              foreground: "oklch(0.325698 0.116116 325.037)",
+              accent: "oklch(0.591646 0.217985 0.584)",
+              chrome: "oklch(0.982446 0.010114 325.653)",
+            },
+            dark: {
+              background: "oklch(0.22813 0.020366 307.469)",
+              foreground: "oklch(0.980735 0.004092 301.426)",
+              accent: "oklch(0.460685 0.185347 4.099)",
+              chrome: "oklch(0.22813 0.020366 307.469)",
+            },
+          },
+          grove: {
+            light: {
+              background: "oklch(0.972369 0.005497 157.15)",
+              foreground: "oklch(0.222003 0.03479 328.979)",
+              accent: "oklch(0.523295 0.112292 158.089)",
+              chrome: "oklch(0.972369 0.005497 157.15)",
+            },
+            dark: {
+              background: "oklch(0.260865 0.02152 162.75)",
+              foreground: "oklch(0.990339 0.008411 325.64)",
+              accent: "oklch(0.796228 0.133058 157.319)",
+              chrome: "oklch(0.260865 0.02152 162.75)",
+            },
+          },
+          ocean: {
+            light: {
+              background: "oklch(0.974199 0.002856 241.597)",
+              foreground: "oklch(0.222003 0.03479 328.979)",
+              accent: "oklch(0.536684 0.120219 247.01)",
+              chrome: "oklch(0.974199 0.002856 241.597)",
+            },
+            dark: {
+              background: "oklch(0.242641 0.024125 250.573)",
+              foreground: "oklch(0.990339 0.008411 325.64)",
+              accent: "oklch(0.758933 0.105833 241.548)",
+              chrome: "oklch(0.242641 0.024125 250.573)",
+            },
+          },
+          ember: {
+            light: {
+              background: "oklch(0.976527 0.002685 60.725)",
+              foreground: "oklch(0.222003 0.03479 328.979)",
+              accent: "oklch(0.552831 0.129438 44.656)",
+              chrome: "oklch(0.976527 0.002685 60.725)",
+            },
+            dark: {
+              background: "oklch(0.245899 0.019144 42.044)",
+              foreground: "oklch(0.990339 0.008411 325.64)",
+              accent: "oklch(0.762174 0.124117 52.082)",
+              chrome: "oklch(0.245899 0.019144 42.044)",
+            },
+          },
+          iris: {
+            light: {
+              background: "oklch(0.976531 0.003855 303.226)",
+              foreground: "oklch(0.222003 0.03479 328.979)",
+              accent: "oklch(0.525348 0.15373 294.176)",
+              chrome: "oklch(0.976531 0.003855 303.226)",
+            },
+            dark: {
+              background: "oklch(0.225975 0.031062 293.741)",
+              foreground: "oklch(0.990339 0.008411 325.64)",
+              accent: "oklch(0.671712 0.169136 293.929)",
+              chrome: "oklch(0.225975 0.031062 293.741)",
+            },
+          },
+        };
+        const BUILT_IN_THEME_MODES = Object.fromEntries(
+          Object.entries(BUILT_IN_THEME_PALETTES).map(([id, palettes]) => [
+            id,
+            Object.keys(palettes),
+          ]),
+        );
+        const RESERVED_THEME_IDS = [
+          "system",
+          "light",
+          "dark",
+          "ntpo-chat",
+          "grove",
+          "ocean",
+          "ember",
+          "iris",
+          "ntpo-chat-light",
+          "ntpo-chat-dark",
+          "ntpo-code-light",
+          "ntpo-code-dark",
+        ];
+        const setThemeColor = (color) => {
+          for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+            meta.setAttribute("content", color);
+          }
+        };
+
+        const SYSTEM_COLOR_KEYWORD =
+          /^(?:accentcolor(?:text)?|active(?:border|caption|text)|appworkspace|background|button(?:border|face|highlight|shadow|text)|canvas(?:text)?|captiontext|field(?:text)?|graytext|highlight(?:text)?|inactive(?:border|caption(?:text)?)|info(?:background|text)|linktext|mark(?:text)?|menu(?:text)?|scrollbar|selecteditem(?:text)?|threed(?:darkshadow|face|highlight|lightshadow|shadow)|visitedtext|window(?:frame|text)?)$/i;
+        const isThemeColor = (value) => {
+          if (typeof value !== "string" || typeof CSS === "undefined") return false;
+          const color = value.trim();
+          if (
+            /^(?:currentcolor|inherit|initial|revert|revert-layer|unset)$/i.test(color) ||
+            SYSTEM_COLOR_KEYWORD.test(color) ||
+            /\bfrom\b|(?:var|env|attr|calc|min|max|clamp)\(/i.test(color)
+          ) {
+            return false;
+          }
+          const isLiteralColor =
+            /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color) ||
+            /^[a-z]+$/i.test(color) ||
+            /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/i.test(color);
+          return isLiteralColor && CSS.supports("color", color);
+        };
+        const isRecord = (value) =>
+          typeof value === "object" && value !== null && !Array.isArray(value);
+        const isThemeId = (value) =>
+          typeof value === "string" && /^[a-z0-9](?:[a-z0-9-]{0,47})$/.test(value);
+        const isThemeLabel = (value) =>
+          typeof value === "string" && value.trim().length > 0 && value.trim().length <= 48;
+        const isThemePreferenceMode = (value) =>
+          value === "light" || value === "dark" || value === "system";
+        const isThemeAppearance = (value) => value === "light" || value === "dark";
+        const isStoredCustomTheme = (value) => {
+          if (
+            !isRecord(value) ||
+            !isThemeId(value.id) ||
+            RESERVED_THEME_IDS.includes(value.id) ||
+            !isThemeLabel(value.label) ||
+            !isThemeAppearance(value.appearance) ||
+            !isRecord(value.colors)
+          ) {
+            return false;
+          }
+          if (value.variants === undefined) return true;
+          if (!isRecord(value.variants)) return false;
+          return Object.entries(value.variants).every(
+            ([appearance, colors]) =>
+              isThemeAppearance(appearance) &&
+              (appearance === value.appearance || isRecord(colors)),
+          );
+        };
+        const findStoredTheme = (storageKey, themeId) => {
+          try {
+            const parsed = JSON.parse(readStorage(storageKey) ?? "null");
+            if (!Array.isArray(parsed)) return null;
+            return (
+              parsed.find((value) => isStoredCustomTheme(value) && value.id === themeId) ?? null
+            );
+          } catch {
+            return null;
+          }
+        };
+        const findCustomTheme = (themeId) => {
+          if (RESERVED_THEME_IDS.includes(themeId)) return null;
+          const theme =
+            findStoredTheme(CUSTOM_THEMES_STORAGE_KEY, themeId) ??
+            findStoredTheme(ENVIRONMENT_THEMES_STORAGE_KEY, themeId);
+          return theme?.css ? null : theme;
+        };
+
+        try {
+          const storedTheme = readStorage("ntpo:theme");
+          const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+
+          const normalizeThemeId = (id) =>
+            id.replace(/^(ntpo-(?:chat|code))-(?:light|dark)$/, "$1");
+          const normalizedTheme = storedTheme === null ? "" : storedTheme;
+          const themeId = normalizeThemeId(normalizedTheme);
+          const legacyMode =
+            normalizedTheme === "ntpo-chat-dark"
+              ? "dark"
+              : normalizedTheme === "ntpo-chat-light"
+                ? "light"
+                : null;
+          const builtInModes = BUILT_IN_THEME_MODES[themeId] ?? null;
+          const customTheme = builtInModes ? null : findCustomTheme(themeId);
+          const themeModes =
+            builtInModes ??
+            (customTheme
+              ? ["light", "dark"].filter(
+                  (mode) => mode === customTheme.appearance || customTheme.variants?.[mode],
+                )
+              : null);
+          const isKnownTheme =
+            storedTheme === "light" ||
+            storedTheme === "dark" ||
+            storedTheme === "system" ||
+            themeModes !== null;
+          const theme = isKnownTheme && storedTheme ? storedTheme : "system";
+          const isThemed = isKnownTheme && themeModes !== null;
+          const baseAppearance = customTheme ? customTheme.appearance : "light";
+          const systemMode = prefersDark ? "dark" : "light";
+          const storedAppearanceMode = readStorage(THEME_APPEARANCE_MODE_STORAGE_KEY);
+          const storedFollowSystem = readStorage(THEME_FOLLOW_SYSTEM_STORAGE_KEY);
+          const preferenceMode =
+            theme === "light" || theme === "dark" ? theme : (legacyMode ?? baseAppearance);
+          const appearanceMode = isThemePreferenceMode(storedAppearanceMode)
+            ? storedAppearanceMode
+            : storedFollowSystem === "true"
+              ? "system"
+              : storedFollowSystem === "false"
+                ? preferenceMode
+                : theme === "system"
+                  ? "system"
+                  : preferenceMode;
+
+          const wantedMode = appearanceMode === "system" ? systemMode : appearanceMode;
+          let halfThemeId = null;
+          let halfCustomTheme = null;
+          try {
+            const halvesRaw = JSON.parse(readStorage(THEME_HALVES_STORAGE_KEY) ?? "null");
+            const candidate = isRecord(halvesRaw) ? halvesRaw[wantedMode] : null;
+            if (typeof candidate === "string") {
+              const halfId = normalizeThemeId(candidate);
+              const halfBuiltIn = BUILT_IN_THEME_MODES[halfId] ?? null;
+              const halfCustom = halfBuiltIn ? null : findCustomTheme(halfId);
+              const halfModes =
+                halfBuiltIn ??
+                (halfCustom
+                  ? ["light", "dark"].filter(
+                      (mode) => mode === halfCustom.appearance || halfCustom.variants?.[mode],
+                    )
+                  : null);
+              if (halfModes && halfModes.includes(wantedMode)) {
+                halfThemeId = halfId;
+                halfCustomTheme = halfCustom;
+              }
+            }
+          } catch {}
+          const themeMode = !isThemed
+            ? null
+            : appearanceMode === "system"
+              ? themeModes.includes(systemMode)
+                ? systemMode
+                : baseAppearance
+              : themeModes.includes(appearanceMode)
+                ? appearanceMode
+                : baseAppearance;
+          const isDark =
+            halfThemeId !== null
+              ? wantedMode === "dark"
+              : isThemed
+                ? themeMode === "dark"
+                : appearanceMode === "system"
+                  ? prefersDark
+                  : appearanceMode === "dark";
+          const effectiveIsThemed = halfThemeId !== null || isThemed;
+          const effectiveThemeId = halfThemeId ?? themeId;
+          const effectiveCustomTheme = halfThemeId !== null ? halfCustomTheme : customTheme;
+          const effectiveThemeMode = halfThemeId !== null ? wantedMode : themeMode;
+          const customColors =
+            effectiveIsThemed && effectiveCustomTheme
+              ? effectiveThemeMode === effectiveCustomTheme.appearance
+                ? effectiveCustomTheme.colors
+                : (effectiveCustomTheme.variants?.[effectiveThemeMode] ??
+                  effectiveCustomTheme.colors)
+              : null;
+          const customDefaults =
+            effectiveCustomTheme && effectiveThemeMode
+              ? DEFAULT_THEME_PALETTES[effectiveThemeMode]
+              : null;
+
+          const builtInSplash =
+            effectiveIsThemed && !effectiveCustomTheme && effectiveThemeMode
+              ? (BUILT_IN_THEME_PALETTES[effectiveThemeId]?.[effectiveThemeMode] ?? null)
+              : null;
+          const fallbackSplash = isDark ? SPLASH_COLORS.dark : SPLASH_COLORS.light;
+          const customSplash = customColors
+            ? {
+                background: isThemeColor(customColors.canvas)
+                  ? customColors.canvas
+                  : (customDefaults?.background ?? fallbackSplash.background),
+                foreground: isThemeColor(customColors.text)
+                  ? customColors.text
+                  : (customDefaults?.foreground ?? fallbackSplash.foreground),
+                accent: isThemeColor(customColors.accent)
+                  ? customColors.accent
+                  : (customDefaults?.accent ?? fallbackSplash.accent),
+              }
+            : null;
+          if (effectiveIsThemed) {
+            document.documentElement.dataset.themeId = effectiveCustomTheme
+              ? effectiveCustomTheme.id
+              : effectiveThemeId;
+          } else {
+            delete document.documentElement.dataset.themeId;
+          }
+
+          const hasSelection = halfThemeId !== null || (isKnownTheme && storedTheme !== null);
+          if (hasSelection) {
+            document.documentElement.dataset.themeSelected = "true";
+          } else {
+            delete document.documentElement.dataset.themeSelected;
+          }
+          document.documentElement.classList.toggle("dark", isDark);
+          const chromeColor = customColors
+            ? isThemeColor(customColors.chrome)
+              ? customColors.chrome
+              : (customDefaults?.chrome ?? fallbackSplash.background)
+            : builtInSplash
+              ? builtInSplash.chrome
+              : isDark
+                ? DARK_BACKGROUND
+                : LIGHT_BACKGROUND;
+          document.documentElement.style.backgroundColor = chromeColor;
+          if (hasSelection) {
+            const splashColors = customSplash ?? builtInSplash ?? fallbackSplash;
+            for (const [name, value] of Object.entries(splashColors)) {
+              document.documentElement.style.setProperty(`--boot-${name}`, value);
+            }
+          }
+          setThemeColor(chromeColor);
+        } catch {
+          let prefersDark = true;
+          try {
+            prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+          } catch {}
+          delete document.documentElement.dataset.themeId;
+          delete document.documentElement.dataset.themeSelected;
+          document.documentElement.classList.toggle("dark", prefersDark);
+          const fallbackColor = prefersDark ? DARK_BACKGROUND : LIGHT_BACKGROUND;
+          document.documentElement.style.backgroundColor = fallbackColor;
+          setThemeColor(fallbackColor);
+        }
+      })();
+    </script>
+    <style>
+      html,
+      body,
+      #root {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+      }
+
+      body {
+        background: #f9f9f9;
+        color: #111318;
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
+      }
+
+      html.dark body {
+        background: #111111;
+        color: #ededed;
+      }
+
+      #boot-shell {
+        position: relative;
+        overflow: hidden;
+        display: flex;
+        min-height: 100%;
+        align-items: center;
+        justify-content: center;
+        background: inherit;
+        color: inherit;
+      }
+
+      html[data-theme-selected="true"] #boot-shell {
+        background: var(--boot-background);
+        color: var(--boot-foreground);
+      }
+
+      #boot-shell-card {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 96px;
+        height: 96px;
+      }
+
+      #boot-shell-logo {
+        width: 76px;
+        height: 76px;
+        animation: boot-trace-fade 2.8s linear 0.15s infinite both;
+      }
+
+      html:not(.dark) #boot-shell-logo {
+        filter: invert(1) brightness(0.9);
+      }
+
+      /* The logo draws itself: the stem from the top down, then the ribbon from the foot of the stem
+         round the loop, up to the right tip and back to the top. Mask strokes; splash only. */
+      .boot-trace {
+        fill: none;
+        stroke: #fff;
+        stroke-linejoin: round;
+        stroke-dasharray: 1 2;
+        stroke-dashoffset: 0;
+        animation: 2.8s linear 0.15s infinite both;
+      }
+
+      #boot-trace-stem {
+        stroke-width: 22;
+        animation-name: boot-trace-stem;
+      }
+
+      #boot-trace-ribbon {
+        stroke-width: 30;
+        animation-name: boot-trace-ribbon;
+      }
+
+      @keyframes boot-trace-stem {
+        0% {
+          stroke-dashoffset: 1;
+          animation-timing-function: cubic-bezier(0.55, 0, 0.35, 1);
+        }
+        30%,
+        100% {
+          stroke-dashoffset: 0;
+        }
+      }
+
+      @keyframes boot-trace-ribbon {
+        0%,
+        30% {
+          stroke-dashoffset: -1;
+          animation-timing-function: cubic-bezier(0.45, 0, 0.3, 1);
+        }
+        80%,
+        100% {
+          stroke-dashoffset: 0;
+        }
+      }
+
+      @keyframes boot-trace-fade {
+        0%,
+        90% {
+          opacity: 1;
+        }
+        100% {
+          opacity: 0;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        #boot-shell-logo,
+        .boot-trace {
+          animation: none;
+        }
+      }
+
+      #boot-shell:has(> #boot-error) {
+        height: 100%;
+        overflow-x: hidden;
+        overflow-y: auto;
+      }
+
+      #boot-error {
+        --boot-error-fg: #262626;
+        --boot-error-bg: #ffffff;
+        --boot-error-line: color-mix(in srgb, currentColor 12%, transparent);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        align-self: flex-start;
+        width: min(400px, calc(100% - 48px));
+        padding: clamp(24px, 22vh, 220px) 0 24px;
+        font-size: 13px;
+        line-height: 20px;
+      }
+
+      html.dark #boot-error {
+        --boot-error-fg: #f5f5f5;
+        --boot-error-bg: #0a0a0a;
+      }
+
+      html[data-theme-selected="true"] #boot-error {
+        --boot-error-fg: var(--boot-foreground);
+        --boot-error-bg: var(--boot-background);
+      }
+
+      #boot-error h1 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 22px;
+      }
+
+      #boot-error p {
+        margin: 4px 0 0;
+        opacity: 0.7;
+        overflow-wrap: anywhere;
+        text-wrap: pretty;
+      }
+
+      #boot-error code,
+      #boot-error pre {
+        font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        font-size: 12px;
+        overflow-wrap: anywhere;
+      }
+
+      #boot-error a {
+        color: inherit;
+        text-decoration-line: underline;
+        text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+        text-underline-offset: 3px;
+      }
+
+      #boot-error a:hover {
+        text-decoration-color: currentColor;
+      }
+
+      #boot-error button {
+        height: 32px;
+        padding: 0 14px;
+        border: 1px solid var(--boot-error-line);
+        border-radius: 6px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      #boot-error button[aria-disabled="true"] {
+        opacity: 0.6;
+        cursor: default;
+      }
+
+      #boot-error :is(button, a, summary, pre):focus-visible {
+        outline: 2px solid var(--boot-error-fg);
+        outline-offset: 2px;
+      }
+
+      #boot-error-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 16px;
+      }
+
+      #boot-error #boot-error-reload {
+        border-color: var(--boot-error-fg);
+        background: var(--boot-error-fg);
+        color: var(--boot-error-bg);
+      }
+
+      #boot-error-reload:hover {
+        opacity: 0.9;
+      }
+
+      #boot-error #boot-error-update-note {
+        margin-top: 8px;
+        font-size: 12px;
+        line-height: 18px;
+      }
+
+      #boot-error details {
+        width: 100%;
+        margin-top: 32px;
+      }
+
+      #boot-error summary {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        border-radius: 4px;
+        list-style: none;
+        opacity: 0.7;
+        cursor: pointer;
+      }
+
+      #boot-error summary::-webkit-details-marker {
+        display: none;
+      }
+
+      #boot-error summary::before {
+        content: "";
+        width: 5px;
+        height: 5px;
+        border-right: 1.5px solid currentColor;
+        border-bottom: 1.5px solid currentColor;
+        transform: rotate(-45deg);
+      }
+
+      #boot-error details[open] summary::before {
+        transform: rotate(45deg);
+      }
+
+      #boot-error summary:hover,
+      #boot-error details[open] summary {
+        opacity: 1;
+      }
+
+      #boot-error details > :not(summary) {
+        display: grid;
+        gap: 8px;
+        margin-top: 20px;
+      }
+
+      #boot-error details > a {
+        display: block;
+        width: fit-content;
+      }
+
+      #boot-error details p {
+        margin: 0;
+        font-size: 12px;
+        line-height: 18px;
+      }
+
+      #boot-error-command {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 4px 4px 10px;
+        border: 1px solid var(--boot-error-line);
+        border-radius: 6px;
+      }
+
+      #boot-error-command code {
+        flex: 1;
+        min-width: 0;
+        opacity: 0.8;
+      }
+
+      #boot-error .boot-error-icon {
+        display: grid;
+        flex: none;
+        place-items: center;
+        min-width: 24px;
+        height: 24px;
+        padding: 0 4px;
+        border: 0;
+        border-radius: 4px;
+        font-size: 12px;
+        font-weight: 400;
+        opacity: 0.7;
+      }
+
+      #boot-error .boot-error-icon:hover {
+        opacity: 1;
+        background: color-mix(in srgb, currentColor 8%, transparent);
+      }
+
+      #boot-error-details {
+        max-height: 200px;
+        margin: 0;
+        padding: 10px 12px;
+        overflow: auto;
+        border: 1px solid var(--boot-error-line);
+        border-radius: 6px;
+        font-size: 11px;
+        line-height: 16px;
+        white-space: pre-wrap;
+        opacity: 0.8;
+      }
+
+      #boot-error-report {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+
+      #boot-error-report button {
+        height: 28px;
+        padding: 0 10px;
+      }
+
+      .boot-error-sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+    </style>
+    <script>
+      const desktopDisplayName = window.desktopBridge?.getAppBranding?.()?.displayName;
+      if (desktopDisplayName) document.title = desktopDisplayName;
+    </script>
+
+    <title>ntpo</title>
+  </head>
+  <body>
+    <div id="root" data-ntpo-theme-root>
+      <div id="boot-shell">
+        <div id="boot-shell-card" aria-label="ntpo splash screen">
+          <svg
+            id="boot-shell-logo"
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 128 128"
+            role="img"
+            aria-label="ntpo"
+          >
+            <g transform="scale(0.5)">
+              <defs>
+                <linearGradient
+                  id="boot-stem-0"
+                  gradientUnits="userSpaceOnUse"
+                  x1="0"
+                  y1="35"
+                  x2="0"
+                  y2="134"
+                >
+                  <stop offset="0" stop-color="#c6ccd6" />
+                  <stop offset="0.55" stop-color="#b4bbc7" />
+                  <stop offset="1" stop-color="#808590" />
+                </linearGradient>
+                <linearGradient
+                  id="boot-stem-1"
+                  gradientUnits="userSpaceOnUse"
+                  x1="0"
+                  y1="161"
+                  x2="0"
+                  y2="190"
+                >
+                  <stop offset="0" stop-color="#7a7f89" />
+                  <stop offset="0.38" stop-color="#8f95a1" />
+                  <stop offset="1" stop-color="#eef1f6" />
+                </linearGradient>
+                <mask
+                  id="boot-mask-stem"
+                  maskUnits="userSpaceOnUse"
+                  x="0"
+                  y="0"
+                  width="256"
+                  height="256"
+                >
+                  <path
+                    id="boot-trace-stem"
+                    class="boot-trace"
+                    pathLength="1"
+                    d="M 126,26 L 124,208"
+                  />
+                </mask>
+                <mask
+                  id="boot-mask-ribbon"
+                  maskUnits="userSpaceOnUse"
+                  x="0"
+                  y="0"
+                  width="256"
+                  height="256"
+                >
+                  <path
+                    id="boot-trace-ribbon"
+                    class="boot-trace"
+                    pathLength="1"
+                    d="M 134,32 C 136,75 140,110 152,126 C 162,138 178,140 195,136 C 210,132 220,124 229,108 C 226,135 218,152 203,161 C 190,168 175,168 160,163 C 130,152 95,120 62,118 C 48,117 39,126 40,136 C 42,148 55,158 80,172 C 95,180 110,190 126,204"
+                  />
+                </mask>
+              </defs>
+              <path
+                d="M 124.70,36.02 C 124.60,41.35 124.51,46.68 124.27,52.00 C 124.14,54.89 124.10,57.79 124.04,60.73 C 123.88,67.54 123.61,74.54 123.34,81.35 C 122.68,97.44 121.96,113.49 121.02,129.56 L 130.95,135.71 C 130.66,115.23 130.07,94.72 129.14,74.25 C 128.90,69.01 128.64,63.79 128.42,58.55 C 128.33,56.31 128.25,54.16 128.12,52.00 C 127.79,46.66 127.54,41.32 127.30,35.98 C 127.27,35.26 126.70,34.69 125.98,34.70 C 125.26,34.71 124.71,35.30 124.70,36.02 Z"
+                fill="url(#boot-stem-0)"
+                mask="url(#boot-mask-stem)"
+              />
+              <path
+                d="M 119.02,160.03 C 118.20,171.39 117.27,183.19 116.21,195.68 L 131.20,196.00 C 131.20,185.26 131.20,175.67 131.17,166.75 Z"
+                fill="url(#boot-stem-1)"
+                mask="url(#boot-mask-stem)"
+              />
+              <path
+                d="M 132.71,40.18 C 133.35,45.45 134.00,50.72 134.48,56.00 C 134.94,61.08 135.66,66.02 136.43,71.31 C 138.89,88.20 144.31,125.28 158.31,136.08 C 163.67,140.23 171.49,141.42 178.48,141.42 C 197.13,141.42 213.09,132.92 225.31,119.20 C 221.01,132.27 213.05,150.33 199.24,155.64 C 193.53,157.83 184.80,158.62 178.92,158.62 C 134.64,158.62 101.62,113.91 61.79,113.91 C 48.46,113.91 34.75,118.92 34.75,134.25 C 34.75,140.94 37.36,145.15 40.30,149.04 C 59.50,174.47 93.32,187.26 120.61,202.35 L 127.39,189.65 C 101.29,176.49 69.16,165.64 49.44,143.49 C 47.84,141.69 45.00,138.33 45.00,133.92 C 45.00,125.17 56.19,123.31 62.85,123.31 C 67.30,123.31 71.99,124.14 76.21,125.62 C 83.79,128.28 92.33,133.91 99.02,138.43 C 124.57,155.65 150.94,175.19 183.18,175.19 C 187.83,175.19 192.26,174.78 196.63,173.39 C 214.17,167.81 223.25,148.84 226.70,132.11 C 228.09,125.39 228.82,117.82 229.33,110.96 C 216.84,124.36 203.84,132.86 185.02,132.86 C 177.89,132.86 170.05,131.64 164.62,127.83 C 148.88,116.78 142.50,76.23 138.22,56.00 C 137.09,50.64 136.19,45.23 135.29,39.82 C 135.17,39.11 134.53,38.61 133.82,38.71 C 133.11,38.81 132.62,39.47 132.71,40.18 Z"
+                fill="#eef1f6"
+                mask="url(#boot-mask-ribbon)"
+              />
+              <circle cx="124" cy="196" r="7.2" fill="#eef1f6" mask="url(#boot-mask-stem)" />
+            </g>
+          </svg>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/bootstrap.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,856 @@
+import { assert, it } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@ntpo/shared/HostProcess";
+import { ProjectId, SecretProviderId, SecretRef, ThreadId } from "@ntpo/contracts";
+import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Metric from "effect/Metric";
+import * as Tracer from "effect/Tracer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as TestClock from "effect/testing/TestClock";
+
+import { threadId, turnItemId, projectId, withService } from "./SecretRequests.testkit.ts";
+
+const valuesOf = (stored: Map<string, Uint8Array>) =>
+  Array.from(stored.entries())
+    .filter(([name]) => name !== "secret-request-salt")
+    .map(([, bytes]) => new TextDecoder().decode(bytes));
+
+it.effect("a saved answer becomes a one-use ref, and the thread only learns it was saved", () =>
+  withService(({ service, stored, dispatched }) =>
+    Effect.gen(function* () {
+      yield* service.answer({
+        threadId,
+        turnItemId,
+        answer: { type: "save", secret: "ghp_secret" },
+      });
+      assert.equal(dispatched.length, 1);
+      assert.include(dispatched[0] as object, {
+        type: "secret_request.record",
+        secretStatus: "saved",
+      });
+      assert.notInclude(Object.values(dispatched[0] as object).map(String), "ghp_secret");
+
+      const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+      assert.equal(yield* service.consume({ ref, projectId }), "ghp_secret");
+      assert.isFalse(valuesOf(stored).some((value) => value.includes("ghp_secret")));
+      const again = yield* service.consume({ ref, projectId }).pipe(Effect.flip);
+      assert.include(again.message, "already used");
+    }),
+  ),
+);
+
+it.effect("a provider answer keeps one-use and origin restrictions", () =>
+  withService(
+    ({ service, dispatched }) =>
+      Effect.gen(function* () {
+        yield* service.answer({
+          threadId,
+          turnItemId,
+          answer: {
+            type: "reference",
+            reference: {
+              provider: SecretProviderId.make("vault"),
+              reference: "op://vault/item/password",
+            },
+          },
+        });
+        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+        assert.equal(
+          (yield* service
+            .consumeForOrigin({ ref, threadId, origin: "https://other.test" })
+            .pipe(Effect.flip)).reason,
+          "origin_mismatch",
+        );
+        assert.equal(
+          yield* service.consumeForOrigin({ ref, threadId, origin: "https://example.test" }),
+          "secret-value",
+        );
+        assert.equal(
+          (yield* service
+            .consumeForOrigin({ ref, threadId, origin: "https://example.test" })
+            .pipe(Effect.flip)).reason,
+          "ref_unavailable",
+        );
+        assert.notInclude(JSON.stringify(dispatched), "secret-value");
+      }),
+    { siteOrigin: "https://example.test", readReference: async () => "secret-value" },
+  ),
+);
+
+it.effect("an unreadable provider answer leaves the request pending for retry", () => {
+  let attempts = 0;
+  return withService(
+    ({ service, dispatched }) =>
+      Effect.gen(function* () {
+        const input = {
+          threadId,
+          turnItemId,
+          answer: {
+            type: "reference" as const,
+            reference: {
+              provider: SecretProviderId.make("vault"),
+              reference: "op://vault/item/password",
+            },
+          },
+        };
+        assert.equal(
+          (yield* service.answer(input).pipe(Effect.flip)).reason,
+          "reference_unreadable",
+        );
+        assert.equal(dispatched.length, 0);
+        yield* service.answer(input);
+        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+        assert.equal(yield* service.consume({ ref, projectId }), "retry-secret");
+      }),
+    {
+      readReference: async () => {
+        if (++attempts === 1) throw new Error("locked");
+        return "retry-secret";
+      },
+    },
+  );
+});
+
+it.effect("provider answers queue after eight concurrent reads", () =>
+  Effect.gen(function* () {
+    const eightStarted = yield* Deferred.make<void>();
+    const ninthStarted = yield* Deferred.make<void>();
+    const release = Promise.withResolvers<string>();
+    let started = 0;
+    yield* withService(
+      ({ service }) =>
+        Effect.gen(function* () {
+          const input = {
+            threadId,
+            turnItemId,
+            answer: {
+              type: "reference" as const,
+              reference: {
+                provider: SecretProviderId.make("vault"),
+                reference: "op://vault/item/password",
+              },
+            },
+          };
+          const fibers = yield* Effect.forEach(Array.from({ length: 9 }), () =>
+            service.answer(input).pipe(Effect.result, Effect.forkChild),
+          );
+          yield* Deferred.await(eightStarted);
+          assert.equal(started, 8);
+          release.resolve("fixture-value");
+          yield* Deferred.await(ninthStarted);
+          yield* Effect.forEach(fibers, Fiber.join, { discard: true });
+          assert.equal(started, 9);
+        }),
+      {
+        readReference: () => {
+          started++;
+          if (started === 8) Deferred.doneUnsafe(eightStarted, Effect.void);
+          if (started === 9) Deferred.doneUnsafe(ninthStarted, Effect.void);
+          return release.promise;
+        },
+      },
+    );
+  }),
+);
+
+it.effect("two concurrent uses of one ref hand the value out once", () =>
+  withService(({ service }) =>
+    Effect.gen(function* () {
+      yield* service.answer({
+        threadId,
+        turnItemId,
+        answer: { type: "save", secret: "ghp_secret" },
+      });
+      const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+      const results = yield* Effect.forEach(
+        [service.consume({ ref, projectId }), service.consume({ ref, projectId })],
+        Effect.result,
+        { concurrency: "unbounded" },
+      );
+      assert.deepEqual(results.map((result) => result._tag).toSorted(), ["Failure", "Success"]);
+    }),
+  ),
+);
+
+it.effect("a save that loses to the card closing deletes the value and says so", () =>
+  withService(
+    ({ service, stored }) =>
+      Effect.gen(function* () {
+        const error = yield* service
+          .answer({ threadId, turnItemId, answer: { type: "save", secret: "ghp_secret" } })
+          .pipe(Effect.flip);
+        assert.equal(error.reason, "agent_stopped");
+        assert.isFalse(valuesOf(stored).some((value) => value.includes("ghp_secret")));
+      }),
+    { closedFirst: true },
+  ),
+);
+
+it.effect("a save whose record failed can be saved again", () =>
+  withService(
+    ({ service }) =>
+      Effect.gen(function* () {
+        const failed = yield* service
+          .answer({ threadId, turnItemId, answer: { type: "save", secret: "ghp_secret" } })
+          .pipe(Effect.flip);
+        assert.equal(failed.reason, "record_failed");
+        yield* service.answer({
+          threadId,
+          turnItemId,
+          answer: { type: "save", secret: "ghp_secret" },
+        });
+        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+        assert.equal(yield* service.consume({ ref, projectId }), "ghp_secret");
+      }),
+    { failedRecords: 1 },
+  ),
+);
+
+it.effect("a ref only works in the project it was entered for", () =>
+  withService(({ service }) =>
+    Effect.gen(function* () {
+      yield* service.answer({
+        threadId,
+        turnItemId,
+        answer: { type: "save", secret: "ghp_secret" },
+      });
+      const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+      const elsewhere = yield* service
+        .consume({ ref, projectId: ProjectId.make("project-other") })
+        .pipe(Effect.flip);
+      assert.include(elsewhere.message, "does not exist");
+      assert.equal(yield* service.consume({ ref, projectId }), "ghp_secret");
+    }),
+  ),
+);
+
+it.effect("declining stores nothing, and a request is answered once", () =>
+  withService(({ service, stored, dispatched }) =>
+    Effect.gen(function* () {
+      yield* service.answer({ threadId, turnItemId, answer: { type: "decline" } });
+      assert.deepEqual(valuesOf(stored), []);
+      assert.isTrue(Option.isNone(yield* service.savedRef({ threadId, turnItemId })));
+      const late = yield* service
+        .answer({ threadId, turnItemId, answer: { type: "save", secret: "ghp_secret" } })
+        .pipe(Effect.flip);
+      assert.include(late.message, "already answered");
+      assert.equal(dispatched.length, 1);
+      assert.deepEqual(valuesOf(stored), []);
+    }),
+  ),
+);
+
+it.effect("traces and counts a saved answer without ever recording the value", () =>
+  Effect.gen(function* () {
+    const spans: Array<Tracer.NativeSpan> = [];
+    const tracer = Tracer.make({
+      span: (options) => {
+        const span = new Tracer.NativeSpan(options);
+        spans.push(span);
+        return span;
+      },
+    });
+    const counted = Metric.snapshot.pipe(
+      Effect.map((snapshots) => {
+        const found = snapshots.find(
+          (snapshot) =>
+            snapshot.id === "ntpo_secret_refs_consumed_total" &&
+            snapshot.attributes?.result === "used",
+        );
+        return found?.type === "Counter" ? Number(found.state.count) : 0;
+      }),
+    );
+    const before = yield* counted;
+    yield* withService(({ service }) =>
+      Effect.gen(function* () {
+        yield* service.answer({
+          threadId,
+          turnItemId,
+          answer: { type: "save", secret: "ghp_secret" },
+        });
+        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+        yield* service.consume({ ref, projectId });
+      }),
+    ).pipe(Effect.withTracer(tracer));
+    assert.equal((yield* counted) - before, 1);
+    const recorded = spans.flatMap((span) => [
+      span.name,
+      ...Array.from(span.attributes.values(), String),
+    ]);
+    assert.include(recorded, "SecretRequests.answer");
+    assert.include(recorded, "SecretRequests.consume");
+    assert.isFalse(recorded.some((value) => value.includes("ghp_secret")));
+  }),
+);
+
+it.effect("works in threads with long ids, such as a delegated subagent's", () => {
+  const delegatedThreadId = ThreadId.make(
+    `thread:delegated-task:command%3Amcp%3A${"a".repeat(36)}%3Adelegate-task%3Arelease-notes-v0.2.0-${"b".repeat(40)}`,
+  );
+  return withService(
+    ({ service, stored }) =>
+      Effect.gen(function* () {
+        yield* service.answer({
+          threadId: delegatedThreadId,
+          turnItemId,
+          answer: { type: "save", secret: "ghp_secret" },
+        });
+        assert.isTrue(Array.from(stored.keys()).every((name) => name.length < 100));
+        const ref = Option.getOrThrow(
+          yield* service.savedRef({ threadId: delegatedThreadId, turnItemId }),
+        );
+        assert.equal(yield* service.consume({ ref, projectId }), "ghp_secret");
+      }),
+    { threadId: delegatedThreadId },
+  );
+});
+
+it.effect("refuses an answer once the agent that asked has stopped", () =>
+  withService(
+    ({ service, stored, dispatched }) =>
+      Effect.gen(function* () {
+        const late = yield* service
+          .answer({ threadId, turnItemId, answer: { type: "save", secret: "ghp_secret" } })
+          .pipe(Effect.flip);
+        assert.include(late.message, "has stopped");
+        assert.deepEqual(valuesOf(stored), []);
+        assert.equal(dispatched.length, 0);
+      }),
+    { runStatus: "completed" },
+  ),
+);
+
+it.effect("a used value that cannot be deleted is not handed out", () =>
+  withService(
+    ({ service }) =>
+      Effect.gen(function* () {
+        yield* service.answer({
+          threadId,
+          turnItemId,
+          answer: { type: "save", secret: "ghp_secret" },
+        });
+        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+        const failed = yield* service.consume({ ref, projectId }).pipe(Effect.flip);
+        assert.include(failed.message, "Could not use");
+      }),
+    { removeFails: true },
+  ),
+);
+
+const SECRET_FILE_TTL_MS = 24 * 60 * 60 * 1000;
+
+it.effect("a file request moves its value to an owner-only file, once", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "secret-files-test-" });
+    const file = yield* withService(
+      ({ service, stored, dispatched }) =>
+        Effect.gen(function* () {
+          yield* service.answer({
+            threadId,
+            turnItemId,
+            answer: { type: "save", secret: "cf_token'$(id)" },
+          });
+          assert.include(dispatched[0] as object, { secretStatus: "saved", delivery: "file" });
+          const file = yield* service.saveToFile({ threadId, turnItemId });
+          assert.equal(yield* fs.readFileString(file), "cf_token'$(id)");
+          assert.deepEqual(valuesOf(stored), []);
+          if ((yield* HostProcess.Platform) !== "win32") {
+            assert.equal((yield* fs.stat(file)).mode & 0o777, 0o600);
+            assert.equal((yield* fs.stat(path.dirname(file))).mode & 0o777, 0o700);
+          }
+          // A retried request_secret gets the same file; the value is never a ref again.
+          assert.equal(yield* service.saveToFile({ threadId, turnItemId }), file);
+          const ref = SecretRef.make(`secret-ref:${path.basename(file)}`);
+          const reused = yield* service.consume({ ref, projectId }).pipe(Effect.flip);
+          assert.equal(reused.reason, "ref_unavailable");
+          return file;
+        }),
+      { delivery: "file", directory },
+    );
+
+    const { mtime } = yield* fs.stat(file);
+    yield* TestClock.setTime(Option.getOrThrow(mtime).getTime() + SECRET_FILE_TTL_MS);
+    yield* withService(() => Effect.void, { directory });
+    assert.isTrue(yield* fs.exists(file));
+    yield* TestClock.setTime(Option.getOrThrow(mtime).getTime() + SECRET_FILE_TTL_MS + 1);
+    yield* withService(() => Effect.void, { directory });
+    assert.isFalse(yield* fs.exists(file));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a failed file write keeps the value, so the request can retry", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "secret-files-test-" });
+    yield* withService(
+      ({ service }) =>
+        Effect.gen(function* () {
+          yield* service.answer({
+            threadId,
+            turnItemId,
+            answer: { type: "save", secret: "cf_token" },
+          });
+          const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+          const name = ref.slice("secret-ref:".length);
+          // A non-empty directory where the partial file goes makes the write fail.
+          const partial = path.join(directory, "files", `${name}.partial`);
+          yield* fs.makeDirectory(path.join(partial, "block"), { recursive: true });
+          const failed = yield* service.saveToFile({ threadId, turnItemId }).pipe(Effect.flip);
+          assert.equal(failed.reason, "store_failed");
+          yield* fs.remove(partial, { recursive: true });
+          const file = yield* service.saveToFile({ threadId, turnItemId });
+          assert.equal(yield* fs.readFileString(file), "cf_token");
+        }),
+      { delivery: "file", directory },
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a file is not delivered while its stored copy cannot be removed", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "secret-files-test-" });
+    yield* withService(
+      ({ service }) =>
+        Effect.gen(function* () {
+          yield* service.answer({
+            threadId,
+            turnItemId,
+            answer: { type: "save", secret: "cf_token" },
+          });
+          const first = yield* service.saveToFile({ threadId, turnItemId }).pipe(Effect.flip);
+          assert.equal(first.reason, "consume_failed");
+          // A retry finds the file but still will not hand it out until the removal works.
+          const retried = yield* service.saveToFile({ threadId, turnItemId }).pipe(Effect.flip);
+          assert.equal(retried.reason, "consume_failed");
+        }),
+      { delivery: "file", directory, removeFails: true },
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a secret the card promised to keep from the agent is never written to a file", () =>
+  withService(({ service, stored }) =>
+    Effect.gen(function* () {
+      yield* service.answer({
+        threadId,
+        turnItemId,
+        answer: { type: "save", secret: "ghp_secret" },
+      });
+      const refused = yield* service.saveToFile({ threadId, turnItemId }).pipe(Effect.flip);
+      assert.equal(refused.reason, "not_a_file_request");
+      assert.isTrue(valuesOf(stored).some((value) => value.includes("ghp_secret")));
+    }),
+  ),
+);
+
+it.effect("a site-bound answer is re-recorded with its origin and consumed only once there", () =>
+  withService(
+    ({ service, stored, dispatched }) =>
+      Effect.gen(function* () {
+        yield* service.answer({ threadId, turnItemId, answer: { type: "save", secret: "pass" } });
+        assert.include(dispatched[0] as object, {
+          siteOrigin: "https://example.com",
+          secretStatus: "saved",
+        });
+        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+        assert.equal(
+          yield* service.consumeForOrigin({ ref, threadId, origin: "https://example.com" }),
+          "pass",
+        );
+        assert.deepEqual(valuesOf(stored), []);
+        const reused = yield* service
+          .consumeForOrigin({ ref, threadId, origin: "https://example.com" })
+          .pipe(Effect.flip);
+        assert.equal(reused.reason, "ref_unavailable");
+      }),
+    { siteOrigin: "https://example.com" },
+  ),
+);
+
+it.effect("a mismatched origin refuses a ref without consuming its value", () =>
+  withService(
+    ({ service }) =>
+      Effect.gen(function* () {
+        yield* service.answer({ threadId, turnItemId, answer: { type: "save", secret: "pass" } });
+        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+        const refused = yield* service
+          .consumeForOrigin({ ref, threadId, origin: "https://other.example.com" })
+          .pipe(Effect.flip);
+        assert.equal(refused.reason, "origin_mismatch");
+        assert.equal(
+          yield* service.consumeForOrigin({ ref, threadId, origin: "https://example.com" }),
+          "pass",
+        );
+      }),
+    { siteOrigin: "https://example.com" },
+  ),
+);
+
+it.effect("browser consumption requires an origin-bound ref and preserves an unbound value", () =>
+  withService(({ service }) =>
+    Effect.gen(function* () {
+      yield* service.answer({ threadId, turnItemId, answer: { type: "save", secret: "pass" } });
+      const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+      const refused = yield* service
+        .consumeForOrigin({ ref, threadId, origin: "https://example.com" })
+        .pipe(Effect.flip);
+      assert.equal(refused.reason, "origin_required");
+      assert.equal(yield* service.consume({ ref, projectId }), "pass");
+    }),
+  ),
+);
+
+it.effect("generic consumption and file delivery refuse a bound ref without consuming it", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "secret-origin-test-" });
+    yield* withService(
+      ({ service }) =>
+        Effect.gen(function* () {
+          yield* service.answer({ threadId, turnItemId, answer: { type: "save", secret: "pass" } });
+          const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+          const consumed = yield* service.consume({ ref, projectId }).pipe(Effect.flip);
+          assert.equal(consumed.reason, "origin_bound");
+          const written = yield* service.saveToFile({ threadId, turnItemId }).pipe(Effect.flip);
+          assert.equal(written.reason, "origin_bound");
+          assert.deepEqual(yield* fs.readDirectory(directory), []);
+          assert.equal(
+            yield* service.consumeForOrigin({ ref, threadId, origin: "https://example.com" }),
+            "pass",
+          );
+        }),
+      { siteOrigin: "https://example.com", delivery: "file", directory },
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "a bound card refuses fewer than four characters without storing or recording an answer",
+  () =>
+    withService(
+      ({ service, stored, dispatched }) =>
+        Effect.gen(function* () {
+          const refused = yield* service
+            .answer({ threadId, turnItemId, answer: { type: "save", secret: "abc" } })
+            .pipe(Effect.flip);
+          assert.equal(refused.reason, "too_short_for_sign_in");
+          assert.deepEqual(valuesOf(stored), []);
+          assert.deepEqual(dispatched, []);
+          assert.isTrue(Option.isNone(yield* service.savedRef({ threadId, turnItemId })));
+        }),
+      { siteOrigin: "https://example.com" },
+    ),
+);
+
+it.effect("rejects a single-secret answer to a login request without storing it", () =>
+  withService(
+    ({ service, stored }) =>
+      Effect.gen(function* () {
+        const error = yield* service
+          .answer({
+            threadId,
+            turnItemId,
+            answer: { type: "save", secret: "test-password" },
+          })
+          .pipe(Effect.flip);
+        assert.equal(error.reason, "answer_mismatch");
+        assert.deepEqual(valuesOf(stored), []);
+      }),
+    { requestKind: "login", siteOrigin: "https://example.com" },
+  ),
+);
+
+it.effect("rejects a login answer to a single-secret request without storing it", () =>
+  withService(({ service, stored }) =>
+    Effect.gen(function* () {
+      const error = yield* service
+        .answer({
+          threadId,
+          turnItemId,
+          answer: { type: "save_login", username: "test-user", password: "test-password" },
+        })
+        .pipe(Effect.flip);
+      assert.equal(error.reason, "answer_mismatch");
+      assert.deepEqual(valuesOf(stored), []);
+    }),
+  ),
+);
+
+it.effect("stores a login answer privately and refuses the single-secret consumer", () =>
+  withService(
+    ({ service, stored, dispatched }) =>
+      Effect.gen(function* () {
+        yield* service.answer({
+          threadId,
+          turnItemId,
+          answer: { type: "save_login", username: "test-user", password: "test-password" },
+        });
+        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+        const result = yield* service
+          .consumeForOrigin({ ref, threadId, origin: "https://example.com" })
+          .pipe(Effect.flip);
+        assert.equal(result.reason, "login_ref");
+        assert.equal(valuesOf(stored).length, 1);
+        assert.isFalse(JSON.stringify(dispatched).includes("test-user"));
+        assert.isFalse(JSON.stringify(dispatched).includes("test-password"));
+      }),
+    { requestKind: "login", siteOrigin: "https://example.com" },
+  ),
+);
+
+it.effect("a login item is bound to its requesting thread and origin", () =>
+  withService(
+    ({ service }) =>
+      Effect.gen(function* () {
+        yield* service.answer({
+          threadId,
+          turnItemId,
+          answer: { type: "save_login", username: "test-user", password: "test-password" },
+        });
+        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+        const use = (owner: ThreadId, origin: string) =>
+          service.useLogin({ ref, threadId: owner, origin }, () =>
+            Effect.succeed("complete" as const),
+          );
+        assert.equal(
+          (yield* use(ThreadId.make("other-thread"), "https://example.com").pipe(Effect.flip))
+            .reason,
+          "ref_unavailable",
+        );
+        assert.equal(
+          (yield* use(threadId, "https://other.example").pipe(Effect.flip)).reason,
+          "origin_mismatch",
+        );
+        assert.equal(yield* use(threadId, "https://example.com"), "complete");
+      }),
+    { requestKind: "login", siteOrigin: "https://example.com" },
+  ),
+);
+
+it.effect(
+  "a login with no delivery stays available, and concurrent complete fills use it once",
+  () =>
+    withService(
+      ({ service }) =>
+        Effect.gen(function* () {
+          yield* service.answer({
+            threadId,
+            turnItemId,
+            answer: { type: "save_login", username: "test-user", password: "test-password" },
+          });
+          const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+          const input = { ref, threadId, origin: "https://example.com" };
+          assert.equal(
+            yield* service.useLogin(input, () => Effect.succeed("none" as const)),
+            "none",
+          );
+          const results = yield* Effect.forEach(
+            [
+              service.useLogin(input, () => Effect.succeed("complete" as const)),
+              service.useLogin(input, () => Effect.succeed("complete" as const)),
+            ],
+            Effect.result,
+            { concurrency: "unbounded" },
+          );
+          assert.deepEqual(results.map((result) => result._tag).toSorted(), ["Failure", "Success"]);
+        }),
+      { requestKind: "login", siteOrigin: "https://example.com" },
+    ),
+);
+
+it.effect.each(["partial", "complete", "uncertain"] as const)(
+  "keeps a %s login unavailable if deleting its stored item fails",
+  (delivery) =>
+    withService(
+      ({ service }) =>
+        Effect.gen(function* () {
+          yield* service.answer({
+            threadId,
+            turnItemId,
+            answer: { type: "save_login", username: "test-user", password: "test-password" },
+          });
+          const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+          const input = { ref, threadId, origin: "https://example.com" };
+          const error = yield* service
+            .useLogin(input, (item) => {
+              assert.deepEqual(item, { username: "test-user", password: "test-password" });
+              return Effect.succeed(delivery);
+            })
+            .pipe(Effect.flip);
+          assert.equal(error.reason, "consume_failed");
+          assert.equal(
+            (yield* service
+              .useLogin(input, () => Effect.succeed("complete" as const))
+              .pipe(Effect.flip)).reason,
+            "ref_unavailable",
+          );
+        }),
+      { requestKind: "login", siteOrigin: "https://example.com", removeFails: true },
+    ),
+);
+
+it.effect("an uncertain login delivery remains unavailable", () =>
+  withService(
+    ({ service }) =>
+      Effect.gen(function* () {
+        yield* service.answer({
+          threadId,
+          turnItemId,
+          answer: { type: "save_login", username: "test-user", password: "test-password" },
+        });
+        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+        const input = { ref, threadId, origin: "https://example.com" };
+        assert.equal(
+          yield* service.useLogin(input, () => Effect.fail("unknown delivery")).pipe(Effect.flip),
+          "unknown delivery",
+        );
+        assert.isTrue(Option.isNone(yield* service.savedRef({ threadId, turnItemId })));
+        assert.equal(
+          (yield* service
+            .useLogin(input, () => Effect.succeed("complete" as const))
+            .pipe(Effect.flip)).reason,
+          "ref_unavailable",
+        );
+      }),
+    { requestKind: "login", siteOrigin: "https://example.com" },
+  ),
+);
+
+it.effect("a held login fill does not block an unrelated secret and reserves its own ref", () =>
+  withService(
+    ({ service, stored }) =>
+      Effect.gen(function* () {
+        yield* service.answer({
+          threadId,
+          turnItemId,
+          answer: { type: "save_login", username: "test-user", password: "test-password" },
+        });
+        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+        const otherRef = SecretRef.make(`secret-ref:${"a".repeat(32)}`);
+        stored.set(
+          `secret-request-${"a".repeat(32)}`,
+          new TextEncoder().encode(
+            JSON.stringify({
+              projectId,
+              value: "other-secret",
+              savedAt: 0,
+              origin: "https://example.com",
+            }),
+          ),
+        );
+        const entered = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const input = { ref, threadId, origin: "https://example.com" };
+        const first = yield* service
+          .useLogin(input, () =>
+            Deferred.succeed(entered, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.as("complete" as const),
+            ),
+          )
+          .pipe(Effect.forkChild);
+        yield* Deferred.await(entered);
+        const other = yield* service.consumeForOrigin({
+          ref: otherRef,
+          threadId,
+          origin: "https://example.com",
+        });
+        assert.equal(other, "other-secret");
+        const duplicate = yield* service
+          .useLogin(input, () => Effect.succeed("complete" as const))
+          .pipe(Effect.flip);
+        assert.equal(duplicate.reason, "ref_unavailable");
+        yield* Deferred.succeed(release, undefined);
+        assert.equal(yield* Fiber.join(first), "complete");
+      }),
+    { requestKind: "login", siteOrigin: "https://example.com" },
+  ),
+);
+
+it.effect("a partially delivered login is consumed and cannot be reused", () =>
+  withService(
+    ({ service }) =>
+      Effect.gen(function* () {
+        yield* service.answer({
+          threadId,
+          turnItemId,
+          answer: { type: "save_login", username: "test-user", password: "test-password" },
+        });
+        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+        const input = { ref, threadId, origin: "https://example.com" };
+        assert.equal(
+          yield* service.useLogin(input, () => Effect.succeed("partial" as const)),
+          "partial",
+        );
+        assert.isTrue(Option.isNone(yield* service.savedRef({ threadId, turnItemId })));
+        assert.equal(
+          (yield* service
+            .useLogin(input, () => Effect.succeed("complete" as const))
+            .pipe(Effect.flip)).reason,
+          "ref_unavailable",
+        );
+      }),
+    { requestKind: "login", siteOrigin: "https://example.com" },
+  ),
+);
+
+it.effect("an explicitly uncertain login is removed and cannot be reused", () =>
+  withService(
+    ({ service }) =>
+      Effect.gen(function* () {
+        yield* service.answer({
+          threadId,
+          turnItemId,
+          answer: { type: "save_login", username: "test-user", password: "test-password" },
+        });
+        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+        const input = { ref, threadId, origin: "https://example.com" };
+        assert.equal(
+          yield* service.useLogin(input, () => Effect.succeed("uncertain" as const)),
+          "uncertain",
+        );
+        assert.isTrue(Option.isNone(yield* service.savedRef({ threadId, turnItemId })));
+        assert.equal(
+          (yield* service
+            .useLogin(input, () => Effect.succeed("complete" as const))
+            .pipe(Effect.flip)).reason,
+          "ref_unavailable",
+        );
+      }),
+    { requestKind: "login", siteOrigin: "https://example.com" },
+  ),
+);
+
+it.effect("an unexpected login failure remains unusable if deletion fails", () =>
+  withService(
+    ({ service }) =>
+      Effect.gen(function* () {
+        yield* service.answer({
+          threadId,
+          turnItemId,
+          answer: { type: "save_login", username: "test-user", password: "test-password" },
+        });
+        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+        const input = { ref, threadId, origin: "https://example.com" };
+        assert.equal(
+          yield* service.useLogin(input, () => Effect.fail("unknown delivery")).pipe(Effect.flip),
+          "unknown delivery",
+        );
+        assert.equal(
+          (yield* service
+            .useLogin(input, () => Effect.succeed("complete" as const))
+            .pipe(Effect.flip)).reason,
+          "ref_unavailable",
+        );
+      }),
+    { requestKind: "login", siteOrigin: "https://example.com", removeFails: true },
+  ),
+);

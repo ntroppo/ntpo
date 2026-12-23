@@ -1,0 +1,7942 @@
+import { commandOperations, fileOperations } from "../../research/ResearchApprovalOperations.ts";
+import { makeCodexThreadTitle } from "./CodexThreadTitle.ts";
+import { brokenRuntimeError } from "../../provider/providerCompatibility.ts";
+import {
+  codexMcpAppResourceUri,
+  type CodexDynamicToolItem,
+  type CodexDynamicToolProjection,
+} from "./CodexDynamicToolProjection.ts";
+export type { CodexDynamicToolItem } from "./CodexDynamicToolProjection.ts";
+export type { CodexDynamicToolProjection } from "./CodexDynamicToolProjection.ts";
+import { toProtocolError } from "./CodexProtocolError.ts";
+import { codexTimestamp, codexSkillMentionText } from "./CodexTextHelpers.ts";
+export { codexTimestamp } from "./CodexTextHelpers.ts";
+import {
+  addUnknownOutcomeCommandItems,
+  listCodexBackgroundTerminalProcessIds,
+  selectExitedCodexCommandItemIds,
+  takeUnknownOutcomeCommandItem,
+  terminateCodexBackgroundTerminal,
+} from "./CodexExitedCommandItems.ts";
+import { sendCodexSteerContext } from "./CodexSteerAppContext.ts";
+import { providerSession } from "./CodexSessionProjection.ts";
+import {
+  codexItemStatus,
+  codexNativeItemRef,
+  codexUserMessageText,
+  providerTurnStatusToTerminal,
+  codexPlanStepStatus,
+} from "./CodexItemProjection.ts";
+import { withCodexMcpReload } from "./CodexMcpReload.ts";
+import { trackCodexWebSearch } from "./CodexWebSearchTracker.ts";
+import {
+  type CodexWebSearchItem,
+  trimText,
+  webSearchPatterns,
+  nonEmptyText,
+  normalizeCodexCause,
+} from "./CodexWebSearch.ts";
+import {
+  codexFailureItemId,
+  codexFailureItemKey,
+  parseCodexRetryProgress,
+} from "./CodexRetryProgress.ts";
+import { makeCodexMcpStartup } from "./CodexMcpStartup.ts";
+import {
+  recordCodexAutoReviewDenial,
+  resolveCodexCommandDeclinedOutput,
+} from "./CodexAutoReview.ts";
+import { makeCodexThreadClosings } from "./CodexThreadClosings.ts";
+import { makeProviderRetryTimers } from "./ProviderRetryTimers.ts";
+import {
+  CodexProviderCapabilitiesV2,
+  normalizeCodexThreadLoadModelSelection,
+} from "./CodexCapabilities.ts";
+export { CodexProviderCapabilitiesV2 } from "./CodexCapabilities.ts";
+import { makeCodexMcpConfigReader } from "./ntpoCodexMcpServers.ts";
+import { codexResumeError, forkCodexThread } from "./CodexResumeError.ts";
+import * as Meta from "./CodexThreadMetadata.ts";
+import { makeSurvivorSettlement } from "./CodexSurvivorSettlement.ts";
+import {
+  buildCodexAssistantArtifacts,
+  buildCodexProposedPlanArtifacts,
+} from "./CodexAssistantArtifacts.ts";
+import * as Survivor from "./CodexSurvivorContinuation.ts";
+import { makeCodexMemoryDelivery } from "./CodexMemoryDelivery.ts";
+import { makeCodexContextRestores } from "./CodexContextRestores.ts";
+import * as CodexSurvivors from "../../provider/CodexSurvivors.ts";
+import { CodexDetachedAppServers } from "../../provider/CodexDetachedAppServerLive.ts";
+import { makeCodexAssistantText } from "./CodexAssistantText.ts";
+import { codexBackgroundCommandDetail } from "./CodexBackgroundCommandDetail.ts";
+import { sealAssistantTextEvent } from "./AssistantTextBoundary.ts";
+import { codexExecutionHome } from "../../provider/codexExecutionConfig.ts";
+import { codexNativeSubagentConfig } from "./CodexNativeSubagentConfig.ts";
+import * as MemoryDerivedCache from "../../memory/MemoryDerivedCache.ts";
+import { isNtpoBotSessionThreadId } from "@ntpo/contracts";
+import type { CuaDriverMcpConfiguration } from "@ntpo/contracts";
+import * as MemoryContext from "@ntpo/provider-core/server/memoryContext";
+import * as MemorySnapshot from "../../memory/MemorySnapshot.ts";
+import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
+import * as DocumentText from "../../provider/DocumentText.ts";
+import {
+  revertCodexThread,
+  revertCodexThreadAfterTurn,
+  revertCodexThreadFromKnownTurns,
+} from "../../provider/CodexThreadRevert.ts";
+import { historyResponseItems } from "@ntpo/provider-core/server/handoffBudget";
+import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
+import {
+  mcpToolPresentation,
+  type McpToolPresentation,
+} from "../../provider/CodexToolPresentation.ts";
+import { codexCommandActions } from "../../provider/CodexCommandActions.ts";
+import {
+  makeCodexTurnTokenUsageState,
+  getCodexTurnAccumulator,
+  accumulateCodexTurnTokenUsage,
+  completeCodexTurnTokenUsage,
+  type CodexTurnTokenUsageState,
+} from "../../provider/CodexTurnTokenUsage.ts";
+import { withCodexManagedFailure, failureResetAt } from "../../provider/CodexManagedFailure.ts";
+import { classifyCodexManagedError } from "../../provider/CodexManagedErrors.ts";
+import { buildCodexInitializeParams } from "../../provider/CodexProvider.ts";
+import {
+  codexRateLimitsToUpdate,
+  codexTimeZone,
+  codexUsageLimitResetAt,
+  mergeCodexRateLimits,
+  type CodexRateLimitSnapshot,
+} from "../../provider/codexUsageLimits.ts";
+import {
+  CodexSettings,
+  defaultInstanceIdForDriver,
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2GoalCommand,
+  OrchestrationV2ProviderGoal,
+  parseGoalCommand,
+  ProviderDriverKind,
+} from "@ntpo/contracts";
+import {
+  appendGeneratedImageMarkdown,
+  type CodexImageGenerationItem,
+} from "./CodexGeneratedImageMarkdown.ts";
+import { CodexAppServerClientFactory } from "./CodexAppServerClientFactory.ts";
+import type { CodexAdapterV2Hooks, CodexAdapterV2Options } from "./CodexAdapterV2Options.ts";
+import { codexSessionEnvironment, codexSessionUsage } from "./CodexAdapterV2Options.ts";
+export type { CodexAdapterV2Options } from "./CodexAdapterV2Options.ts";
+import {
+  codexProcessStart,
+  listCodexModelSlugs,
+  makeCodexModelArrivals,
+} from "./CodexModelArrivals.ts";
+import { refuseUnready } from "../ProviderSessionRetirement.ts";
+export {
+  CodexAppServerClientFactory,
+  layerAppServerClientFactory,
+  makeCodexAppServerProtocolLogger,
+  makeCodexAppServerSpawnCommand,
+} from "./CodexAppServerClientFactory.ts";
+export type { CodexAppServerClientFactoryShape } from "./CodexAppServerClientFactory.ts";
+import * as HostProcess from "@ntpo/shared/HostProcess";
+import {
+  COMPUTER_USE_TOOL_SOURCE,
+  dynamicToolSurface,
+  dynamicToolTitle,
+} from "@ntpo/shared/toolActivity";
+import { modelSelectionsEqual } from "@ntpo/shared/model";
+import { parseSemver } from "@ntpo/shared/semver";
+import { codexToolOutput } from "./CodexToolOutput.ts";
+import type {
+  ChatAttachment,
+  OrchestrationV2AppThread,
+  OrchestrationV2ExecutionNode,
+  ModelSelection,
+  OrchestrationV2PlanArtifact,
+  OrchestrationV2CommandAction,
+  OrchestrationV2ProviderFailure,
+  OrchestrationV2ProviderRetry,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderTurn,
+  OrchestrationV2PlanStep,
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2Subagent,
+  OrchestrationV2TurnItem,
+  ProviderUserInputAnswers,
+  ProviderApprovalDecision,
+  ProviderApprovalOption,
+  ProviderRequestKind,
+  ProviderThreadId,
+  ProviderTurnId,
+  RuntimeMode,
+  RuntimeRequestId,
+  ThreadId,
+  TurnItemId,
+} from "@ntpo/contracts";
+import * as NodePath from "@effect/platform-node/NodePath";
+import { withCodexRequestDeadlines } from "./CodexRequestDeadline.ts";
+import { startCodexThread } from "./CodexDelegatedSource.ts";
+import { makeCodexLiveTier } from "./CodexLiveTier.ts";
+import { makeCodexThreadStatuses } from "./codexThreadStatuses.ts";
+import * as CodexSubagents from "./codexSubagents.ts";
+import {
+  interruptStopTargets,
+  makeStoppedQueuedTurns,
+  queueBlockers,
+  stopLateQueuedTurn,
+} from "./CodexQueuedTurnStop.ts";
+import { attachmentKey, cuaPartOf } from "./CodexAttachmentKey.ts";
+import { makeCodexTurnStartGuard } from "./CodexTurnStartGuard.ts";
+import * as CodexSchema from "effect-codex-app-server/schema";
+import * as Cause from "effect/Cause";
+import * as Digest from "effect/crypto/Digest";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import { AssistantMessagePhase } from "@ntpo/contracts";
+import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+
+import { resolveAttachmentPath, resolveAttachmentPathById } from "../../attachmentStore.ts";
+import { ServerConfig } from "../../config.ts";
+import { expandHomePath } from "@ntpo/provider-core/server/pathExpansion";
+import {
+  autoApproveRawMcpElicitation,
+  describeMcpElicitation,
+  toMcpElicitationResponse,
+} from "../../provider/CodexMcpElicitation.ts";
+import {
+  codexHomeLaunchArgs,
+  materializeCodexShadowHome,
+  resolveCodexHomeLayout,
+} from "../../provider/Drivers/CodexHomeLayout.ts";
+import { mergeProviderInstanceEnvironment } from "@ntpo/provider-core/server/instanceEnvironment";
+import * as McpProviderSession from "@ntpo/provider-core/server/mcpSession";
+import * as McpProviderSessions from "@ntpo/provider-core/server/McpProviderSessions";
+import { MCP_APP_EXTENSION_ID, MCP_APP_MIME_TYPE, MCP_APP_OUTPUT_KEY } from "@ntpo/shared/mcpApp";
+import { snapshotMcpApp } from "../../mcpApps/McpAppSnapshot.ts";
+import {
+  ProviderAdapterDriverCreateError,
+  type ProviderAdapterDriver,
+  type ProviderAdapterDriverCreateInput,
+} from "@ntpo/provider-core/server/adapterDriver";
+import * as ProviderContinuationRequests from "@ntpo/provider-core/server/ProviderContinuationRequests";
+import { backgroundWorkNotification } from "@ntpo/provider-core/server/notification";
+import {
+  makeProviderFailure,
+  makeProviderFailureTurnItem,
+  makeProviderRetryTurnItem,
+} from "@ntpo/provider-core/server/failure";
+import { turnScopedSelectionTransition } from "@ntpo/provider-core/server/selectionTransition";
+import {
+  isProviderNativeImageAttachment,
+  providerMessageTextWithAttachmentPaths,
+} from "@ntpo/provider-core/server/attachmentPrompt";
+import {
+  makeSubagentChildThread,
+  makeSubagentConversationArtifacts,
+  subagentThreadTitle,
+} from "@ntpo/provider-core/server/subagentProjection";
+import * as IdAllocator from "@ntpo/provider-core/server/IdAllocator";
+import { providerThreadFromCodexThread } from "./codexProviderThread.ts";
+import * as ProviderAdapter from "@ntpo/provider-core/server/ProviderAdapter";
+import { codexFileChangeLineCounts } from "../fileChangeLineCounts.ts";
+import { codexFileChangePatch } from "../fileChangePatch.ts";
+import { acceptsFullAccessCommand } from "./CodexFullAccessApproval.ts";
+import {
+  codexExhaustionHttpStatus,
+  codexHttpStatus,
+  codexFailureClassification,
+  codexRetryFailureClass,
+  recoverCodexTransportFailure,
+  settledCodexFailure,
+  codexTerminalFailure,
+} from "./CodexFailureClass.ts";
+import { codexManagedCuaDriver, codexTurnSkills } from "./CodexTurnSkills.ts";
+import { descendsFromCodexThread, makeCodexLiveWork } from "./CodexLiveWork.ts";
+import { codexSessionConfigKey } from "../../provider/CodexSessionConfigKey.ts";
+import { makeCodexConfiguredBrowser } from "./CodexThreadEnvironment.ts";
+import {
+  type CodexTurnStartParamsWithCollaborationMode,
+  buildCodexTurnStartParams,
+  codexCyberAccess,
+  codexReasoningEffort,
+  isProviderAdapterRuntimeRequestResponseError,
+} from "./CodexTurnStartParams.ts";
+export { buildCodexTurnStartParams } from "./CodexTurnStartParams.ts";
+import {
+  describeCodexGoal,
+  providerGoalFromCodex,
+  providerGoalsEqual,
+  validateCodexGoalObjective,
+} from "./CodexGoals.ts";
+import { resolveCodexForkBoundary, resolveCodexRollbackPlan } from "./CodexForkBoundary.ts";
+export { resolveCodexForkBoundary, resolveCodexRollbackTurnCount } from "./CodexForkBoundary.ts";
+import {
+  approvalDecisionToLegacyReviewDecision,
+  codexCommandApprovalPrompt,
+  codexFileChangeApprovalPrompt,
+  codexPermissionsApprovalPrompt,
+  permissionsResponseFromDecision,
+  providerRequestKindFromPermissions,
+  toCodexUserInputAnswers,
+} from "./CodexApprovalResponses.ts";
+
+const isAssistantMessagePhase = Schema.is(AssistantMessagePhase);
+const CODEX_PROVIDER = ProviderDriverKind.make("codex");
+const CODEX_STOP_CONFIRM_TIMEOUT_MS = 10_000;
+export const CODEX_DRIVER_KIND = CODEX_PROVIDER;
+export const CODEX_DEFAULT_INSTANCE_ID = defaultInstanceIdForDriver(CODEX_DRIVER_KIND);
+
+type CodexFileChangeKinds = Readonly<
+  Record<string, CodexSchema.V2ItemStartedNotification__PatchChangeKind>
+>;
+
+import { canReuseCodexContextUsage, codexProviderTurnTokenUsage } from "./CodexTokenUsage.ts";
+export { canReuseCodexContextUsage, codexProviderTurnTokenUsage } from "./CodexTokenUsage.ts";
+const DEFAULT_CODEX_SETTINGS = Schema.decodeSync(CodexSettings)({});
+const CODEX_ASSISTANT_DELTA_FLUSH_INTERVAL_MS = 50;
+
+const CODEX_PLAN_DELTA_FLUSH_INTERVAL_MS = 400;
+const CODEX_CLIENT_CAPABILITIES = {
+  experimentalApi: true,
+  optOutNotificationMethods: ["turn/diff/updated"],
+  extensions: { [MCP_APP_EXTENSION_ID]: { mimeTypes: [MCP_APP_MIME_TYPE] } },
+} as const;
+
+const MCP_APP_CAPTURE_TIMEOUT = "20 seconds";
+
+const projectCodexDynamicToolItem = Effect.fn("CodexAdapterV2.projectDynamicToolItem")(function* (
+  item: CodexDynamicToolItem,
+): Effect.fn.Return<CodexDynamicToolProjection, never, Digest.Digest> {
+  const output = codexToolOutput(item);
+  const toolName =
+    item.type === "mcpToolCall"
+      ? `${item.server}.${item.tool}`
+      : [trimText(item.namespace), item.tool].filter(Boolean).join(".");
+  const presentation: McpToolPresentation =
+    item.type === "mcpToolCall" ? yield* mcpToolPresentation(item) : {};
+  const title =
+    dynamicToolTitle(toolName, item.arguments, presentation.title) ?? presentation.title;
+  const toolSurface = presentation.toolSurface ?? dynamicToolSurface(toolName, item.arguments);
+  const toolSource =
+    toolSurface === "computer" && presentation.toolSource?.kind !== "computer"
+      ? COMPUTER_USE_TOOL_SOURCE
+      : presentation.toolSource;
+  const projection: CodexDynamicToolProjection = {
+    ...presentation,
+    ...(toolSurface ? { toolSurface } : {}),
+    ...(toolSource ? { toolSource } : {}),
+    toolName,
+    ...(title ? { title } : {}),
+    input: item.arguments,
+    status: codexItemStatus(item.status).turnItem,
+  };
+  return output === undefined ? projection : { ...projection, output };
+});
+
+const getNativeThreadId = Effect.fn("CodexAdapterV2.getNativeThreadId")(function* (
+  providerThread: OrchestrationV2ProviderThread,
+) {
+  const nativeThreadId = providerThread.nativeThreadRef?.nativeId;
+  if (nativeThreadId === undefined || nativeThreadId === null) {
+    return yield* toProtocolError(
+      `Provider thread ${providerThread.id} is missing a native Codex thread id.`,
+    );
+  }
+  return nativeThreadId;
+});
+
+const CODEX_GOAL_CONTINUATION_GRACE = "5 seconds";
+const CODEX_PRE_OUTPUT_RETRY_DELAYS_MS = [30_000, 120_000, 300_000] as const;
+
+function codexErrorInfoCode(value: unknown): string | null {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (typeof value !== "object" || value === null) {
+    return null;
+  }
+  return Object.keys(value)[0] ?? null;
+}
+
+type CodexErrorInfo = CodexSchema.ServerNotification__CodexErrorInfo;
+
+export interface ActiveCodexTurnContext {
+  liveTierSelection?: ModelSelection;
+  hookStopReason?: string;
+  hasOutput?: boolean;
+  preOutputRetryAttempt?: number;
+  closedCommandItemIds?: ReadonlySet<string>;
+  autoReviewDenials?: Map<string, string>;
+  recoveredProviderRetries?: number;
+  latestProviderFailure?: {
+    readonly nativeMessage: string;
+    readonly nativeCode: string | null;
+    readonly errorInfo?: CodexErrorInfo | null;
+    readonly failure: OrchestrationV2ProviderFailure;
+  };
+  readonly nativeStartReady?: Deferred.Deferred<void>;
+  pendingMemoryReceipt?: Effect.Effect<void> | undefined;
+  readonly input: ProviderAdapter.ProviderAdapterV2TurnInput;
+  readonly projectionAppThread: OrchestrationV2AppThread;
+  readonly projectionThreadId: ThreadId;
+  readonly projectionRunId: ProviderAdapter.ProviderAdapterV2TurnInput["runId"] | null;
+  readonly nativeTurnId: string;
+  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly providerTurnId: ProviderTurnId;
+  readonly providerTurnOrdinal: number;
+  readonly providerNodeId: OrchestrationV2ExecutionNode["id"];
+  readonly providerNodeKind: OrchestrationV2ExecutionNode["kind"];
+  readonly providerNodeStartedAt: DateTime.Utc | null;
+  readonly itemParentNodeId: OrchestrationV2ExecutionNode["id"];
+  readonly rootNodeId: OrchestrationV2ExecutionNode["id"];
+  readonly subagent: CodexSubagentThreadContext | null;
+  readonly startedAt: DateTime.Utc;
+  readonly runningCompactionItemIds: Set<string>;
+  readonly runningWebSearchItems: Map<string, CodexWebSearchItem>;
+  readonly fileChangeKindsByItem: Map<string, CodexFileChangeKinds>;
+  readonly messagePhases: Map<string, AssistantMessagePhase>;
+  readonly asyncMessageIds: Set<string>;
+  readonly itemPositions: Map<
+    string,
+    { readonly ordinal: number; readonly startedAt: DateTime.Utc }
+  >;
+}
+
+interface ActiveCodexProviderRetry {
+  readonly nativeMessage: string;
+  readonly nativeCode: string | null;
+  readonly nativeDetails?: string;
+  readonly errorInfo?: CodexErrorInfo | null;
+  readonly httpStatus: number | null;
+  readonly retry: OrchestrationV2ProviderRetry;
+  readonly failure: OrchestrationV2ProviderFailure;
+  readonly startedAt: DateTime.Utc;
+  readonly itemOrdinal: number;
+  readonly id: TurnItemId | undefined;
+}
+
+interface TrackedRunningCommandItem {
+  readonly id: string;
+  readonly command: string;
+  readonly commandActions: ReadonlyArray<OrchestrationV2CommandAction>;
+  readonly aggregatedOutput?: string;
+  readonly processId?: string;
+}
+
+function isPersistentCodexDynamicTool(item: CodexDynamicToolItem): boolean {
+  const input = item.arguments;
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
+    return false;
+  }
+  return Reflect.get(input, "persistent") === true;
+}
+
+type CodexRootTerminalEvent = Extract<
+  ProviderAdapter.ProviderAdapterV2Event,
+  { readonly type: "turn.terminal" }
+>;
+
+interface CodexGoalHold {
+  readonly context: ActiveCodexTurnContext;
+  readonly event: Extract<CodexRootTerminalEvent, { readonly failure: null }>;
+  readonly completedTurn: OrchestrationV2ProviderTurn;
+  readonly next: Deferred.Deferred<ActiveCodexTurnContext | undefined>;
+}
+
+interface DeferredCodexRootTerminal {
+  readonly context: ActiveCodexTurnContext;
+  readonly event: CodexRootTerminalEvent;
+}
+
+interface CodexSubagentThreadContext {
+  parentContext: ActiveCodexTurnContext;
+  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly childThread: OrchestrationV2AppThread;
+  readonly subagentNodeId: OrchestrationV2ExecutionNode["id"];
+  readonly childRootNodeId: OrchestrationV2ExecutionNode["id"];
+  readonly childThreadId: ThreadId;
+  readonly nativeToolCallId: string;
+  readonly ordinal: number;
+  readonly nativeTurnIds: Set<string>;
+  startedAt: DateTime.Utc;
+  readonly turnItemId: OrchestrationV2TurnItem["id"];
+  readonly turnItemOrdinal: number;
+  task: OrchestrationV2Subagent;
+  endedByStop?: boolean;
+  workStopped?: boolean;
+  workLineage: ReadonlyArray<string>;
+}
+
+const approvalOwnerCodexTurn = (
+  context: ActiveCodexTurnContext,
+): {
+  readonly owner: ActiveCodexTurnContext;
+  readonly subagent: CodexSubagentThreadContext | null;
+} => {
+  let owner = context;
+  let subagent: CodexSubagentThreadContext | null = null;
+  while (owner.subagent !== null) {
+    subagent = owner.subagent;
+    owner = owner.subagent.parentContext;
+  }
+  return { owner, subagent };
+};
+
+const isDescendantCodexTurn = (
+  candidate: ActiveCodexTurnContext,
+  ancestor: ActiveCodexTurnContext,
+): boolean => {
+  let parent = candidate.subagent?.parentContext;
+  while (parent !== undefined) {
+    if (parent === ancestor) {
+      return true;
+    }
+    parent = parent.subagent?.parentContext;
+  }
+  return false;
+};
+
+interface PendingCodexSubagentTurnStarted {
+  readonly nativeTurnId: string;
+  readonly startedAt: DateTime.Utc;
+}
+
+type PendingCodexRuntimeRequest =
+  | {
+      readonly type: "approval";
+      readonly requestId: RuntimeRequestId;
+      readonly requestKind: ProviderRequestKind;
+      readonly decision: Deferred.Deferred<ProviderApprovalDecision, never>;
+    }
+  | {
+      readonly type: "user_input";
+      readonly requestId: RuntimeRequestId;
+      readonly answers: Deferred.Deferred<ProviderUserInputAnswers, never>;
+    };
+
+type CodexCollabAgentToolCallItem = Extract<
+  CodexSchema.V2ItemCompletedNotification__ThreadItem,
+  { readonly type: "collabAgentToolCall" }
+>;
+
+type CodexSubAgentActivityItem = Extract<
+  | CodexSchema.V2ItemStartedNotification__ThreadItem
+  | CodexSchema.V2ItemCompletedNotification__ThreadItem,
+  { readonly type: "subAgentActivity" }
+>;
+
+export { codexNativeSubagentConfig };
+import { codexThreadRuntimeParams } from "./CodexThreadRuntimeParams.ts";
+export { CODEX_THREAD_CONFIG, codexThreadRuntimeParams } from "./CodexThreadRuntimeParams.ts";
+
+const decodeCodexResumeMetadata = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    thread: Schema.Struct({
+      id: Schema.String,
+      updatedAt: Schema.Number,
+      status: Schema.optional(Schema.Struct({ type: Schema.String })),
+    }),
+  }),
+);
+
+const CodexChildSelection = Schema.Struct({
+  thread: Schema.Struct({ id: Schema.String }),
+  model: Schema.NullOr(Schema.String),
+  reasoningEffort: Schema.optional(Schema.NullOr(Schema.String)),
+  serviceTier: Schema.optional(Schema.NullOr(Schema.String)),
+});
+const decodeCodexChildModel = Schema.decodeUnknownEffect(CodexChildSelection);
+
+const decodeCodexChildThread = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    thread: Schema.Struct({
+      id: Schema.String,
+      model: Schema.optional(Schema.NullOr(Schema.String)),
+      reasoningEffort: Schema.optional(Schema.NullOr(Schema.String)),
+    }),
+  }),
+);
+
+export type CodexAdapterV2DriverEnv =
+  | CodexAppServerClientFactory
+  | Digest.Digest
+  | FileSystem.FileSystem
+  | IdAllocator.IdAllocatorV2
+  | McpProviderSessions.McpProviderSessions
+  | MemoryDerivedCache.MemoryDerivedCache
+  | Path.Path
+  | ServerConfig;
+
+export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapterV2")(function* (
+  { instanceId, environment, enabled, config }: ProviderAdapterDriverCreateInput<CodexSettings>,
+  hooks: CodexAdapterV2Hooks = {},
+) {
+  const clientFactory = yield* CodexAppServerClientFactory;
+  const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+  const digest = yield* Digest.Digest;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const hostEnvironment = yield* HostProcess.Environment;
+  const idAllocator = yield* IdAllocator.IdAllocatorV2;
+  const serverConfig = yield* ServerConfig;
+  const homeLayout = yield* resolveCodexHomeLayout(config);
+
+  yield* materializeCodexShadowHome(homeLayout).pipe(
+    Effect.mapError(
+      (cause) =>
+        new ProviderAdapterDriverCreateError({
+          driver: CODEX_DRIVER_KIND,
+          instanceId,
+          detail: "Failed to materialize the Codex shadow home.",
+          cause,
+        }),
+    ),
+  );
+
+  const binaryPath = expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory);
+  const settings = {
+    ...config,
+    enabled,
+    binaryPath,
+    homePath: homeLayout.effectiveHomePath ?? "",
+    launchArgs: codexHomeLaunchArgs(yield* Path.Path, homeLayout, config.launchArgs),
+  } satisfies CodexSettings;
+  const processEnvironment = yield* mergeProviderInstanceEnvironment(environment, hostEnvironment);
+
+  return yield* makeCodexAdapterV2({
+    instanceId,
+    settings,
+    environment: processEnvironment,
+    sessionConfigKey: codexSessionConfigKey({ ...config, enabled, binaryPath }, processEnvironment),
+    clientFactory,
+    digest,
+    fileSystem,
+    idAllocator,
+    serverConfig,
+    continuationRequests,
+    ...hooks,
+  });
+});
+
+export const CodexAdapterV2Driver: ProviderAdapterDriver<CodexSettings, CodexAdapterV2DriverEnv> = {
+  driverKind: CODEX_DRIVER_KIND,
+  configSchema: CodexSettings,
+  defaultConfig: (): CodexSettings => DEFAULT_CODEX_SETTINGS,
+  create: createCodexAdapterV2,
+};
+
+export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
+  adapterOptions: CodexAdapterV2Options,
+) {
+  const path = yield* Path.Path.pipe(Effect.provide(NodePath.layer));
+  const derivedCache = yield* MemoryDerivedCache.MemoryDerivedCache;
+  const survivors = yield* Effect.serviceOption(CodexSurvivors.CodexSurvivors);
+  const detached = yield* Effect.serviceOption(CodexDetachedAppServers);
+  const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const memorySnapshots = Option.getOrUndefined(
+    yield* Effect.serviceOption(MemorySnapshot.MemorySnapshot),
+  );
+  const memoryRegistry = Option.getOrUndefined(
+    yield* Effect.serviceOption(McpSessionRegistry.McpSessionRegistry),
+  );
+  const currentMemoryPolicy = (threadId: ThreadId) =>
+    Effect.gen(function* () {
+      if (adapterOptions.currentMemoryPolicy)
+        return yield* adapterOptions.currentMemoryPolicy(threadId);
+      const config = yield* mcpSessions.read(threadId);
+      return config && memoryRegistry?.currentMemoryPolicy
+        ? ((yield* memoryRegistry.currentMemoryPolicy(config.providerSessionId)) ?? {
+            grant: "none" as const,
+            policyEpoch: -1,
+          })
+        : { grant: "none" as const, policyEpoch: -1 };
+    });
+  const readMcpSession = (threadId: ThreadId | null) =>
+    Effect.gen(function* () {
+      if (threadId === null) return undefined;
+      const config = yield* mcpSessions.read(threadId);
+      if (!config) return undefined;
+      const policy = memoryRegistry?.currentMemoryPolicy
+        ? yield* memoryRegistry.currentMemoryPolicy(config.providerSessionId)
+        : undefined;
+      const grantedScopes = (config.grantedScopes ?? []).filter(
+        (scope) => scope !== "memory:read" && scope !== "memory:write",
+      );
+      return !policy || policy.grant === "none" ? { ...config, grantedScopes } : config;
+    });
+  const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;
+  const continuationRequests = adapterOptions.continuationRequests;
+  const shownMcpStartupFailures = new Map<string, Map<string, string>>();
+
+  return ProviderAdapter.ProviderAdapterV2.of({
+    instanceId: adapterOptions.instanceId,
+    driver: CODEX_PROVIDER,
+    checksVersionAtHandshake: adapterOptions.compatibility !== undefined,
+    sessionConfigKey:
+      adapterOptions.sessionConfigKey ??
+      codexSessionConfigKey(adapterOptions.settings, adapterOptions.environment),
+    getCapabilities: Effect.fn("CodexAdapterV2.getCapabilities")(function () {
+      return Effect.succeed(CodexProviderCapabilitiesV2);
+    }),
+    planSelectionTransition: Effect.fn("CodexAdapterV2.planSelectionTransition")(function () {
+      return Effect.succeed(turnScopedSelectionTransition());
+    }),
+    openSession: Effect.fn("CodexAdapterV2.openSession")(
+      function* (input) {
+        const scope = yield* Scope.Scope;
+        const resolvedRuntime =
+          adapterOptions.resolveRuntime === undefined
+            ? undefined
+            : yield* adapterOptions.resolveRuntime.pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderAdapter.ProviderAdapterOpenSessionError({
+                      driver: CODEX_PROVIDER,
+                      providerSessionId: input.providerSessionId,
+                      cause,
+                    }),
+                ),
+              );
+        const launchSettings = resolvedRuntime?.config ?? adapterOptions.settings;
+        const sessionEnvironment = yield* codexSessionEnvironment(adapterOptions, resolvedRuntime);
+        const sessionCwd = input.runtimePolicy.cwd ?? process.cwd();
+        const sessionHome = codexExecutionHome(path, yield* HostProcess.HomeDirectory, {
+          home: launchSettings.homePath,
+          cwd: sessionCwd,
+          environment: sessionEnvironment,
+        });
+        const routeInput = {
+          execution: {
+            home: sessionHome,
+            cwd: path.resolve(sessionCwd),
+            environment: { ...sessionEnvironment, CODEX_HOME: sessionHome },
+          },
+        };
+        const rootProviderThreads = new Map<string, OrchestrationV2ProviderThread>();
+        const processStart = yield* codexProcessStart({
+          ...input,
+          ...adapterOptions,
+          detached,
+          survivors,
+        });
+        const startUsage = yield* codexSessionUsage(adapterOptions, routeInput);
+        const client = yield* clientFactory
+          .open({
+            instanceId: adapterOptions.instanceId,
+            threadId: input.threadId,
+            providerSessionId: input.providerSessionId,
+            runtimePolicy: input.runtimePolicy,
+            settings: resolvedRuntime?.config ?? adapterOptions.settings,
+            environment: McpProviderSession.withThreadMcpEnvironment(
+              routeInput.execution.environment,
+              undefined,
+            ),
+            logThreadFor: (nativeThreadId) =>
+              rootProviderThreads.get(nativeThreadId)?.appThreadId ?? undefined,
+            connection: processStart?.connection,
+          })
+          .pipe(Effect.flatMap(withCodexRequestDeadlines));
+        const applyThreadName = makeCodexThreadTitle(client);
+        const reportUsage = yield* startUsage(processStart?.connection.reattached === true);
+        const restoredCompactions = new Set<string>();
+        const restorePermit = yield* Semaphore.make(1);
+        const credentialsByThread = new Map<string, string>();
+        const foreignConfigThreads = new Set<string>();
+        const restartNotices = new Set<string>();
+        const appliedSubagentsByThread = new Map<string, string>();
+        const managedCuaByThread = new Map<string, CuaDriverMcpConfiguration>();
+        const threadStatuses = makeCodexThreadStatuses();
+        const recordLoaded = (
+          nativeThreadId: string,
+          runtime: {
+            readonly subagentKey: string;
+            readonly cuaDriver: CuaDriverMcpConfiguration | undefined;
+          },
+          mcpSession: McpProviderSession.McpProviderSessionConfig | undefined,
+        ) => {
+          threadStatuses.resumed(nativeThreadId);
+          foreignConfigThreads.delete(nativeThreadId);
+          appliedSubagentsByThread.set(nativeThreadId, runtime.subagentKey);
+          const cuaDriver = mcpSession && runtime.cuaDriver;
+          if (mcpSession)
+            credentialsByThread.set(nativeThreadId, attachmentKey(mcpSession, cuaDriver));
+          else credentialsByThread.delete(nativeThreadId);
+          if (cuaDriver === undefined) managedCuaByThread.delete(nativeThreadId);
+          else managedCuaByThread.set(nativeThreadId, cuaDriver);
+        };
+        const additionalContextByThread = yield* Ref.make(
+          new Map<
+            string,
+            NonNullable<CodexTurnStartParamsWithCollaborationMode["additionalContext"]>
+          >(),
+        );
+        const contextRestores = makeCodexContextRestores(scope, additionalContextByThread);
+        let compactionKeepsAdditionalContext = false;
+        const memoryDelivery = makeCodexMemoryDelivery({
+          additionalContextByThread,
+          derivedCache,
+          memorySnapshots,
+          scope,
+        });
+        const { byThread: memoryByThread, clear: clearMemoryDelivery } = memoryDelivery;
+        const retainMemory = memoryDelivery.retain;
+        const restoreAdditionalContext = Effect.fn("CodexAdapterV2.restoreAdditionalContext")(
+          function* (threadId: string, compactionId: string) {
+            const cachedContext = (yield* Ref.get(additionalContextByThread)).get(threadId);
+            if (!cachedContext) return;
+            const context = { ...cachedContext };
+            const selected = memoryByThread.get(threadId);
+            const restoreKey = `${threadId}:${compactionId}:${selected?.generation ?? memoryDelivery.generation()}`;
+            if (restoredCompactions.has(restoreKey)) return;
+            delete context.ntpo_memory;
+            if (selected && memorySnapshots) {
+              const snapshot = yield* memorySnapshots
+                .revalidate(
+                  selected.snapshot,
+                  { threadId: selected.threadId, runId: selected.runId },
+                  currentMemoryPolicy(selected.threadId),
+                )
+                .pipe(
+                  Effect.catch(() =>
+                    Effect.logWarning("Codex memory restoration unavailable.").pipe(
+                      Effect.as(undefined),
+                    ),
+                  ),
+                );
+              if (memoryByThread.get(threadId) !== selected) return;
+              if (snapshot) {
+                const validated = yield* Effect.try(() =>
+                  MemoryContext.validateMemoryContext(snapshot),
+                );
+                context.ntpo_memory = { kind: "untrusted", value: validated.renderedText };
+              } else yield* clearMemoryDelivery(threadId, selected.threadId);
+            } else yield* clearMemoryDelivery(threadId);
+            if (Object.keys(context).length === 0) return;
+            yield* client.request("thread/inject_items", {
+              threadId,
+              items: Object.entries(context).map(([key, entry]) =>
+                entry.kind === "untrusted"
+                  ? {
+                      type: "message",
+                      role: "user",
+                      content: [
+                        {
+                          type: "input_text",
+                          text: `<external_${key}>${entry.value}</external_${key}>`,
+                        },
+                      ],
+                    }
+                  : {
+                      type: "message",
+                      role: "developer",
+                      content: [{ type: "input_text", text: `<${key}>${entry.value}</${key}>` }],
+                    },
+              ),
+            });
+            restoredCompactions.add(restoreKey);
+            if (restoredCompactions.size > 256)
+              restoredCompactions.delete(restoredCompactions.values().next().value!);
+          },
+          restorePermit.withPermits(1),
+          (effect, threadId) => effect.pipe(Effect.onError(() => clearMemoryDelivery(threadId))),
+          Effect.timeout("10 seconds"),
+        );
+        if (adapterOptions.mcpCredentialRotations)
+          yield* adapterOptions.mcpCredentialRotations.pipe(
+            Stream.runForEach((rotation) =>
+              Effect.gen(function* () {
+                if (rotation.providerInstanceId !== adapterOptions.instanceId) return;
+                for (const [nativeId, selected] of memoryByThread)
+                  if (selected.threadId === rotation.threadId)
+                    yield* clearMemoryDelivery(nativeId, rotation.threadId);
+                if (memorySnapshots) yield* memorySnapshots.invalidate(rotation.threadId);
+              }),
+            ),
+            Effect.forkIn(scope),
+          );
+        const initialized = yield* Ref.make(false);
+        let codexVersion: string | undefined;
+        let reportedSubagentGap = false;
+        const initializePermit = yield* Semaphore.make(1);
+        const ensureInitialized = initializePermit.withPermit(
+          Effect.gen(function* () {
+            const alreadyInitialized = yield* Ref.get(initialized);
+            if (alreadyInitialized) {
+              return;
+            }
+
+            const userAgent = yield* client
+              .request("initialize", {
+                clientInfo: buildCodexInitializeParams().clientInfo,
+                capabilities: CODEX_CLIENT_CAPABILITIES,
+              })
+              .pipe(
+                Effect.map((response) => response.userAgent),
+                Effect.catchTags({
+                  CodexAppServerRequestError: (error) =>
+                    error.code === -32600 && error.errorMessage === "Already initialized"
+                      ? Effect.succeed(null)
+                      : Effect.fail(error),
+                }),
+              );
+            if (userAgent !== null) codexVersion = /\/(\S+)/u.exec(userAgent)?.[1];
+            const version = userAgent && /\/(\S+)/u.exec(userAgent)?.[1];
+            const parsedVersion = version ? parseSemver(version) : null;
+            if (parsedVersion)
+              compactionKeepsAdditionalContext =
+                parsedVersion.major > 0 || parsedVersion.minor >= 171;
+            const advisory =
+              version && adapterOptions.compatibility
+                ? yield* adapterOptions.compatibility(version)
+                : undefined;
+            const refused =
+              version &&
+              brokenRuntimeError({
+                instanceId: adapterOptions.instanceId,
+                name: "Codex",
+                version,
+                advisory,
+              });
+            if (refused) return yield* refused;
+            yield* client.notify("initialized", undefined);
+            yield* Ref.set(initialized, true);
+          }),
+        );
+        const { userCuaDriver, filterNtpoServers, stdioEnvironment } = makeCodexMcpConfigReader(
+          (cwd) =>
+            ensureInitialized.pipe(
+              Effect.andThen(client.request("config/read", { cwd, includeLayers: false })),
+              Effect.map((response) => ({ config: { mcp_servers: response.config.mcp_servers } })),
+            ),
+        );
+        const withoutConfiguredBrowser = makeCodexConfiguredBrowser((cwd) =>
+          ensureInitialized.pipe(
+            Effect.andThen(client.request("config/read", { cwd, includeLayers: false })),
+          ),
+        );
+        const sessionThreadId = input.threadId;
+        const threadRuntimeParams = (input: {
+          readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
+          readonly appThreadId?: ThreadId | null;
+          readonly includeStdio?: boolean;
+          readonly stdioCwd?: string | undefined;
+          readonly modelSelection?:
+            | { readonly model: string; readonly options?: ModelSelection["options"] }
+            | undefined;
+          readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy | undefined;
+          readonly nativeThreadId?: string;
+        }) =>
+          Effect.gen(function* () {
+            const configured = yield* userCuaDriver(input.mcpSession, input.runtimePolicy?.cwd);
+            const previousCuaDriver =
+              input.nativeThreadId === undefined
+                ? undefined
+                : managedCuaByThread.get(input.nativeThreadId);
+            const subagents = codexNativeSubagentConfig(
+              input.mcpSession?.nativeSubagentLimit,
+              codexVersion,
+            );
+            if (subagents.omitted.length > 0 && !reportedSubagentGap) {
+              reportedSubagentGap = true;
+              yield* Effect.logInfo(
+                "This Codex version lacks some multi-agent settings; ntpoclaw subagent limits omit them.",
+                { codexVersion: codexVersion ?? "unknown", omitted: subagents.omitted },
+              );
+            }
+            const appThreadId =
+              input.appThreadId === undefined
+                ? (input.mcpSession?.threadId ?? sessionThreadId)
+                : input.appThreadId;
+            const savedCwd =
+              input.includeStdio &&
+              appThreadId != null &&
+              (input.stdioCwd ?? input.runtimePolicy?.cwd) == null &&
+              input.nativeThreadId !== undefined
+                ? yield* Meta.readCodexThreadCwd(client.raw, input.nativeThreadId)
+                : (input.stdioCwd ?? input.runtimePolicy?.cwd);
+            const stdio = input.includeStdio ? yield* stdioEnvironment(appThreadId, savedCwd) : {};
+            const offeredModels =
+              input.modelSelection === undefined || adapterOptions.offeredModels === undefined
+                ? []
+                : yield* adapterOptions.offeredModels;
+            return {
+              params: codexThreadRuntimeParams({
+                ...(appThreadId == null ? {} : { threadId: appThreadId }),
+                stdioEnvironment: stdio,
+                mcpSession: yield* withoutConfiguredBrowser(
+                  yield* filterNtpoServers(input.mcpSession, input.runtimePolicy?.cwd),
+                  input.runtimePolicy?.cwd,
+                ),
+                ...(input.modelSelection === undefined
+                  ? {}
+                  : {
+                      modelSelection: input.modelSelection,
+                      reasoningEffort: codexReasoningEffort(offeredModels, input.modelSelection),
+                    }),
+                ...(input.runtimePolicy === undefined
+                  ? {}
+                  : { runtimePolicy: input.runtimePolicy }),
+                userCuaDriver: configured,
+                previousCuaDriver,
+                codexVersion,
+              }),
+              cuaDriver: codexManagedCuaDriver(input.mcpSession, configured),
+              subagentKey: Object.entries(subagents.config)
+                .map(([key, value]) => `${key}=${String(value)}`)
+                .join(","),
+            };
+          });
+        if (adapterOptions.compatibility !== undefined) yield* ensureInitialized;
+        const now = yield* DateTime.now;
+        const session = providerSession({
+          providerSessionId: input.providerSessionId,
+          providerInstanceId: adapterOptions.instanceId,
+          cwd: input.runtimePolicy.cwd,
+          model: input.modelSelection.model,
+          now,
+        });
+        const survivorHooks = yield* Survivor.makeSurvivorNotifications({
+          client,
+          survivors,
+          instanceId: adapterOptions.instanceId,
+          providerSessionId: input.providerSessionId,
+          scope,
+        });
+        const events = yield* survivorHooks.makeSessionEvents(
+          input.providerSessionId,
+          Effect.suspend(() => Ref.get(activeTurns)).pipe(Effect.map(Survivor.startedRootTurns)),
+        );
+        const rateLimitSnapshot = yield* Ref.make<CodexRateLimitSnapshot | undefined>(undefined);
+        const limitedTurnItems = yield* Ref.make(
+          new Map<ProviderThreadId, Extract<OrchestrationV2TurnItem, { type: "error" }>>(),
+        );
+        const activeTurns = yield* Ref.make(new Map<string, ActiveCodexTurnContext>());
+        const applyLiveTier = makeCodexLiveTier(
+          client,
+          activeTurns,
+          adapterOptions.resolveRuntime === undefined,
+        );
+        const turnTokenUsageByThread = new Map<string, CodexTurnTokenUsageState>();
+        const usageStateForThread = (nativeThreadId: string) => {
+          let state = turnTokenUsageByThread.get(nativeThreadId);
+          if (!state) {
+            state = makeCodexTurnTokenUsageState();
+            turnTokenUsageByThread.set(nativeThreadId, state);
+          }
+          return state;
+        };
+        const beginTurnTokenUsage = (context: ActiveCodexTurnContext) => {
+          const nativeThreadId = context.providerThread.nativeThreadRef?.nativeId;
+          if (!nativeThreadId) return;
+          const state = usageStateForThread(nativeThreadId);
+          if (state.activeTurnId !== context.nativeTurnId) {
+            state.byTurnId.clear();
+            state.activeTurnId = context.nativeTurnId;
+            getCodexTurnAccumulator(state, context.nativeTurnId);
+          }
+        };
+        const markSubagentUsage = (context: ActiveCodexTurnContext) => {
+          const nativeThreadId = context.providerThread.nativeThreadRef?.nativeId;
+          if (!nativeThreadId) return;
+          getCodexTurnAccumulator(
+            usageStateForThread(nativeThreadId),
+            context.nativeTurnId,
+          ).hasSubagents = true;
+        };
+        const pendingRootTurns = yield* Ref.make(
+          new Map<string, ProviderAdapter.ProviderAdapterV2TurnInput>(),
+        );
+        const turnWaiters = yield* Ref.make(new Map<string, Deferred.Deferred<void, never>>());
+        const subagentThreads = yield* Ref.make(new Map<string, CodexSubagentThreadContext>());
+        const subagentSelections = new Map<string, Omit<ModelSelection, "instanceId">>();
+        const reroutedTurnModels = new Map<string, string>();
+        const reroutedThreads = new Set<string>();
+        let rerouteTrackingOverflow = false;
+        const reportedTurnModel = (nativeThreadId: string, nativeTurnId: string) => {
+          if (rerouteTrackingOverflow) return undefined;
+          const rerouted = reroutedTurnModels.get(nativeTurnId);
+          reroutedTurnModels.delete(nativeTurnId);
+          if (rerouted !== undefined) return rerouted;
+          return reroutedThreads.has(nativeThreadId)
+            ? undefined
+            : subagentSelections.get(nativeThreadId)?.model;
+        };
+        const pendingSubagentTurns = yield* Ref.make(
+          new Map<string, ReadonlyArray<PendingCodexSubagentTurnStarted>>(),
+        );
+        const nextProviderTurnOrdinals = yield* Ref.make(new Map<string, number>());
+        const providerRetries = yield* Ref.make(
+          new Map<ProviderTurnId, ActiveCodexProviderRetry>(),
+        );
+        const providerRetryTimers = makeProviderRetryTimers(scope);
+        const threadClosings = makeCodexThreadClosings();
+        const planIds = yield* Ref.make(new Map<string, OrchestrationV2PlanArtifact["id"]>());
+        const pendingRuntimeRequests = yield* Ref.make(
+          new Map<string, PendingCodexRuntimeRequest>(),
+        );
+        const sessionApprovals = new Map<
+          string,
+          { readonly runtimeMode: RuntimeMode; readonly kinds: Set<ProviderRequestKind> }
+        >();
+        const endSessionApprovalsOnModeChange = (context: ActiveCodexTurnContext) => {
+          const nativeThreadId = context.providerThread.nativeThreadRef?.nativeId;
+          if (
+            nativeThreadId != null &&
+            sessionApprovals.get(nativeThreadId)?.runtimeMode !==
+              context.input.runtimePolicy.runtimeMode
+          ) {
+            sessionApprovals.delete(nativeThreadId);
+          }
+        };
+        const sessionAllowance = (
+          nativeThreadId: string,
+          context: ActiveCodexTurnContext,
+        ): Set<ProviderRequestKind> => {
+          const runtimeMode = context.input.runtimePolicy.runtimeMode;
+          const allowed = sessionApprovals.get(nativeThreadId);
+          if (allowed?.runtimeMode === runtimeMode) return allowed.kinds;
+          if (allowed !== undefined) return new Set();
+          const kinds = new Set<ProviderRequestKind>();
+          sessionApprovals.set(nativeThreadId, { runtimeMode, kinds });
+          return kinds;
+        };
+        const settledTurns = yield* Ref.make(new Map<string, ActiveCodexTurnContext>());
+        const runningCommandItemsByTurn = yield* Ref.make(
+          new Map<string, Map<string, TrackedRunningCommandItem>>(),
+        );
+        const runningDynamicToolsByTurn = yield* Ref.make(
+          new Map<string, Map<string, CodexDynamicToolItem>>(),
+        );
+        const interruptingNativeTurns = yield* Ref.make(new Set<string>());
+        const unknownOutcomeCommandItemsByTurn = yield* Ref.make(new Map<string, Set<string>>());
+        const terminalizedNonCompletedNativeTurns = yield* Ref.make(new Set<string>());
+        const stoppedNativeTurns = new Set<string>();
+        const forcedNativeTurns = new Set<string>();
+        const stoppedQueuedTurns = makeStoppedQueuedTurns();
+        const turnStartGuard = makeCodexTurnStartGuard({
+          client,
+          statuses: threadStatuses,
+          activeTurns: Effect.suspend(() => Ref.get(activeTurns)),
+          stopped: (id) => stoppedNativeTurns.has(id) || forcedNativeTurns.has(id),
+          abandoned: (id) => stoppedQueuedTurns.has(id),
+          settle: (context, status) =>
+            Effect.flatMap(DateTime.now, (completedAt) =>
+              finalizeCodexTurn({
+                context,
+                nativeTurnId: context.nativeTurnId,
+                status,
+                completedAt,
+              }),
+            ),
+          fail: (detail) => Effect.fail(toProtocolError(detail)),
+        });
+        const deferredRootTerminals = yield* Ref.make(new Map<string, DeferredCodexRootTerminal>());
+        const offeredContinuationItemsByTurn = yield* Ref.make(new Map<string, Set<string>>());
+        const finalAnswerItemIdsByTurn = yield* Ref.make(new Map<string, Set<string>>());
+        const completedFinalAnswerTextsByTurn = yield* Ref.make(new Map<string, Set<string>>());
+        const imageTurns = new Map<
+          string,
+          {
+            readonly running: Map<
+              string,
+              {
+                readonly revisedPrompt: string | null;
+                readonly transparentBackground: boolean | null;
+                readonly inputImages?: NonNullable<CodexImageGenerationItem["inputImages"]>;
+              }
+            >;
+            readonly saved: Map<string, string>;
+            pending: boolean;
+            answer?: { readonly id: string; readonly text: string; readonly interrupted?: boolean };
+          }
+        >();
+        const imageTurn = (nativeTurnId: string) => {
+          let state = imageTurns.get(nativeTurnId);
+          if (state === undefined) {
+            state = { running: new Map(), saved: new Map(), pending: false };
+            imageTurns.set(nativeTurnId, state);
+          }
+          return state;
+        };
+        const turnTerminalizationPermit = yield* Semaphore.make(1);
+        const goalsByNativeThread = new Map<string, OrchestrationV2ProviderGoal | null>();
+        const goalHolds = new Map<string, CodexGoalHold>();
+        const goalRuns = new Map<ProviderTurnId, Array<ActiveCodexTurnContext>>();
+        const retryHolds = new Map<
+          string,
+          {
+            context: ActiveCodexTurnContext;
+            attempt: number;
+            starting: boolean;
+            next: Deferred.Deferred<ActiveCodexTurnContext | undefined>;
+            start: (
+              codexInput: ReadonlyArray<CodexSchema.V2TurnStartParams__UserInput>,
+            ) => Effect.Effect<"started" | "busy" | "failed">;
+          }
+        >();
+        const goalActivations = new Map<string, { stopped: boolean }>();
+        const goalStops = new Map<string, number>();
+        const goalsPausedForWake = new Set<string>();
+        const latestGoalTurnId = (providerTurnId: ProviderTurnId) =>
+          goalRuns.get(providerTurnId)?.at(-1)?.providerTurnId ?? providerTurnId;
+
+        const emitProviderEvent = (event: ProviderAdapter.ProviderAdapterV2Event) =>
+          Queue.offer(events, event).pipe(Effect.asVoid);
+        const emitImageWorkState = Effect.fnUntraced(function* (
+          context: ActiveCodexTurnContext,
+          pending: boolean,
+        ) {
+          const state = imageTurns.get(context.nativeTurnId);
+          if (state === undefined || state.pending === pending) return;
+          state.pending = pending;
+          yield* emitProviderEvent({
+            type: "background_work.updated",
+            driver: CODEX_PROVIDER,
+            providerTurnId: context.providerTurnId,
+            pending,
+          });
+        });
+        const clearImageWork = Effect.fn("CodexAdapterV2.clearImageWork")(function* (
+          context: ActiveCodexTurnContext,
+        ) {
+          for (const [id, input] of imageTurns.get(context.nativeTurnId)?.running ?? []) {
+            yield* emitImageGenerationItem(
+              context,
+              {
+                type: "imageGeneration",
+                id,
+                ...input,
+                status: "cancelled",
+                result: "",
+              },
+              true,
+            );
+          }
+          yield* emitImageWorkState(context, false);
+          imageTurns.delete(context.nativeTurnId);
+        });
+
+        const goalUpdatesHeld = new Set<string>();
+        const emitGoalUpdate = Effect.fnUntraced(function* (nativeThreadId: string) {
+          const providerThread = rootProviderThreads.get(nativeThreadId);
+          if (
+            providerThread === undefined ||
+            !goalsByNativeThread.has(nativeThreadId) ||
+            goalUpdatesHeld.has(nativeThreadId)
+          ) {
+            return;
+          }
+          const goal = goalsByNativeThread.get(nativeThreadId) ?? null;
+          if (providerGoalsEqual(providerThread.goal ?? null, goal)) return;
+          const updated = { ...providerThread, goal, updatedAt: yield* DateTime.now };
+          rootProviderThreads.set(nativeThreadId, updated);
+          yield* emitProviderEvent({
+            type: "provider_thread.updated",
+            driver: CODEX_PROVIDER,
+            providerThread: updated,
+          });
+        });
+
+        const rememberRootProviderThread = Effect.fnUntraced(function* (
+          providerThread: OrchestrationV2ProviderThread,
+        ) {
+          const nativeThreadId = providerThread.nativeThreadRef?.nativeId;
+          if (nativeThreadId == null) return;
+          rootProviderThreads.set(nativeThreadId, providerThread);
+          yield* emitGoalUpdate(nativeThreadId);
+        });
+
+        const mcpStartup = makeCodexMcpStartup({
+          deriveId: idAllocator.derive.turnItemFromProviderItem,
+          resolveItemPosition: (context, id) => resolveItemPosition(context, id),
+          findActiveTurn: (id) => findActiveTurnByNativeThreadId(id),
+          emitProviderEvent,
+          shown: shownMcpStartupFailures,
+        });
+
+        const releaseGoalUpdates = (nativeThreadId: string) =>
+          Effect.suspend(() => {
+            goalUpdatesHeld.delete(nativeThreadId);
+            return emitGoalUpdate(nativeThreadId);
+          });
+
+        const completeProviderRetry = Effect.fnUntraced(function* (
+          context: ActiveCodexTurnContext,
+          updatedAt: DateTime.Utc,
+          recordOutput = true,
+        ) {
+          if (recordOutput) context.hasOutput = true;
+          const providerRetry = yield* Ref.modify(providerRetries, (current) => {
+            const retry = current.get(context.providerTurnId);
+            if (retry === undefined) {
+              return [undefined, current] as const;
+            }
+            const updated = new Map(current);
+            updated.delete(context.providerTurnId);
+            return [retry, updated] as const;
+          });
+          if (providerRetry === undefined) {
+            return;
+          }
+          context.recoveredProviderRetries = (context.recoveredProviderRetries ?? 0) + 1;
+          yield* providerRetryTimers.cancel(context.providerTurnId);
+          yield* emitProviderEvent({
+            type: "turn_item.updated",
+            driver: CODEX_PROVIDER,
+            turnItem: {
+              ...makeProviderRetryTurnItem({
+                ...(providerRetry.id === undefined ? {} : { id: providerRetry.id }),
+                driver: CODEX_PROVIDER,
+                threadId: context.projectionThreadId,
+                runId: context.projectionRunId,
+                nodeId: context.providerNodeId,
+                providerThreadId: context.providerThread.id,
+                providerTurnId: context.providerTurnId,
+                itemOrdinal: providerRetry.itemOrdinal,
+                failure: providerRetry.failure,
+                retry: providerRetry.retry,
+                status: "completed",
+                startedAt: providerRetry.startedAt,
+                updatedAt,
+              }),
+              ...(recordOutput ? {} : { title: "Retry started" }),
+            },
+          });
+        });
+
+        const registerRootTurn = Effect.fn("CodexAdapterV2.registerRootTurn")(function* (input: {
+          readonly turnInput: ProviderAdapter.ProviderAdapterV2TurnInput;
+          readonly nativeTurnId: string;
+          readonly startedAt: DateTime.Utc;
+          readonly waitForNativeStart?: boolean;
+          readonly providerTurnIdSalt?: string;
+        }) {
+          const existing = (yield* Ref.get(activeTurns)).get(input.nativeTurnId);
+          if (existing !== undefined) {
+            return existing;
+          }
+          const providerTurnId = idAllocator.derive.providerTurn({
+            driver: CODEX_PROVIDER,
+            nativeTurnId: input.nativeTurnId + (input.providerTurnIdSalt ?? ""),
+          });
+          const context: ActiveCodexTurnContext = {
+            ...(input.waitForNativeStart ? { nativeStartReady: yield* Deferred.make<void>() } : {}),
+            input: MemoryContext.withoutMemoryBody(input.turnInput),
+            projectionAppThread: input.turnInput.appThread,
+            projectionThreadId: input.turnInput.threadId,
+            projectionRunId: input.turnInput.runId,
+            nativeTurnId: input.nativeTurnId,
+            providerThread: input.turnInput.providerThread,
+            providerTurnId,
+            providerTurnOrdinal: input.turnInput.providerTurnOrdinal,
+            providerNodeId: input.turnInput.rootNodeId,
+            providerNodeKind: "root_turn",
+            providerNodeStartedAt: input.startedAt,
+            itemParentNodeId: input.turnInput.rootNodeId,
+            rootNodeId: input.turnInput.rootNodeId,
+            subagent: null,
+            startedAt: input.startedAt,
+            itemPositions: new Map(),
+            fileChangeKindsByItem: new Map(),
+            messagePhases: new Map(),
+            asyncMessageIds: new Set(),
+            runningCompactionItemIds: new Set(),
+            runningWebSearchItems: new Map(),
+          };
+          yield* Ref.update(limitedTurnItems, (current) => {
+            const next = new Map(current);
+            next.delete(context.providerThread.id);
+            return next;
+          });
+          beginTurnTokenUsage(context);
+          endSessionApprovalsOnModeChange(context);
+          yield* Ref.update(activeTurns, (current) => {
+            const updated = new Map(current);
+            updated.set(input.nativeTurnId, context);
+            return updated;
+          });
+          const nativeThreadId = input.turnInput.providerThread.nativeThreadRef?.nativeId;
+          const retryHold = nativeThreadId == null ? undefined : retryHolds.get(nativeThreadId);
+          if (nativeThreadId != null && retryHold?.starting) {
+            context.preOutputRetryAttempt = retryHold.attempt;
+            const turns = goalRuns.get(retryHold.context.providerTurnId) ?? [retryHold.context];
+            turns.push(context);
+            for (const turn of turns) goalRuns.set(turn.providerTurnId, turns);
+            yield* Ref.update(activeTurns, (current) => {
+              const updated = new Map(current);
+              updated.delete(retryHold.context.nativeTurnId);
+              return updated;
+            });
+            yield* completeProviderRetry(retryHold.context, input.startedAt, false);
+            yield* emitProviderEvent({
+              type: "provider_turn.updated",
+              driver: CODEX_PROVIDER,
+              threadId: retryHold.context.projectionThreadId,
+              providerTurn: {
+                id: retryHold.context.providerTurnId,
+                providerThreadId: retryHold.context.providerThread.id,
+                nodeId: retryHold.context.providerNodeId,
+                runAttemptId: retryHold.context.input.attemptId,
+                nativeTurnRef: {
+                  driver: CODEX_PROVIDER,
+                  nativeId: retryHold.context.nativeTurnId,
+                  strength: "strong",
+                },
+                ordinal: retryHold.context.providerTurnOrdinal,
+                status: "failed",
+                startedAt: retryHold.context.startedAt,
+                completedAt: input.startedAt,
+                turnTokenUsage: completeCodexTurnTokenUsage(
+                  usageStateForThread(nativeThreadId),
+                  retryHold.context.nativeTurnId,
+                  false,
+                ),
+              },
+            });
+            retryHolds.delete(nativeThreadId);
+            yield* Deferred.succeed(retryHold.next, context);
+          }
+          yield* emitProviderEvent({
+            type: "provider_turn.updated",
+            driver: CODEX_PROVIDER,
+            threadId: input.turnInput.threadId,
+            providerTurn: {
+              id: providerTurnId,
+              providerThreadId: input.turnInput.providerThread.id,
+              nodeId: input.turnInput.rootNodeId,
+              runAttemptId: input.turnInput.attemptId,
+              nativeTurnRef: {
+                driver: CODEX_PROVIDER,
+                nativeId: input.nativeTurnId,
+                strength: "strong",
+              },
+              ordinal: input.turnInput.providerTurnOrdinal,
+              status: "running",
+              startedAt: input.startedAt,
+              completedAt: null,
+              ...(input.providerTurnIdSalt?.startsWith(":restart:") !== true
+                ? {}
+                : { survivingRestart: { nativeStartedAt: null } }),
+            },
+          });
+          yield* rememberRootProviderThread(input.turnInput.providerThread);
+          yield* mcpStartup.emit(context);
+          return context;
+        });
+        const findActiveTurnByNativeThreadId = Effect.fnUntraced(function* (
+          nativeThreadId: string,
+        ) {
+          const turns = Array.from((yield* Ref.get(activeTurns)).values());
+          return turns.find(
+            (context) => context.providerThread.nativeThreadRef?.nativeId === nativeThreadId,
+          );
+        });
+
+        const awaitRegisteredTurn = Effect.fnUntraced(function* (
+          lookup: Effect.Effect<ActiveCodexTurnContext | undefined>,
+          attemptsRemaining = 1_000,
+        ): Effect.fn.Return<ActiveCodexTurnContext | undefined> {
+          const context = yield* lookup;
+          if (context !== undefined || attemptsRemaining <= 0) {
+            return context;
+          }
+          yield* Effect.yieldNow;
+          return yield* awaitRegisteredTurn(lookup, attemptsRemaining - 1);
+        });
+        const awaitActiveTurn = (nativeTurnId: string) =>
+          awaitRegisteredTurn(
+            Ref.get(activeTurns).pipe(Effect.map((turns) => turns.get(nativeTurnId))),
+          );
+
+        const resolveItemEventContext = Effect.fnUntraced(function* (nativeTurnId: string) {
+          const settled = (yield* Ref.get(settledTurns)).get(nativeTurnId);
+          if (settled !== undefined) {
+            return { context: settled, settled: true } as const;
+          }
+          const context = yield* awaitActiveTurn(nativeTurnId);
+          return context === undefined ? undefined : ({ context, settled: false } as const);
+        });
+
+        const trackRunningCommandItem = (nativeTurnId: string, item: TrackedRunningCommandItem) =>
+          Ref.update(runningCommandItemsByTurn, (current) => {
+            const updated = new Map(current);
+            const items = new Map(updated.get(nativeTurnId) ?? []);
+            items.set(item.id, item);
+            updated.set(nativeTurnId, items);
+            return updated;
+          });
+
+        const clearRunningCommandItem = (nativeTurnId: string, nativeItemId: string) =>
+          Ref.modify(runningCommandItemsByTurn, (current) => {
+            const items = current.get(nativeTurnId);
+            if (items === undefined || !items.has(nativeItemId)) {
+              return [items === undefined || items.size === 0, current] as const;
+            }
+            const remaining = new Map(items);
+            remaining.delete(nativeItemId);
+            const updated = new Map(current);
+            if (remaining.size === 0) {
+              updated.delete(nativeTurnId);
+            } else {
+              updated.set(nativeTurnId, remaining);
+            }
+            return [remaining.size === 0, updated] as const;
+          });
+
+        interface PendingMcpAppCapture {
+          readonly item: Extract<CodexDynamicToolItem, { readonly type: "mcpToolCall" }>;
+          readonly fiber: Fiber.Fiber<void>;
+        }
+        const pendingMcpAppCaptures = yield* Ref.make(
+          new Map<string, ReadonlyMap<string, PendingMcpAppCapture>>(),
+        );
+        const takePendingMcpAppCapture = (nativeTurnId: string, nativeItemId: string) =>
+          Ref.modify(pendingMcpAppCaptures, (current) => {
+            const captures = current.get(nativeTurnId);
+            if (captures === undefined || !captures.has(nativeItemId)) {
+              return [false, current] as const;
+            }
+            const remaining = new Map(captures);
+            remaining.delete(nativeItemId);
+            const updated = new Map(current);
+            if (remaining.size === 0) updated.delete(nativeTurnId);
+            else updated.set(nativeTurnId, remaining);
+            return [true, updated] as const;
+          });
+
+        const trackRunningDynamicTool = (nativeTurnId: string, item: CodexDynamicToolItem) =>
+          Ref.update(runningDynamicToolsByTurn, (current) => {
+            const updated = new Map(current);
+            const items = new Map(updated.get(nativeTurnId) ?? []);
+            items.set(item.id, item);
+            updated.set(nativeTurnId, items);
+            return updated;
+          });
+
+        const clearRunningDynamicTool = (nativeTurnId: string, nativeItemId: string) =>
+          Ref.update(runningDynamicToolsByTurn, (current) => {
+            const items = current.get(nativeTurnId);
+            if (items === undefined || !items.has(nativeItemId)) {
+              return current;
+            }
+            const remaining = new Map(items);
+            remaining.delete(nativeItemId);
+            const updated = new Map(current);
+            if (remaining.size === 0) {
+              updated.delete(nativeTurnId);
+            } else {
+              updated.set(nativeTurnId, remaining);
+            }
+            return updated;
+          });
+
+        const turnHasRetainedBackgroundWork = Effect.fnUntraced(function* (nativeTurnId: string) {
+          const commands = (yield* Ref.get(runningCommandItemsByTurn)).get(nativeTurnId);
+          if (commands !== undefined && commands.size > 0) {
+            return true;
+          }
+          if ((yield* Ref.get(pendingMcpAppCaptures)).has(nativeTurnId)) {
+            return true;
+          }
+          const images = imageTurns.get(nativeTurnId);
+          if (images !== undefined && (images.running.size > 0 || images.saved.size > 0)) {
+            return true;
+          }
+          const tools = (yield* Ref.get(runningDynamicToolsByTurn)).get(nativeTurnId);
+          if (tools === undefined) {
+            return false;
+          }
+          for (const item of tools.values()) {
+            if (isPersistentCodexDynamicTool(item)) {
+              return true;
+            }
+          }
+          return false;
+        });
+
+        const releaseSettledTurnIfIdle = Effect.fnUntraced(function* (nativeTurnId: string) {
+          if (yield* turnHasRetainedBackgroundWork(nativeTurnId)) {
+            return;
+          }
+          if ((yield* Ref.get(unknownOutcomeCommandItemsByTurn)).has(nativeTurnId)) return;
+          yield* Ref.update(settledTurns, (current) => {
+            if (!current.has(nativeTurnId)) {
+              return current;
+            }
+            const updated = new Map(current);
+            updated.delete(nativeTurnId);
+            return updated;
+          });
+          yield* Ref.update(offeredContinuationItemsByTurn, (current) => {
+            if (!current.has(nativeTurnId)) {
+              return current;
+            }
+            const updated = new Map(current);
+            updated.delete(nativeTurnId);
+            return updated;
+          });
+          yield* Ref.update(completedFinalAnswerTextsByTurn, (current) => {
+            if (!current.has(nativeTurnId)) {
+              return current;
+            }
+            const updated = new Map(current);
+            updated.delete(nativeTurnId);
+            return updated;
+          });
+          imageTurns.delete(nativeTurnId);
+          yield* Ref.update(finalAnswerItemIdsByTurn, (current) => {
+            if (!current.has(nativeTurnId)) {
+              return current;
+            }
+            const updated = new Map(current);
+            updated.delete(nativeTurnId);
+            return updated;
+          });
+        });
+
+        const terminalizeRunningCommandItems = Effect.fn(
+          "CodexAdapterV2.terminalizeRunningCommandItems",
+        )(function* (
+          context: ActiveCodexTurnContext,
+          nativeTurnId: string,
+          status: "interrupted" | "failed" | "cancelled",
+          completedAt: DateTime.Utc,
+          only?: ReadonlySet<string>,
+        ) {
+          const items = (yield* Ref.get(runningCommandItemsByTurn)).get(nativeTurnId);
+          if (items === undefined || items.size === 0) {
+            return;
+          }
+          for (const tracked of items.values()) {
+            if (only !== undefined && !only.has(tracked.id)) continue;
+            const nodeId = idAllocator.derive.nodeFromProviderItem({
+              driver: CODEX_PROVIDER,
+              nativeItemId: tracked.id,
+            });
+            const turnItemId = idAllocator.derive.turnItemFromProviderItem({
+              driver: CODEX_PROVIDER,
+              nativeItemId: tracked.id,
+            });
+            const { ordinal, startedAt } = yield* resolveItemPosition(context, tracked.id);
+            const node: OrchestrationV2ExecutionNode = {
+              id: nodeId,
+              threadId: context.projectionThreadId,
+              runId: context.projectionRunId,
+              parentNodeId: context.itemParentNodeId,
+              rootNodeId: context.rootNodeId,
+              kind: "tool_call",
+              status,
+              countsForRun: false,
+              providerThreadId: context.providerThread.id,
+              providerTurnId: context.providerTurnId,
+              nativeItemRef: codexNativeItemRef(tracked.id),
+              runtimeRequestId: null,
+              checkpointScopeId: null,
+              startedAt,
+              completedAt,
+            };
+            const turnItem: OrchestrationV2TurnItem = {
+              id: turnItemId,
+              threadId: context.projectionThreadId,
+              runId: context.projectionRunId,
+              nodeId,
+              providerThreadId: context.providerThread.id,
+              providerTurnId: context.providerTurnId,
+              nativeItemRef: codexNativeItemRef(tracked.id),
+              parentItemId: null,
+              ordinal,
+              status,
+              title: null,
+              startedAt,
+              completedAt,
+              updatedAt: completedAt,
+              type: "command_execution",
+              input: tracked.command,
+              commandActions: tracked.commandActions,
+              ...(tracked.aggregatedOutput === undefined
+                ? {}
+                : { output: tracked.aggregatedOutput }),
+            };
+            yield* emitProviderEvent({
+              type: "node.updated",
+              driver: CODEX_PROVIDER,
+              node,
+            });
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver: CODEX_PROVIDER,
+              turnItem,
+            });
+          }
+        });
+
+        const terminateBackgroundTerminal = (nativeThreadId: string, processId: string) =>
+          terminateCodexBackgroundTerminal(client, nativeThreadId, processId);
+
+        const settleExitedCommandItems = Effect.fn("CodexAdapterV2.settleExitedCommandItems")(
+          function* (nativeThreadId: string, nativeTurnId: string) {
+            const liveProcessIds = yield* listCodexBackgroundTerminalProcessIds(
+              (method, params) => client.raw.request(method, params),
+              nativeThreadId,
+            );
+            yield* turnTerminalizationPermit.withPermits(1)(
+              Effect.gen(function* () {
+                const context = (yield* Ref.get(settledTurns)).get(nativeTurnId);
+                const runningByTurn = yield* Ref.get(runningCommandItemsByTurn);
+                const items = runningByTurn.get(nativeTurnId);
+                if (context === undefined || items === undefined) return;
+                if ((yield* Ref.get(interruptingNativeTurns)).has(nativeTurnId)) return;
+                const exited = selectExitedCodexCommandItemIds(
+                  runningByTurn,
+                  items,
+                  liveProcessIds,
+                );
+                if (exited.size === 0) return;
+                yield* terminalizeRunningCommandItems(
+                  context,
+                  nativeTurnId,
+                  "cancelled",
+                  yield* DateTime.now,
+                  exited,
+                );
+                for (const itemId of exited) yield* clearRunningCommandItem(nativeTurnId, itemId);
+                yield* Ref.update(unknownOutcomeCommandItemsByTurn, (current) =>
+                  addUnknownOutcomeCommandItems(current, nativeTurnId, exited),
+                );
+              }),
+            );
+          },
+          Effect.timeout("10 seconds"),
+          Effect.catch((cause) =>
+            Effect.logWarning("orchestration-v2.codex-exited-command-settle-failed", { cause }),
+          ),
+        );
+
+        const terminalizeRunningDynamicTools = Effect.fn(
+          "CodexAdapterV2.terminalizeRunningDynamicTools",
+        )(function* (
+          context: ActiveCodexTurnContext,
+          nativeTurnId: string,
+          status: "cancelled" | "interrupted" | "failed",
+          completedAt: DateTime.Utc,
+          includePersistent: boolean,
+        ) {
+          const items = (yield* Ref.get(runningDynamicToolsByTurn)).get(nativeTurnId);
+          if (items === undefined || items.size === 0) {
+            return;
+          }
+          for (const tracked of items.values()) {
+            if (!includePersistent && isPersistentCodexDynamicTool(tracked)) {
+              continue;
+            }
+            const artifacts = yield* buildDynamicToolArtifacts(context, tracked);
+            yield* emitProviderEvent({
+              type: "node.updated",
+              driver: CODEX_PROVIDER,
+              node: {
+                ...artifacts.node,
+                status,
+                completedAt,
+              },
+            });
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver: CODEX_PROVIDER,
+              turnItem: {
+                ...artifacts.turnItem,
+                status,
+                completedAt,
+                updatedAt: completedAt,
+              },
+            });
+          }
+          yield* Ref.update(runningDynamicToolsByTurn, (current) => {
+            if (!current.has(nativeTurnId)) {
+              return current;
+            }
+            const remaining = new Map(current.get(nativeTurnId) ?? []);
+            for (const tracked of remaining.values()) {
+              if (includePersistent || !isPersistentCodexDynamicTool(tracked)) {
+                remaining.delete(tracked.id);
+              }
+            }
+            const updated = new Map(current);
+            if (remaining.size === 0) {
+              updated.delete(nativeTurnId);
+            } else {
+              updated.set(nativeTurnId, remaining);
+            }
+            return updated;
+          });
+        });
+
+        const resolveItemPosition = Effect.fnUntraced(function* (
+          context: ActiveCodexTurnContext,
+          nativeItemId: string,
+          startedAt?: DateTime.Utc,
+        ) {
+          const now = startedAt ?? (yield* DateTime.now);
+          const existing = context.itemPositions.get(nativeItemId);
+          if (existing !== undefined) {
+            return existing;
+          }
+          const position = {
+            ordinal: context.providerTurnOrdinal * 100 + context.itemPositions.size + 1,
+            startedAt: now,
+          };
+          context.itemPositions.set(nativeItemId, position);
+          return position;
+        });
+
+        const resolveItemOrdinal = (context: ActiveCodexTurnContext, nativeItemId: string) =>
+          resolveItemPosition(context, nativeItemId).pipe(
+            Effect.map((position) => position.ordinal),
+          );
+
+        const nextProviderTurnOrdinal = (
+          providerThreadId: OrchestrationV2ProviderThread["id"],
+          minimum: number,
+        ) =>
+          Ref.modify(nextProviderTurnOrdinals, (current) => {
+            const previous = current.get(String(providerThreadId));
+            const next = previous === undefined ? minimum : Math.max(previous + 1, minimum);
+            const updated = new Map(current);
+            updated.set(String(providerThreadId), next);
+            return [next, updated];
+          });
+
+        const emitSubagentTaskUpdate = Effect.fnUntraced(function* (input: {
+          readonly subagent: CodexSubagentThreadContext;
+          readonly status: OrchestrationV2Subagent["status"];
+          readonly result?: string | null;
+          readonly completedAt?: DateTime.Utc | null;
+          readonly startedAt?: DateTime.Utc;
+          readonly reopen?: boolean;
+          readonly progress?: string;
+        }) {
+          const now = yield* DateTime.now;
+          const prior = input.reopen
+            ? (({ progress: _staleProgress, ...rest }) => rest)(input.subagent.task)
+            : input.subagent.task;
+          const settled = !isOrchestrationV2WorkActive(prior.status);
+          if (settled && isOrchestrationV2WorkActive(input.status) && !input.reopen) return;
+          const status = settled && !input.reopen ? prior.status : input.status;
+          const completedAt = isOrchestrationV2WorkActive(status)
+            ? null
+            : (prior.completedAt ?? input.completedAt ?? now);
+          const task = {
+            ...prior,
+            status,
+            ...(input.reopen
+              ? {
+                  runId: input.subagent.parentContext.projectionRunId,
+                  parentNodeId: input.subagent.parentContext.itemParentNodeId,
+                }
+              : {}),
+            startedAt: input.startedAt ?? prior.startedAt,
+            ...(input.progress === undefined ? {} : { progress: input.progress }),
+            result: input.result === undefined ? input.subagent.task.result : input.result,
+            completedAt,
+            updatedAt: now,
+          } satisfies OrchestrationV2Subagent;
+          input.subagent.task = task;
+          if (input.startedAt !== undefined) input.subagent.startedAt = input.startedAt;
+
+          yield* emitProviderEvent({
+            type: "subagent.updated",
+            driver: CODEX_PROVIDER,
+            subagent: task,
+          });
+          yield* emitProviderEvent({
+            type: "turn_item.updated",
+            driver: CODEX_PROVIDER,
+            turnItem: {
+              id: input.subagent.turnItemId,
+              threadId: task.threadId,
+              runId: task.runId,
+              nodeId: task.id,
+              providerThreadId: task.providerThreadId,
+              providerTurnId: input.subagent.parentContext.providerTurnId,
+              nativeItemRef: task.nativeTaskRef,
+              parentItemId: null,
+              ordinal: input.subagent.turnItemOrdinal,
+              status: task.status,
+              title: task.title,
+              startedAt: task.startedAt,
+              completedAt: task.completedAt,
+              updatedAt: task.updatedAt,
+              type: "subagent",
+              subagentId: task.id,
+              origin: task.origin,
+              driver: task.driver,
+              providerInstanceId: task.providerInstanceId,
+              childThreadId: task.childThreadId,
+              prompt: task.prompt,
+              ...(task.progress === undefined ? {} : { progress: task.progress }),
+              result: task.result,
+            },
+          });
+        });
+
+        const endSweptSubagent = Effect.fn("CodexAdapterV2.endSweptSubagent")(function* (
+          subagent: CodexSubagentThreadContext,
+        ) {
+          const completedAt = yield* DateTime.now;
+          const nodes = [CodexSubagents.subagentNode(subagent, "interrupted", completedAt)];
+          if (subagent.nativeTurnIds.size === 0)
+            nodes.push(CodexSubagents.childRootNode(subagent, "interrupted", completedAt));
+          for (const node of nodes)
+            yield* emitProviderEvent({ type: "node.updated", driver: CODEX_PROVIDER, node });
+          yield* emitSubagentTaskUpdate({ subagent, status: "interrupted", completedAt });
+        });
+        const reportSubagentProgress = Effect.fnUntraced(function* (
+          context: ActiveCodexTurnContext,
+          progress: string | null,
+        ) {
+          const subagent = context.subagent;
+          const line = progress?.trim();
+          if (subagent === null || !line) return;
+          if (!isOrchestrationV2WorkActive(subagent.task.status)) return;
+          if (subagent.task.progress === line) return;
+          yield* emitSubagentTaskUpdate({
+            subagent,
+            status: subagent.task.status,
+            progress: line,
+          });
+        });
+
+        const emitSubagentProviderTurnStarted = Effect.fnUntraced(function* (
+          subagent: CodexSubagentThreadContext,
+          turn: PendingCodexSubagentTurnStarted,
+        ) {
+          if (subagent.nativeTurnIds.has(turn.nativeTurnId)) return;
+          subagent.nativeTurnIds.add(turn.nativeTurnId);
+          const parentNativeThreadId = yield* getNativeThreadId(
+            subagent.parentContext.providerThread,
+          );
+          const currentParent = yield* findActiveTurnByNativeThreadId(parentNativeThreadId);
+          if (currentParent !== undefined) CodexSubagents.reparent(subagent, currentParent);
+          if (
+            CodexSubagents.stoppedLineage(
+              [subagent.parentContext],
+              yield* Ref.get(terminalizedNonCompletedNativeTurns),
+            ) ||
+            subagent.workStopped === true ||
+            subagent.workLineage.some((turnId) => stoppedNativeTurns.has(turnId))
+          )
+            return yield* CodexSubagents.interruptLateTurn(
+              client,
+              yield* getNativeThreadId(subagent.providerThread),
+              turn.nativeTurnId,
+            ).pipe(Effect.forkIn(scope), Effect.asVoid);
+          const providerTurnId = idAllocator.derive.providerTurn({
+            driver: CODEX_PROVIDER,
+            nativeTurnId: turn.nativeTurnId,
+          });
+          const providerTurnOrdinal = yield* nextProviderTurnOrdinal(subagent.providerThread.id, 1);
+          const providerNodeId =
+            providerTurnOrdinal === 1
+              ? subagent.childRootNodeId
+              : idAllocator.derive.nodeFromProviderItem({
+                  driver: CODEX_PROVIDER,
+                  nativeItemId: `${turn.nativeTurnId}:thread-root`,
+                });
+          const activeContext: ActiveCodexTurnContext = {
+            input: subagent.parentContext.input,
+            projectionAppThread: subagent.childThread,
+            projectionThreadId: subagent.childThreadId,
+            projectionRunId: null,
+            nativeTurnId: turn.nativeTurnId,
+            providerThread: subagent.providerThread,
+            providerTurnId,
+            providerTurnOrdinal,
+            providerNodeId,
+            providerNodeKind: "root_turn",
+            providerNodeStartedAt: turn.startedAt,
+            itemParentNodeId: providerNodeId,
+            rootNodeId: providerNodeId,
+            subagent,
+            startedAt: turn.startedAt,
+            itemPositions: new Map(),
+            fileChangeKindsByItem: new Map(),
+            messagePhases: new Map(),
+            asyncMessageIds: new Set(),
+            runningCompactionItemIds: new Set(),
+            runningWebSearchItems: new Map(),
+          };
+          beginTurnTokenUsage(activeContext);
+          endSessionApprovalsOnModeChange(activeContext);
+          yield* Ref.update(activeTurns, (current) => {
+            const updated = new Map(current);
+            updated.set(turn.nativeTurnId, activeContext);
+            return updated;
+          });
+          yield* emitSubagentTaskUpdate({
+            subagent,
+            status: "running",
+            startedAt: turn.startedAt,
+            ...(providerTurnOrdinal > 1 || subagent.endedByStop === true
+              ? { reopen: true, result: null }
+              : {}),
+          });
+          if (subagent.endedByStop === true)
+            yield* emitProviderEvent({
+              type: "node.updated",
+              driver: CODEX_PROVIDER,
+              node: CodexSubagents.subagentNode(subagent, "running", null),
+            });
+          const now = yield* DateTime.now;
+          yield* emitProviderEvent({
+            type: "provider_thread.updated",
+            driver: CODEX_PROVIDER,
+            providerThread: {
+              ...subagent.providerThread,
+              status: "active",
+              updatedAt: now,
+            },
+          });
+          yield* emitProviderEvent({
+            type: "provider_turn.updated",
+            driver: CODEX_PROVIDER,
+            threadId: subagent.childThreadId,
+            providerTurn: {
+              id: providerTurnId,
+              providerThreadId: subagent.providerThread.id,
+              nodeId: providerNodeId,
+              runAttemptId: null,
+              nativeTurnRef: {
+                driver: CODEX_PROVIDER,
+                nativeId: turn.nativeTurnId,
+                strength: "strong",
+              },
+              ordinal: activeContext.providerTurnOrdinal,
+              status: "running",
+              startedAt: turn.startedAt,
+              completedAt: null,
+            },
+          });
+          yield* emitProviderEvent({
+            type: "node.updated",
+            driver: CODEX_PROVIDER,
+            node: {
+              id: providerNodeId,
+              threadId: subagent.childThreadId,
+              runId: null,
+              parentNodeId: null,
+              rootNodeId: providerNodeId,
+              kind: "root_turn",
+              status: "running",
+              countsForRun: false,
+              providerThreadId: subagent.providerThread.id,
+              providerTurnId,
+              nativeItemRef: subagent.task.nativeTaskRef,
+              runtimeRequestId: null,
+              checkpointScopeId: null,
+              startedAt: turn.startedAt,
+              completedAt: null,
+            },
+          });
+        });
+
+        const rememberSubagentTurnStarted = Effect.fnUntraced(function* (input: {
+          readonly nativeThreadId: string;
+          readonly nativeTurnId: string;
+          readonly startedAt: DateTime.Utc;
+        }) {
+          const subagent = (yield* Ref.get(subagentThreads)).get(input.nativeThreadId);
+          if (subagent !== undefined) {
+            yield* emitSubagentProviderTurnStarted(subagent, input);
+            return;
+          }
+          yield* Ref.update(pendingSubagentTurns, (current) => {
+            const updated = new Map(current);
+            updated.set(input.nativeThreadId, [
+              ...(updated.get(input.nativeThreadId) ?? []),
+              { nativeTurnId: input.nativeTurnId, startedAt: input.startedAt },
+            ]);
+            return updated;
+          });
+        });
+
+        const updateSubagentSelection = Effect.fnUntraced(function* (
+          nativeThreadId: string,
+          value: string | null,
+          effort?: string | null,
+          tier?: string | null,
+        ) {
+          const model = value?.trim();
+          if (!model) return;
+          const previous = subagentSelections.get(nativeThreadId);
+          const previousOptions = previous?.options;
+          const options =
+            effort === undefined && tier === undefined
+              ? previousOptions
+              : [
+                  ...(previousOptions ?? []).filter(({ id }) =>
+                    id === "reasoningEffort"
+                      ? effort === undefined
+                      : id === "serviceTier" && tier === undefined,
+                  ),
+                  ...[
+                    { id: "reasoningEffort", value: effort },
+                    { id: "serviceTier", value: tier },
+                  ].flatMap(({ id, value }) =>
+                    value?.trim() ? [{ id, value: value.trim() }] : [],
+                  ),
+                ];
+          const selection = {
+            model,
+            ...(options === undefined ? {} : { options }),
+          };
+          subagentSelections.set(nativeThreadId, selection);
+          const subagent = (yield* Ref.get(subagentThreads)).get(nativeThreadId);
+          if (subagent === undefined) return;
+          const modelSelection = { instanceId: subagent.task.providerInstanceId, ...selection };
+          if (
+            subagent.task.modelSelection &&
+            modelSelectionsEqual(subagent.task.modelSelection, modelSelection)
+          )
+            return;
+          subagent.task = {
+            ...subagent.task,
+            model,
+            modelSelection,
+            updatedAt: yield* DateTime.now,
+          };
+          yield* emitProviderEvent({
+            type: "subagent.updated",
+            driver: CODEX_PROVIDER,
+            subagent: subagent.task,
+          });
+        });
+
+        const registerSubagentThread = Effect.fnUntraced(function* (input: {
+          readonly context: ActiveCodexTurnContext;
+          readonly nativeThreadId: string;
+          readonly nativeItemId: string;
+          readonly nativeToolCallId: string;
+          readonly prompt: string;
+          readonly title: string | null;
+          readonly model: string | null;
+          readonly reasoningEffort?: string | null | undefined;
+          readonly ordinal: number;
+          readonly emitInitialPrompt: boolean;
+        }) {
+          const registeredSubagents = yield* Ref.get(subagentThreads);
+          if (input.model && !subagentSelections.has(input.nativeThreadId)) {
+            yield* updateSubagentSelection(
+              input.nativeThreadId,
+              input.model,
+              input.reasoningEffort,
+            );
+          }
+
+          if (registeredSubagents.has(input.nativeThreadId)) {
+            return;
+          }
+
+          const now = yield* DateTime.now;
+          const subagentNodeId = idAllocator.derive.nodeFromProviderItem({
+            driver: CODEX_PROVIDER,
+            nativeItemId: input.nativeItemId,
+          });
+          const childRootNodeId = idAllocator.derive.nodeFromProviderItem({
+            driver: CODEX_PROVIDER,
+            nativeItemId: `${input.nativeItemId}:thread-root`,
+          });
+          const childThreadId = idAllocator.derive.subagentThread({
+            driver: CODEX_PROVIDER,
+            nativeThreadId: input.nativeThreadId,
+          });
+          const turnItemOrdinal = yield* resolveItemOrdinal(input.context, input.nativeItemId);
+          const providerThread = {
+            id: idAllocator.derive.providerThread({
+              driver: CODEX_PROVIDER,
+              nativeThreadId: input.nativeThreadId,
+            }),
+            driver: CODEX_PROVIDER,
+            providerInstanceId: input.context.input.modelSelection.instanceId,
+            providerSessionId: input.context.providerThread.providerSessionId,
+            appThreadId: childThreadId,
+            ownerNodeId: null,
+            nativeThreadRef: {
+              driver: CODEX_PROVIDER,
+              nativeId: input.nativeThreadId,
+              strength: "strong" as const,
+            },
+            nativeConversationHeadRef: null,
+            status: "idle" as const,
+            firstRunOrdinal: null,
+            lastRunOrdinal: null,
+            handoffIds: [],
+            forkedFrom: {
+              providerThreadId: input.context.providerThread.id,
+              providerTurnId: input.context.providerTurnId,
+            },
+            createdAt: now,
+            updatedAt: now,
+          } satisfies OrchestrationV2ProviderThread;
+          const reportedSelection = subagentSelections.get(input.nativeThreadId);
+          const task = {
+            id: subagentNodeId,
+            threadId: input.context.projectionThreadId,
+            runId: input.context.projectionRunId,
+            parentNodeId: input.context.itemParentNodeId,
+            origin: "provider_native",
+            createdBy: "agent",
+            driver: CODEX_PROVIDER,
+            providerInstanceId: input.context.input.modelSelection.instanceId,
+            providerThreadId: providerThread.id,
+            childThreadId,
+            nativeTaskRef: codexNativeItemRef(input.nativeItemId),
+            prompt: input.prompt,
+            title: input.title,
+            model: reportedSelection?.model ?? input.model,
+            modelSelection: reportedSelection
+              ? {
+                  instanceId: input.context.input.modelSelection.instanceId,
+                  ...reportedSelection,
+                }
+              : undefined,
+            status: "running",
+            result: null,
+            startedAt: now,
+            completedAt: null,
+            updatedAt: now,
+          } satisfies OrchestrationV2Subagent;
+          const childThread = makeSubagentChildThread({
+            parentThread: input.context.projectionAppThread,
+            childThreadId,
+            parentNodeId: subagentNodeId,
+            activeProviderThreadId: providerThread.id,
+            providerInstanceId: input.context.input.modelSelection.instanceId,
+            modelSelection: task.modelSelection ?? {
+              ...input.context.input.modelSelection,
+              model: task.model ?? input.context.input.modelSelection.model,
+              options: (input.context.input.modelSelection.options ?? []).filter(
+                ({ id }) => id !== "reasoningEffort",
+              ),
+            },
+            title: subagentThreadTitle({
+              parentTitle: input.context.projectionAppThread.title,
+              prompt: task.prompt,
+              title: task.title,
+              ordinal: input.ordinal,
+            }),
+            now,
+            createdBy: "agent",
+            creationSource: "provider",
+          });
+          const subagent = {
+            parentContext: input.context,
+            workLineage: CodexSubagents.lineage(input.context),
+            providerThread,
+            childThread,
+            subagentNodeId,
+            childRootNodeId,
+            childThreadId,
+            nativeToolCallId: input.nativeToolCallId,
+            ordinal: input.ordinal,
+            nativeTurnIds: new Set<string>(),
+            startedAt: now,
+            turnItemId: idAllocator.derive.turnItemFromProviderItem({
+              driver: CODEX_PROVIDER,
+              nativeItemId: input.nativeItemId,
+            }),
+            turnItemOrdinal,
+            task,
+          } satisfies CodexSubagentThreadContext;
+
+          yield* Ref.update(subagentThreads, (current) => {
+            const updated = new Map(current);
+            updated.set(input.nativeThreadId, subagent);
+            return updated;
+          });
+          yield* emitProviderEvent({
+            type: "app_thread.created",
+            driver: CODEX_PROVIDER,
+            appThread: childThread,
+          });
+          yield* emitProviderEvent({
+            type: "node.updated",
+            driver: CODEX_PROVIDER,
+            node: {
+              id: subagentNodeId,
+              threadId: input.context.projectionThreadId,
+              runId: input.context.projectionRunId,
+              parentNodeId: input.context.itemParentNodeId,
+              rootNodeId: input.context.rootNodeId,
+              kind: "subagent",
+              status: "running",
+              countsForRun: false,
+              providerThreadId: providerThread.id,
+              providerTurnId: input.context.providerTurnId,
+              nativeItemRef: codexNativeItemRef(input.nativeToolCallId),
+              runtimeRequestId: null,
+              checkpointScopeId: null,
+              startedAt: now,
+              completedAt: null,
+            },
+          });
+          yield* emitProviderEvent({
+            type: "node.updated",
+            driver: CODEX_PROVIDER,
+            node: CodexSubagents.childRootNode(subagent, "running", null),
+          });
+          yield* emitProviderEvent({
+            type: "provider_thread.updated",
+            driver: CODEX_PROVIDER,
+            providerThread,
+          });
+          if (input.emitInitialPrompt && input.prompt.length > 0) {
+            const promptNativeItemId = `${input.nativeItemId}:prompt`;
+            const promptArtifacts = makeSubagentConversationArtifacts({
+              senderThreadId: input.context.projectionThreadId,
+              messageId: idAllocator.derive.messageFromProviderItem({
+                driver: CODEX_PROVIDER,
+                nativeItemId: promptNativeItemId,
+              }),
+              turnItemId: idAllocator.derive.turnItemFromProviderItem({
+                driver: CODEX_PROVIDER,
+                nativeItemId: promptNativeItemId,
+              }),
+              threadId: childThreadId,
+              rootNodeId: childRootNodeId,
+              providerThreadId: providerThread.id,
+              providerTurnId: null,
+              nativeItemRef: codexNativeItemRef(promptNativeItemId),
+              role: "user",
+              text: input.prompt,
+              ordinal: 100,
+              now,
+            });
+            yield* emitProviderEvent({
+              type: "message.updated",
+              driver: CODEX_PROVIDER,
+              message: promptArtifacts.message,
+            });
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver: CODEX_PROVIDER,
+              turnItem: promptArtifacts.turnItem,
+            });
+          }
+          yield* emitSubagentTaskUpdate({
+            subagent,
+            status: "running",
+          });
+
+          const pendingTurns = yield* Ref.modify(pendingSubagentTurns, (current) => {
+            const pending = current.get(input.nativeThreadId) ?? [];
+            const updated = new Map(current);
+            updated.delete(input.nativeThreadId);
+            return [pending, updated];
+          });
+          for (const pendingTurn of pendingTurns) {
+            yield* emitSubagentProviderTurnStarted(subagent, pendingTurn);
+          }
+          if (task.model === null) {
+            yield* client.raw
+              .request("thread/read", { threadId: input.nativeThreadId, includeTurns: false })
+              .pipe(
+                Effect.flatMap(decodeCodexChildThread),
+                Effect.map((response): typeof CodexChildSelection.Type | null =>
+                  response.thread.id === input.nativeThreadId && response.thread.model?.trim()
+                    ? {
+                        thread: response.thread,
+                        model: response.thread.model,
+                        reasoningEffort: response.thread.reasoningEffort,
+                      }
+                    : null,
+                ),
+                Effect.orElseSucceed(() => null),
+                Effect.filterOrElse(
+                  (response) => !(response === null),
+                  (_response) =>
+                    client.raw
+                      .request("thread/resume", {
+                        threadId: input.nativeThreadId,
+                        excludeTurns: true,
+                      })
+                      .pipe(Effect.flatMap(decodeCodexChildModel)),
+                ),
+                Effect.timeout("5 seconds"),
+                Effect.flatMap((response) =>
+                  response.thread.id === input.nativeThreadId &&
+                  !subagentSelections.has(input.nativeThreadId)
+                    ? updateSubagentSelection(
+                        input.nativeThreadId,
+                        response.model,
+                        response.reasoningEffort,
+                        response.serviceTier,
+                      )
+                    : Effect.void,
+                ),
+                Effect.ignore,
+                Effect.forkIn(scope),
+              );
+          }
+        });
+
+        const registerSubagentThreads = Effect.fnUntraced(function* (input: {
+          readonly context: ActiveCodexTurnContext;
+          readonly item: CodexCollabAgentToolCallItem;
+        }) {
+          if (input.item.tool !== "spawnAgent" || input.item.receiverThreadIds.length === 0) {
+            return;
+          }
+
+          for (const [index, nativeThreadId] of input.item.receiverThreadIds.entries()) {
+            const model =
+              typeof input.item.model === "string" && input.item.model.length > 0
+                ? input.item.model
+                : null;
+            yield* registerSubagentThread({
+              context: input.context,
+              nativeThreadId,
+              nativeItemId: `${input.item.id}:${nativeThreadId}`,
+              nativeToolCallId: input.item.id,
+              prompt: input.item.prompt ?? "",
+              title: null,
+              model,
+              reasoningEffort: input.item.reasoningEffort,
+              ordinal: index + 1,
+              emitInitialPrompt: true,
+            });
+          }
+        });
+
+        const registerSubagentActivity = Effect.fnUntraced(function* (input: {
+          readonly context?: ActiveCodexTurnContext;
+          readonly item: CodexSubAgentActivityItem;
+        }) {
+          if (input.item.kind === "started") {
+            const context = input.context;
+            if (context === undefined) return;
+            const registeredSubagents = yield* Ref.get(subagentThreads);
+            const ordinal =
+              Array.from(registeredSubagents.values()).filter(
+                (subagent) => subagent.parentContext.rootNodeId === context.rootNodeId,
+              ).length + 1;
+            yield* registerSubagentThread({
+              context,
+              nativeThreadId: input.item.agentThreadId,
+              nativeItemId: `${input.item.id}:${input.item.agentThreadId}`,
+              nativeToolCallId: input.item.id,
+              prompt: "",
+              title: input.item.agentPath,
+              model: null,
+              ordinal,
+              emitInitialPrompt: false,
+            });
+            return;
+          }
+
+          const subagent = (yield* Ref.get(subagentThreads)).get(input.item.agentThreadId);
+          if (subagent === undefined) {
+            return;
+          }
+
+          if (input.item.kind === "interrupted" || input.item.kind === "completed") {
+            yield* emitSubagentTaskUpdate({
+              subagent,
+              status: input.item.kind,
+            });
+          }
+        });
+
+        const updateSubagentStates = Effect.fnUntraced(function* (input: {
+          readonly item: CodexCollabAgentToolCallItem;
+        }) {
+          const subagents = yield* Ref.get(subagentThreads);
+          for (const [nativeThreadId, state] of Object.entries(input.item.agentsStates)) {
+            const subagent = subagents.get(nativeThreadId);
+            if (subagent === undefined) {
+              continue;
+            }
+            const statuses = {
+              pendingInit: "pending",
+              running: "running",
+              interrupted: "interrupted",
+              completed: "completed",
+              errored: "failed",
+              shutdown: "cancelled",
+              notFound: "failed",
+            } as const satisfies Record<
+              CodexSchema.ServerNotification__CollabAgentStatus,
+              OrchestrationV2Subagent["status"]
+            >;
+            const status = statuses[state.status];
+            yield* emitSubagentTaskUpdate({
+              subagent,
+              status,
+              ...(state.message === null ? {} : { result: state.message }),
+            });
+          }
+        });
+
+        const resolvePlanId = Effect.fnUntraced(function* (
+          context: ActiveCodexTurnContext,
+          planKey: string,
+        ) {
+          const existing = (yield* Ref.get(planIds)).get(planKey);
+          if (existing !== undefined) {
+            return existing;
+          }
+          const planId = yield* idAllocator.allocate.plan({
+            threadId: context.projectionThreadId,
+            ...(context.projectionRunId === null ? {} : { runId: context.projectionRunId }),
+            driver: CODEX_PROVIDER,
+          });
+          yield* Ref.update(planIds, (current) => {
+            const updated = new Map(current);
+            updated.set(planKey, planId);
+            return updated;
+          });
+          return planId;
+        });
+
+        const resolveCodexAttachment = Effect.fn("CodexAdapterV2.resolveCodexAttachment")(
+          function* (attachment: ChatAttachment) {
+            const attachmentPath = resolveAttachmentPath({
+              attachmentsDir: serverConfig.attachmentsDir,
+              attachment,
+            });
+            if (attachmentPath === null) {
+              return yield* toProtocolError(`Invalid attachment id '${attachment.id}'`);
+            }
+            const bytes = yield* fileSystem.readFile(attachmentPath).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapter.ProviderAdapterProtocolError({
+                    driver: CODEX_PROVIDER,
+                    detail: `Failed to read attachment '${attachment.id}'.`,
+                    reason: "attachment_unreadable",
+                    payload: cause,
+                  }),
+              ),
+            );
+            return {
+              type: "image" as const,
+              url: `data:${attachment.mimeType};base64,${Buffer.from(bytes).toString("base64")}`,
+            } satisfies CodexSchema.V2TurnStartParams__UserInput;
+          },
+        );
+
+        const toCodexInput = Effect.fn("CodexAdapterV2.toCodexInput")(function* (
+          turnInput: Pick<
+            | ProviderAdapter.ProviderAdapterV2TurnInput
+            | ProviderAdapter.ProviderAdapterV2SteerInput,
+            "message" | "verbatimPrefixLength"
+          >,
+        ) {
+          const inputItems: Array<CodexSchema.V2TurnStartParams__UserInput> = [];
+          const text = yield* providerMessageTextWithAttachmentPaths({
+            text: codexSkillMentionText(turnInput.message.text, turnInput.verbatimPrefixLength),
+            attachments: turnInput.message.attachments,
+            resolveExtractedTextPath: (path) =>
+              DocumentText.resolveExtractedTextPath(path).pipe(
+                Effect.provideService(FileSystem.FileSystem, fileSystem),
+              ),
+            resolveAttachmentPath: (attachment) =>
+              resolveAttachmentPath({ attachmentsDir: serverConfig.attachmentsDir, attachment }),
+          });
+          if (text.length > 0) {
+            inputItems.push({
+              type: "text",
+              text,
+            });
+          }
+          const attachmentItems = yield* Effect.forEach(
+            turnInput.message.attachments.filter(isProviderNativeImageAttachment),
+            resolveCodexAttachment,
+            { concurrency: 1 },
+          );
+          inputItems.push(...attachmentItems);
+          if (inputItems.length === 0) {
+            return yield* toProtocolError("Turn requires non-empty text or attachments.");
+          }
+          return inputItems;
+        });
+
+        const buildAgentMessageArtifacts = Effect.fnUntraced(function* (
+          context: ActiveCodexTurnContext,
+          item: { readonly id: string; readonly text: string; readonly interrupted?: boolean },
+          completed: boolean,
+        ) {
+          const now = yield* DateTime.now;
+          const { ordinal, startedAt } = yield* resolveItemPosition(context, item.id);
+          return buildCodexAssistantArtifacts(
+            idAllocator,
+            context,
+            item,
+            completed,
+            ordinal,
+            startedAt,
+            now,
+          );
+        });
+
+        const reasoningParts = new Map<
+          string,
+          { turnId: string; nativeItemId: string; stream: "summary" | "content"; index: number }
+        >();
+        const reasoningDeltas = yield* makeProviderTextDeltaCoalescer({
+          flushIntervalMs: CODEX_ASSISTANT_DELTA_FLUSH_INTERVAL_MS,
+          emit: Effect.fnUntraced(function* (update) {
+            const part = reasoningParts.get(update.itemId);
+            if (part === undefined) return;
+            const context = yield* awaitActiveTurn(update.turnId);
+            if (context === undefined) return;
+            const artifacts = yield* buildAgentMessageArtifacts(
+              context,
+              { id: update.itemId, text: update.text },
+              update.completed,
+            );
+            const interrupted = (yield* Ref.get(terminalizedNonCompletedNativeTurns)).has(
+              update.turnId,
+            );
+            const { messageId: _messageId, ...item } = artifacts.turnItem;
+            const nativeItemRef = codexNativeItemRef(part.nativeItemId);
+            yield* emitProviderEvent({
+              type: "node.updated",
+              driver: CODEX_PROVIDER,
+              node: {
+                ...artifacts.node,
+                kind: "reasoning",
+                nativeItemRef,
+                ...(interrupted ? { status: "interrupted" as const } : {}),
+              },
+            });
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver: CODEX_PROVIDER,
+              turnItem: {
+                ...item,
+                type: "reasoning",
+                nativeItemRef,
+                ...(interrupted ? { status: "interrupted" as const } : {}),
+              },
+            });
+          }),
+        });
+        const reasoningPartKey = (
+          turnId: string,
+          nativeItemId: string,
+          stream: "summary" | "content",
+          index: number,
+        ) => {
+          const key = JSON.stringify([turnId, nativeItemId, stream, index]);
+          reasoningParts.set(key, { turnId, nativeItemId, stream, index });
+          return key;
+        };
+        const appendReasoning = Effect.fn("CodexAdapterV2.appendReasoning")(function* (
+          payload: { turnId: string; itemId: string; delta: string },
+          stream: "summary" | "content",
+          index: number,
+        ) {
+          const context = yield* awaitActiveTurn(payload.turnId);
+          if (context === undefined || payload.delta.length === 0) return;
+          yield* completeProviderRetry(context, yield* DateTime.now);
+          const itemId = reasoningPartKey(payload.turnId, payload.itemId, stream, index);
+          yield* resolveItemOrdinal(context, itemId);
+          yield* reasoningDeltas.append({ turnId: payload.turnId, itemId, delta: payload.delta });
+        });
+        const completeReasoning = Effect.fn("CodexAdapterV2.completeReasoning")(function* (
+          turnId: string,
+          item: { id: string; summary?: ReadonlyArray<string>; content?: ReadonlyArray<string> },
+        ) {
+          for (const stream of ["summary", "content"] as const) {
+            for (const [index] of (item[stream] ?? []).entries()) {
+              reasoningPartKey(turnId, item.id, stream, index);
+            }
+          }
+          for (const [key, part] of reasoningParts) {
+            if (part.turnId !== turnId || part.nativeItemId !== item.id) continue;
+            const finalText = item[part.stream]?.[part.index];
+            yield* reasoningDeltas.complete({
+              turnId,
+              itemId: key,
+              ...(finalText ? { finalText } : {}),
+              emitEmpty: false,
+            });
+            reasoningParts.delete(key);
+          }
+        });
+
+        const agentMessageDeltas = yield* makeCodexAssistantText({
+          flushIntervalMs: CODEX_ASSISTANT_DELTA_FLUSH_INTERVAL_MS,
+          emit: Effect.fnUntraced(function* (update) {
+            const context = yield* awaitActiveTurn(update.turnId);
+            if (context === undefined) {
+              return;
+            }
+            const finalAnswerItem = (yield* Ref.get(finalAnswerItemIdsByTurn))
+              .get(update.turnId)
+              ?.has(update.itemId);
+            if (finalAnswerItem) {
+              const finalAnswerItemIds = (yield* Ref.get(finalAnswerItemIdsByTurn)).get(
+                update.turnId,
+              );
+              const completedTexts =
+                (yield* Ref.get(completedFinalAnswerTextsByTurn)).get(update.turnId) ??
+                new Set<string>();
+              const firstFinalAnswerItemId = finalAnswerItemIds?.values().next().value;
+              const duplicateCompletion =
+                update.completed &&
+                completedTexts.size > 0 &&
+                (update.text.length === 0 || completedTexts.has(update.text));
+              const deferredStreamingUpdate =
+                !update.completed &&
+                (completedTexts.size > 0 || firstFinalAnswerItemId !== update.itemId);
+              if (deferredStreamingUpdate || duplicateCompletion) {
+                return;
+              }
+            }
+            const message = {
+              id: update.itemId,
+              text: update.text,
+              interrupted:
+                update.completed &&
+                (yield* Ref.get(terminalizedNonCompletedNativeTurns)).has(update.turnId),
+            };
+            const artifacts = yield* buildAgentMessageArtifacts(context, message, update.completed);
+            yield* emitProviderEvent({
+              type: "node.updated",
+              driver: CODEX_PROVIDER,
+              node: artifacts.node,
+            });
+            if (update.completed) {
+              yield* emitProviderEvent({
+                type: "message.updated",
+                driver: CODEX_PROVIDER,
+                message: artifacts.message,
+              });
+            }
+            const event = {
+              type: "turn_item.updated" as const,
+              driver: CODEX_PROVIDER,
+              turnItem: artifacts.turnItem,
+            };
+            yield* emitProviderEvent(update.sealed ? sealAssistantTextEvent(event) : event);
+            if (finalAnswerItem && update.completed) {
+              imageTurn(update.turnId).answer = message;
+              yield* Ref.update(completedFinalAnswerTextsByTurn, (current) => {
+                const updated = new Map(current);
+                const texts = new Set(updated.get(update.turnId) ?? []);
+                texts.add(update.text);
+                updated.set(update.turnId, texts);
+                return updated;
+              });
+            }
+          }),
+        });
+
+        const emitSubagentUserMessage = Effect.fnUntraced(function* (
+          context: ActiveCodexTurnContext,
+          item: Extract<
+            | CodexSchema.V2ItemStartedNotification__ThreadItem
+            | CodexSchema.V2ItemCompletedNotification__ThreadItem,
+            { type: "userMessage" }
+          >,
+          nativeStartedAt?: DateTime.Utc,
+        ) {
+          if (context.subagent === null || context.providerTurnOrdinal === 1) {
+            return false;
+          }
+          const text = codexUserMessageText(item.content);
+          if (text.length === 0) {
+            return false;
+          }
+          const { ordinal, startedAt } = yield* resolveItemPosition(
+            context,
+            item.id,
+            nativeStartedAt,
+          );
+          const artifacts = makeSubagentConversationArtifacts({
+            senderThreadId: context.subagent.parentContext.projectionThreadId,
+            messageId: idAllocator.derive.messageFromProviderItem({
+              driver: CODEX_PROVIDER,
+              nativeItemId: item.id,
+            }),
+            turnItemId: idAllocator.derive.turnItemFromProviderItem({
+              driver: CODEX_PROVIDER,
+              nativeItemId: item.id,
+            }),
+            threadId: context.projectionThreadId,
+            rootNodeId: context.rootNodeId,
+            providerThreadId: context.providerThread.id,
+            providerTurnId: context.providerTurnId,
+            nativeItemRef: codexNativeItemRef(item.id),
+            role: "user",
+            text,
+            ordinal,
+            now: startedAt,
+          });
+          yield* emitProviderEvent({
+            type: "message.updated",
+            driver: CODEX_PROVIDER,
+            message: artifacts.message,
+          });
+          yield* emitProviderEvent({
+            type: "turn_item.updated",
+            driver: CODEX_PROVIDER,
+            turnItem: artifacts.turnItem,
+          });
+          return true;
+        });
+
+        const buildCommandExecutionArtifacts = Effect.fn(
+          "CodexAdapterV2.buildCommandExecutionArtifacts",
+        )(function* (
+          context: ActiveCodexTurnContext,
+          item: Extract<
+            | CodexSchema.V2ItemStartedNotification__ThreadItem
+            | CodexSchema.V2ItemCompletedNotification__ThreadItem,
+            { type: "commandExecution" }
+          >,
+        ) {
+          if (context.subagent === null)
+            yield* agentMessageDeltas.flushBeforeTool(context.nativeTurnId);
+          const updatedAt = yield* DateTime.now;
+          const status = codexItemStatus(item.status);
+          const completedAt = status.completed ? updatedAt : null;
+          const nodeId = idAllocator.derive.nodeFromProviderItem({
+            driver: CODEX_PROVIDER,
+            nativeItemId: item.id,
+          });
+          const turnItemId = idAllocator.derive.turnItemFromProviderItem({
+            driver: CODEX_PROVIDER,
+            nativeItemId: item.id,
+          });
+          const { ordinal, startedAt } = yield* resolveItemPosition(context, item.id);
+          const node: OrchestrationV2ExecutionNode = {
+            id: nodeId,
+            threadId: context.projectionThreadId,
+            runId: context.projectionRunId,
+            parentNodeId: context.itemParentNodeId,
+            rootNodeId: context.rootNodeId,
+            kind: "tool_call",
+            status: status.node,
+            countsForRun: false,
+            providerThreadId: context.providerThread.id,
+            providerTurnId: context.providerTurnId,
+            nativeItemRef: codexNativeItemRef(item.id),
+            runtimeRequestId: null,
+            checkpointScopeId: null,
+            startedAt,
+            completedAt,
+          };
+          const { declined, output } = resolveCodexCommandDeclinedOutput(context, item);
+          const turnItem: OrchestrationV2TurnItem = {
+            id: turnItemId,
+            threadId: context.projectionThreadId,
+            runId: context.projectionRunId,
+            nodeId,
+            providerThreadId: context.providerThread.id,
+            providerTurnId: context.providerTurnId,
+            nativeItemRef: codexNativeItemRef(item.id),
+            parentItemId: null,
+            ordinal,
+            status: status.turnItem,
+            title: null,
+            startedAt,
+            completedAt,
+            updatedAt,
+            ...(declined ? { toolNonExecutionKind: "declined" } : {}),
+            type: "command_execution",
+            input: item.command,
+            commandActions: codexCommandActions(item.commandActions),
+            ...(output === null || output === undefined ? {} : { output }),
+            ...(item.exitCode === null || item.exitCode === undefined
+              ? {}
+              : { exitCode: item.exitCode }),
+            ...(context.subagent === null && continuationRequests !== undefined
+              ? { completionWake: "always" as const }
+              : {}),
+          };
+          return { node, turnItem };
+        });
+
+        const buildFileChangeArtifacts = Effect.fn("CodexAdapterV2.buildFileChangeArtifacts")(
+          function* (
+            context: ActiveCodexTurnContext,
+            item: Extract<
+              CodexSchema.V2ItemCompletedNotification__ThreadItem,
+              { type: "fileChange" }
+            >,
+          ) {
+            const firstChange = item.changes[0];
+            if (firstChange === undefined) {
+              return null;
+            }
+
+            if (context.subagent === null)
+              yield* agentMessageDeltas.flushBeforeTool(context.nativeTurnId);
+            const updatedAt = yield* DateTime.now;
+            const status = codexItemStatus(item.status);
+            const completedAt = status.completed ? updatedAt : null;
+            const lineCounts = codexFileChangeLineCounts(item.changes);
+            const patch = codexFileChangePatch(item.changes, context.input.runtimePolicy.cwd);
+            const nodeId = idAllocator.derive.nodeFromProviderItem({
+              driver: CODEX_PROVIDER,
+              nativeItemId: item.id,
+            });
+            const turnItemId = idAllocator.derive.turnItemFromProviderItem({
+              driver: CODEX_PROVIDER,
+              nativeItemId: item.id,
+            });
+            const { ordinal, startedAt } = yield* resolveItemPosition(context, item.id);
+            const node: OrchestrationV2ExecutionNode = {
+              id: nodeId,
+              threadId: context.projectionThreadId,
+              runId: context.projectionRunId,
+              parentNodeId: context.itemParentNodeId,
+              rootNodeId: context.rootNodeId,
+              kind: "tool_call",
+              status: status.node,
+              countsForRun: false,
+              providerThreadId: context.providerThread.id,
+              providerTurnId: context.providerTurnId,
+              nativeItemRef: codexNativeItemRef(item.id),
+              runtimeRequestId: null,
+              checkpointScopeId: null,
+              startedAt,
+              completedAt,
+            };
+            const turnItem: OrchestrationV2TurnItem = {
+              id: turnItemId,
+              threadId: context.projectionThreadId,
+              runId: context.projectionRunId,
+              nodeId,
+              providerThreadId: context.providerThread.id,
+              providerTurnId: context.providerTurnId,
+              nativeItemRef: codexNativeItemRef(item.id),
+              parentItemId: null,
+              ordinal,
+              status: status.turnItem,
+              title: null,
+              startedAt,
+              completedAt,
+              updatedAt,
+              ...(item.status === "declined" ? { toolNonExecutionKind: "declined" } : {}),
+              type: "file_change",
+              fileName: firstChange.path,
+              diffStr: firstChange.diff,
+              ...(patch === undefined ? {} : { patch }),
+              ...lineCounts,
+              changes: item.changes.map((change) =>
+                change.kind.type === "update" && change.kind.move_path
+                  ? { operation: "move", path: change.kind.move_path, oldPath: change.path }
+                  : { operation: change.kind.type, path: change.path },
+              ),
+            };
+            return { node, turnItem };
+          },
+        );
+
+        const buildWebSearchArtifacts = Effect.fn("CodexAdapterV2.buildWebSearchArtifacts")(
+          function* (input: {
+            readonly context: ActiveCodexTurnContext;
+            readonly item: CodexWebSearchItem;
+            readonly status: "running" | "completed" | "cancelled" | "failed" | "interrupted";
+            readonly updatedAt?: DateTime.Utc;
+          }) {
+            if (input.context.subagent === null)
+              yield* agentMessageDeltas.flushBeforeTool(input.context.nativeTurnId);
+            const updatedAt = input.updatedAt ?? (yield* DateTime.now);
+            const completedAt = input.status === "running" ? null : updatedAt;
+            const nodeId = idAllocator.derive.nodeFromProviderItem({
+              driver: CODEX_PROVIDER,
+              nativeItemId: input.item.id,
+            });
+            const turnItemId = idAllocator.derive.turnItemFromProviderItem({
+              driver: CODEX_PROVIDER,
+              nativeItemId: input.item.id,
+            });
+            const { ordinal, startedAt } = yield* resolveItemPosition(input.context, input.item.id);
+            const patterns = webSearchPatterns(input.item);
+            const { status } = input;
+            const node: OrchestrationV2ExecutionNode = {
+              id: nodeId,
+              threadId: input.context.projectionThreadId,
+              runId: input.context.projectionRunId,
+              parentNodeId: input.context.itemParentNodeId,
+              rootNodeId: input.context.rootNodeId,
+              kind: "tool_call",
+              status,
+              countsForRun: false,
+              providerThreadId: input.context.providerThread.id,
+              providerTurnId: input.context.providerTurnId,
+              nativeItemRef: codexNativeItemRef(input.item.id),
+              runtimeRequestId: null,
+              checkpointScopeId: null,
+              startedAt,
+              completedAt,
+            };
+            const turnItem: OrchestrationV2TurnItem = {
+              id: turnItemId,
+              threadId: input.context.projectionThreadId,
+              runId: input.context.projectionRunId,
+              nodeId,
+              providerThreadId: input.context.providerThread.id,
+              providerTurnId: input.context.providerTurnId,
+              nativeItemRef: codexNativeItemRef(input.item.id),
+              parentItemId: null,
+              ordinal,
+              status,
+              title: null,
+              startedAt,
+              completedAt,
+              updatedAt,
+              type: "web_search",
+              ...(patterns.length === 0 ? {} : { patterns: [...patterns] }),
+            };
+            return { node, turnItem };
+          },
+        );
+
+        const buildDynamicToolArtifacts = Effect.fn("CodexAdapterV2.buildDynamicToolArtifacts")(
+          function* (context: ActiveCodexTurnContext, item: CodexDynamicToolItem) {
+            if (context.subagent === null)
+              yield* agentMessageDeltas.flushBeforeTool(context.nativeTurnId);
+            const updatedAt = yield* DateTime.now;
+            const status = codexItemStatus(item.status);
+            const completedAt = status.completed ? updatedAt : null;
+            const nodeId = idAllocator.derive.nodeFromProviderItem({
+              driver: CODEX_PROVIDER,
+              nativeItemId: item.id,
+            });
+            const turnItemId = idAllocator.derive.turnItemFromProviderItem({
+              driver: CODEX_PROVIDER,
+              nativeItemId: item.id,
+            });
+            const { ordinal, startedAt } = yield* resolveItemPosition(context, item.id);
+            const projection = yield* projectCodexDynamicToolItem(item).pipe(
+              Effect.provideService(Digest.Digest, digest),
+            );
+            const node: OrchestrationV2ExecutionNode = {
+              id: nodeId,
+              threadId: context.projectionThreadId,
+              runId: context.projectionRunId,
+              parentNodeId: context.itemParentNodeId,
+              rootNodeId: context.rootNodeId,
+              kind: "tool_call",
+              status: status.node,
+              countsForRun: false,
+              providerThreadId: context.providerThread.id,
+              providerTurnId: context.providerTurnId,
+              nativeItemRef: codexNativeItemRef(item.id),
+              runtimeRequestId: null,
+              checkpointScopeId: null,
+              startedAt,
+              completedAt,
+            };
+            const turnItem: OrchestrationV2TurnItem = {
+              id: turnItemId,
+              threadId: context.projectionThreadId,
+              runId: context.projectionRunId,
+              nodeId,
+              providerThreadId: context.providerThread.id,
+              providerTurnId: context.providerTurnId,
+              nativeItemRef: codexNativeItemRef(item.id),
+              parentItemId: null,
+              ordinal,
+              title: projection.title ?? null,
+              startedAt,
+              completedAt,
+              updatedAt,
+              type: "dynamic_tool",
+              ...projection,
+            };
+            return { node, turnItem };
+          },
+        );
+
+        const emitImageGenerationItem = Effect.fn("CodexAdapterV2.emitImageGenerationItem")(
+          function* (
+            context: ActiveCodexTurnContext,
+            item: CodexImageGenerationItem,
+            completed: boolean,
+          ) {
+            const cancelled = completed && item.status === "cancelled";
+            const failed = item.status === "failed" || item.failure != null;
+            const inputImages = item.inputImages?.map((image) => image.path) ?? [];
+            const inlineImage =
+              completed && !failed && !item.savedPath?.trim() && "result" in item && item.result
+                ? { content: [{ type: "image", mimeType: "image/png", data: item.result }] }
+                : {};
+            const artifacts = yield* buildDynamicToolArtifacts(context, {
+              type: "dynamicToolCall",
+              id: item.id,
+              namespace: "image_gen",
+              tool: "imagegen",
+              status: completed ? (failed ? "failed" : "completed") : "inProgress",
+              arguments: {
+                ...(item.revisedPrompt == null ? {} : { prompt: item.revisedPrompt }),
+                ...(item.transparentBackground == null
+                  ? {}
+                  : { transparent_background: item.transparentBackground }),
+                ...(inputImages.length === 0 ? {} : { inputImages }),
+              },
+            });
+            yield* emitProviderEvent({
+              type: "node.updated",
+              driver: CODEX_PROVIDER,
+              node: { ...artifacts.node, ...(cancelled ? { status: "cancelled" } : {}) },
+            });
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver: CODEX_PROVIDER,
+              turnItem: {
+                ...artifacts.turnItem,
+                title: "Generate image",
+                ...(cancelled ? { status: "cancelled" } : {}),
+                ...(completed
+                  ? {
+                      output: {
+                        status: item.status,
+                        ...(item.savedPath == null ? {} : { savedPath: item.savedPath }),
+                        ...(item.failure == null ? {} : { failure: item.failure }),
+                        ...inlineImage,
+                      },
+                    }
+                  : {}),
+              },
+            });
+          },
+        );
+
+        const captureMcpApp = Effect.fn("CodexAdapterV2.captureMcpApp")(function* (
+          context: ActiveCodexTurnContext,
+          nativeTurnId: string,
+          item: Extract<CodexDynamicToolItem, { readonly type: "mcpToolCall" }>,
+          resourceUri: string,
+        ) {
+          const started = yield* Deferred.make<void>();
+          const fiber = yield* Deferred.await(started).pipe(
+            Effect.andThen(captureMcpAppItem(context, nativeTurnId, item, resourceUri)),
+            Effect.forkIn(scope, { startImmediately: true }),
+          );
+          yield* Ref.update(pendingMcpAppCaptures, (current) => {
+            const updated = new Map(current);
+            updated.set(
+              nativeTurnId,
+              new Map(current.get(nativeTurnId) ?? []).set(item.id, { item, fiber }),
+            );
+            return updated;
+          });
+          yield* Deferred.succeed(started, undefined);
+        });
+
+        const captureMcpAppItem = (
+          context: ActiveCodexTurnContext,
+          nativeTurnId: string,
+          item: Extract<CodexDynamicToolItem, { readonly type: "mcpToolCall" }>,
+          resourceUri: string,
+        ) =>
+          Effect.uninterruptibleMask((restore) =>
+            Effect.gen(function* () {
+              const reference =
+                item.result != null && item.error == null
+                  ? yield* restore(
+                      getNativeThreadId(context.providerThread).pipe(
+                        Effect.flatMap((threadId) =>
+                          client.request("mcpServer/resource/read", {
+                            threadId,
+                            server: item.server,
+                            uri: resourceUri,
+                          }),
+                        ),
+                        Effect.timeout(MCP_APP_CAPTURE_TIMEOUT),
+                        Effect.flatMap((response) =>
+                          snapshotMcpApp({
+                            attachmentsDir: serverConfig.attachmentsDir,
+                            threadId: context.projectionThreadId,
+                            server: item.server,
+                            tool: item.tool,
+                            resourceUri,
+                            contents: response.contents,
+                          }),
+                        ),
+                        Effect.provideService(FileSystem.FileSystem, fileSystem),
+                        Effect.catchCauseIf(
+                          (cause) => !Cause.hasInterruptsOnly(cause),
+                          (cause) =>
+                            Effect.logWarning(
+                              "Failed to capture an MCP app; showing a plain tool row.",
+                              { server: item.server, tool: item.tool, resourceUri, cause },
+                            ).pipe(Effect.as(undefined)),
+                        ),
+                        Effect.orDie,
+                      ),
+                    )
+                  : undefined;
+              const artifacts = yield* buildDynamicToolArtifacts(context, item);
+              if (!(yield* takePendingMcpAppCapture(nativeTurnId, item.id))) {
+                if (reference !== undefined) {
+                  const filePath = resolveAttachmentPathById({
+                    attachmentsDir: serverConfig.attachmentsDir,
+                    attachmentId: reference.attachmentId,
+                  });
+                  if (filePath !== null) {
+                    yield* fileSystem.remove(filePath, { force: true }).pipe(Effect.ignore);
+                  }
+                }
+                return;
+              }
+              const turnItem =
+                reference === undefined || artifacts.turnItem.type !== "dynamic_tool"
+                  ? artifacts.turnItem
+                  : {
+                      ...artifacts.turnItem,
+                      output: {
+                        [MCP_APP_OUTPUT_KEY]: reference,
+                        result:
+                          item.status === "failed"
+                            ? { ...item.result, isError: true }
+                            : item.result,
+                      },
+                    };
+              yield* emitProviderEvent({
+                type: "node.updated",
+                driver: CODEX_PROVIDER,
+                node: artifacts.node,
+              });
+              yield* emitProviderEvent({
+                type: "turn_item.updated",
+                driver: CODEX_PROVIDER,
+                turnItem,
+              });
+              if ((yield* Ref.get(settledTurns)).has(nativeTurnId)) {
+                yield* releaseSettledTurnIfIdle(nativeTurnId);
+              }
+            }),
+          );
+
+        const terminalizeMcpAppCaptures = Effect.fn("CodexAdapterV2.terminalizeMcpAppCaptures")(
+          function* (context: ActiveCodexTurnContext, nativeTurnId: string) {
+            const captures = (yield* Ref.get(pendingMcpAppCaptures)).get(nativeTurnId);
+            if (captures === undefined) return;
+            for (const { item, fiber } of captures.values()) {
+              if (!(yield* takePendingMcpAppCapture(nativeTurnId, item.id))) continue;
+              yield* Fiber.interrupt(fiber);
+              const artifacts = yield* buildDynamicToolArtifacts(context, item);
+              yield* emitProviderEvent({
+                type: "node.updated",
+                driver: CODEX_PROVIDER,
+                node: artifacts.node,
+              });
+              yield* emitProviderEvent({
+                type: "turn_item.updated",
+                driver: CODEX_PROVIDER,
+                turnItem: artifacts.turnItem,
+              });
+            }
+          },
+        );
+
+        const buildProposedPlanArtifacts = Effect.fnUntraced(function* (input: {
+          readonly context: ActiveCodexTurnContext;
+          readonly nativeItemId: string;
+          readonly status: OrchestrationV2PlanArtifact["status"];
+          readonly markdown: string;
+          readonly completed?: boolean;
+          readonly interrupted?: boolean;
+        }) {
+          const updatedAt = yield* DateTime.now;
+          const planId = yield* resolvePlanId(input.context, input.nativeItemId);
+          const { ordinal, startedAt } = yield* resolveItemPosition(
+            input.context,
+            input.nativeItemId,
+          );
+          return buildCodexProposedPlanArtifacts(idAllocator, {
+            ...input,
+            planId,
+            ordinal,
+            startedAt,
+            updatedAt,
+          });
+        });
+
+        const planDeltas = yield* makeProviderTextDeltaCoalescer({
+          flushIntervalMs: CODEX_PLAN_DELTA_FLUSH_INTERVAL_MS,
+          emit: Effect.fnUntraced(function* (update) {
+            const resolved = yield* resolveItemEventContext(update.turnId);
+            if (resolved === undefined) return;
+            const interrupted = (yield* Ref.get(terminalizedNonCompletedNativeTurns)).has(
+              update.turnId,
+            );
+            const artifacts = yield* buildProposedPlanArtifacts({
+              context: resolved.context,
+              nativeItemId: update.itemId,
+              status: "active",
+              markdown: update.text,
+              completed: update.completed && !interrupted,
+              interrupted: update.completed && interrupted,
+            });
+            yield* emitProviderEvent({
+              type: "node.updated",
+              driver: CODEX_PROVIDER,
+              node: artifacts.node,
+            });
+            yield* emitProviderEvent({
+              type: "plan.updated",
+              driver: CODEX_PROVIDER,
+              plan: artifacts.plan,
+            });
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver: CODEX_PROVIDER,
+              turnItem: artifacts.turnItem,
+            });
+          }, Effect.orDie),
+        });
+
+        const buildTodoListArtifacts = Effect.fn("CodexAdapterV2.buildTodoListArtifacts")(
+          function* (input: {
+            readonly context: ActiveCodexTurnContext;
+            readonly nativeItemId: string;
+            readonly status: OrchestrationV2PlanArtifact["status"];
+            readonly steps: ReadonlyArray<OrchestrationV2PlanStep>;
+            readonly explanation?: string;
+            readonly completed?: boolean;
+          }) {
+            const updatedAt = yield* DateTime.now;
+            const completedAt = input.completed === true ? updatedAt : null;
+            const planId = yield* resolvePlanId(input.context, input.nativeItemId);
+            const nodeId = idAllocator.derive.nodeFromProviderItem({
+              driver: CODEX_PROVIDER,
+              nativeItemId: input.nativeItemId,
+            });
+            const turnItemId = idAllocator.derive.turnItemFromProviderItem({
+              driver: CODEX_PROVIDER,
+              nativeItemId: input.nativeItemId,
+            });
+            const { ordinal, startedAt } = yield* resolveItemPosition(
+              input.context,
+              input.nativeItemId,
+            );
+            const plan: OrchestrationV2PlanArtifact = {
+              id: planId,
+              threadId: input.context.projectionThreadId,
+              runId: input.context.projectionRunId,
+              nodeId,
+              kind: "todo_list",
+              status: input.status,
+              steps: [...input.steps],
+              ...(input.explanation === undefined ? {} : { explanation: input.explanation }),
+            };
+            const node: OrchestrationV2ExecutionNode = {
+              id: nodeId,
+              threadId: input.context.projectionThreadId,
+              runId: input.context.projectionRunId,
+              parentNodeId: input.context.itemParentNodeId,
+              rootNodeId: input.context.rootNodeId,
+              kind: "todo_list",
+              status: input.completed === true ? "completed" : "running",
+              countsForRun: false,
+              providerThreadId: input.context.providerThread.id,
+              providerTurnId: input.context.providerTurnId,
+              nativeItemRef: codexNativeItemRef(input.nativeItemId),
+              runtimeRequestId: null,
+              checkpointScopeId: null,
+              startedAt,
+              completedAt,
+            };
+            const turnItem: OrchestrationV2TurnItem = {
+              id: turnItemId,
+              threadId: input.context.projectionThreadId,
+              runId: input.context.projectionRunId,
+              nodeId,
+              providerThreadId: input.context.providerThread.id,
+              providerTurnId: input.context.providerTurnId,
+              nativeItemRef: codexNativeItemRef(input.nativeItemId),
+              parentItemId: null,
+              ordinal,
+              status: input.completed === true ? "completed" : "running",
+              title: null,
+              startedAt,
+              completedAt,
+              updatedAt,
+              type: "todo_list",
+              planId,
+              steps: [...input.steps],
+              ...(input.explanation === undefined ? {} : { explanation: input.explanation }),
+            };
+            return { node, plan, turnItem };
+          },
+        );
+
+        const buildApprovalRequestArtifacts = Effect.fn(
+          "CodexAdapterV2.buildApprovalRequestArtifacts",
+        )(function* (input: {
+          readonly context: ActiveCodexTurnContext;
+          readonly nativeItemId: string;
+          readonly nativeRequestId: string;
+          readonly researchOperations?: NonNullable<
+            OrchestrationV2RuntimeRequest["researchOperations"]
+          >;
+          readonly requestKind: ProviderRequestKind;
+          readonly prompt?: string | null;
+          readonly reason?: string | null | undefined;
+          readonly appName?: string;
+          readonly options?: ReadonlyArray<ProviderApprovalOption>;
+        }) {
+          const createdAt = yield* DateTime.now;
+          const reason = trimText(input.reason);
+          const { owner, subagent } = approvalOwnerCodexTurn(input.context);
+          const parentNodeId =
+            subagent?.subagentNodeId ??
+            idAllocator.derive.nodeFromProviderItem({
+              driver: CODEX_PROVIDER,
+              nativeItemId: input.nativeItemId,
+            });
+          const ordinal = yield* resolveItemOrdinal(
+            owner,
+            `${input.nativeItemId}:approval:${input.nativeRequestId}`,
+          );
+          const requestId = yield* idAllocator.allocate.runtimeRequest({
+            driver: CODEX_PROVIDER,
+            providerTurnId: owner.providerTurnId,
+            nativeRequestId: input.nativeRequestId,
+          });
+          const nodeId = idAllocator.derive.approvalNode({ requestId });
+          const providerSessionId = owner.input.providerThread.providerSessionId;
+          if (providerSessionId === null) {
+            return yield* toProtocolError(
+              `Provider thread ${owner.providerThread.id} is missing a provider session id.`,
+            );
+          }
+          const node: OrchestrationV2ExecutionNode = {
+            id: nodeId,
+            threadId: owner.projectionThreadId,
+            runId: owner.projectionRunId,
+            parentNodeId,
+            rootNodeId: owner.rootNodeId,
+            kind: "approval_request",
+            status: "waiting",
+            countsForRun: false,
+            providerThreadId: owner.providerThread.id,
+            providerTurnId: owner.providerTurnId,
+            nativeItemRef: codexNativeItemRef(input.nativeItemId),
+            runtimeRequestId: requestId,
+            checkpointScopeId: null,
+            startedAt: createdAt,
+            completedAt: null,
+          };
+          const request: OrchestrationV2RuntimeRequest = {
+            id: requestId,
+            nodeId,
+            providerTurnId: owner.providerTurnId,
+            nativeRequestRef: {
+              driver: CODEX_PROVIDER,
+              nativeId: input.nativeRequestId,
+              strength: "strong",
+            },
+            ...(input.researchOperations ? { researchOperations: input.researchOperations } : {}),
+            kind: input.requestKind,
+            status: "pending",
+            responseCapability: {
+              type: "live",
+              providerSessionId,
+            },
+            createdAt,
+            resolvedAt: null,
+          };
+          const turnItem: OrchestrationV2TurnItem = {
+            id: idAllocator.derive.approvalTurnItem({ requestId }),
+            threadId: owner.projectionThreadId,
+            runId: owner.projectionRunId,
+            nodeId,
+            providerThreadId: owner.providerThread.id,
+            providerTurnId: owner.providerTurnId,
+            nativeItemRef: codexNativeItemRef(input.nativeItemId),
+            parentItemId: null,
+            ordinal,
+            status: "waiting",
+            title: null,
+            startedAt: createdAt,
+            completedAt: null,
+            updatedAt: createdAt,
+            type: "approval_request",
+            requestId,
+            requestKind: input.requestKind,
+            ...(input.prompt === null || input.prompt === undefined
+              ? {}
+              : { prompt: input.prompt }),
+            ...(reason === undefined ? {} : { reason }),
+            ...(input.appName === undefined ? {} : { appName: input.appName }),
+            ...(input.options === undefined ? {} : { options: input.options }),
+          };
+          return { node, request, turnItem };
+        });
+
+        const buildUserInputRequestArtifacts = Effect.fn(
+          "CodexAdapterV2.buildUserInputRequestArtifacts",
+        )(function* (input: {
+          readonly context: ActiveCodexTurnContext;
+          readonly nativeItemId: string;
+          readonly nativeRequestId: string;
+          readonly questions: ReadonlyArray<CodexSchema.ToolRequestUserInputParams__ToolRequestUserInputQuestion>;
+          readonly responseMode?: "message";
+        }) {
+          const createdAt = yield* DateTime.now;
+          const requestId = yield* idAllocator.allocate.runtimeRequest({
+            driver: CODEX_PROVIDER,
+            providerTurnId: input.context.providerTurnId,
+            nativeRequestId: input.nativeRequestId,
+          });
+          const providerSessionId = input.context.input.providerThread.providerSessionId;
+          if (providerSessionId === null) {
+            return yield* toProtocolError(
+              `Provider thread ${input.context.providerThread.id} is missing a provider session id.`,
+            );
+          }
+          const nativeQuestionIds = new Map(
+            input.questions.map((question, index) => [
+              nonEmptyText(question.id, `question-${index + 1}`),
+              question.id,
+            ]),
+          );
+          const questions = input.questions.map((question, index) => ({
+            id: nonEmptyText(question.id, `question-${index + 1}`),
+            header: nonEmptyText(question.header, "Question"),
+            question: nonEmptyText(question.question, "Choose an answer."),
+            options:
+              question.options?.map((option, optionIndex) => ({
+                label: nonEmptyText(option.label, `Option ${optionIndex + 1}`),
+                description: nonEmptyText(option.description, option.label),
+              })) ?? [],
+          }));
+          const nodeId = idAllocator.derive.nodeFromProviderItem({
+            driver: CODEX_PROVIDER,
+            nativeItemId: input.nativeItemId,
+          });
+          const turnItemId = idAllocator.derive.turnItemFromProviderItem({
+            driver: CODEX_PROVIDER,
+            nativeItemId: input.nativeItemId,
+          });
+          const ordinal = yield* resolveItemOrdinal(input.context, input.nativeItemId);
+          const node: OrchestrationV2ExecutionNode = {
+            id: nodeId,
+            threadId: input.context.projectionThreadId,
+            runId: input.context.projectionRunId,
+            parentNodeId: input.context.itemParentNodeId,
+            rootNodeId: input.context.rootNodeId,
+            kind: "user_input_request",
+            status: "waiting",
+            countsForRun: false,
+            providerThreadId: input.context.providerThread.id,
+            providerTurnId: input.context.providerTurnId,
+            nativeItemRef: codexNativeItemRef(input.nativeItemId),
+            runtimeRequestId: requestId,
+            checkpointScopeId: null,
+            startedAt: createdAt,
+            completedAt: null,
+          };
+          const request: OrchestrationV2RuntimeRequest = {
+            id: requestId,
+            nodeId,
+            providerTurnId: input.context.providerTurnId,
+            nativeRequestRef: {
+              driver: CODEX_PROVIDER,
+              nativeId: input.nativeRequestId,
+              strength: "strong",
+            },
+            kind: "user_input",
+            status: "pending",
+            responseCapability:
+              input.responseMode === "message"
+                ? { type: "message" }
+                : { type: "live", providerSessionId },
+            createdAt,
+            resolvedAt: null,
+          };
+          const turnItem: OrchestrationV2TurnItem = {
+            id: turnItemId,
+            threadId: input.context.projectionThreadId,
+            runId: input.context.projectionRunId,
+            nodeId,
+            providerThreadId: input.context.providerThread.id,
+            providerTurnId: input.context.providerTurnId,
+            nativeItemRef: codexNativeItemRef(input.nativeItemId),
+            parentItemId: null,
+            ordinal,
+            status: "waiting",
+            title: null,
+            startedAt: createdAt,
+            completedAt: null,
+            updatedAt: createdAt,
+            type: "user_input_request",
+            requestId,
+            questions,
+            ...(input.responseMode === undefined ? {} : { responseMode: input.responseMode }),
+          };
+          return { node, request, turnItem, nativeQuestionIds };
+        });
+        yield* survivorHooks.handleNotification("item/agentMessage/delta", (payload) =>
+          Effect.gen(function* () {
+            const context = yield* awaitActiveTurn(payload.turnId);
+            if (context !== undefined) {
+              yield* completeProviderRetry(context, yield* DateTime.now);
+              yield* resolveItemPosition(context, payload.itemId);
+            }
+            yield* agentMessageDeltas.append({
+              root:
+                context !== undefined &&
+                context.subagent === null &&
+                context.projectionRunId !== null,
+              turnId: payload.turnId,
+              itemId: payload.itemId,
+              delta: payload.delta,
+            });
+          }),
+        );
+        yield* survivorHooks.handleNotification("item/commandExecution/outputDelta", (payload) =>
+          Effect.gen(function* () {
+            const context =
+              (yield* Ref.get(activeTurns)).get(payload.turnId) ??
+              (yield* Ref.get(settledTurns)).get(payload.turnId);
+            if (context === undefined) return;
+            yield* emitProviderEvent({
+              type: "command_output.delta",
+              driver: CODEX_PROVIDER,
+              threadId: context.projectionThreadId,
+              itemId: idAllocator.derive.turnItemFromProviderItem({
+                driver: CODEX_PROVIDER,
+                nativeItemId: payload.itemId,
+              }),
+              chunk: payload.delta,
+            });
+          }),
+        );
+
+        yield* survivorHooks.handleNotification("item/reasoning/summaryTextDelta", (payload) =>
+          appendReasoning(payload, "summary", payload.summaryIndex),
+        );
+        yield* survivorHooks.handleNotification("item/reasoning/textDelta", (payload) =>
+          appendReasoning(payload, "content", payload.contentIndex),
+        );
+        yield* survivorHooks.handleNotification("item/plan/delta", (payload) =>
+          Effect.gen(function* () {
+            const context = yield* awaitActiveTurn(payload.turnId);
+            if (context === undefined) {
+              return;
+            }
+            yield* completeProviderRetry(context, yield* DateTime.now);
+            yield* planDeltas.append({
+              turnId: payload.turnId,
+              itemId: payload.itemId,
+              delta: payload.delta,
+            });
+          }).pipe(Effect.orDie),
+        );
+
+        yield* survivorHooks.handleNotification("turn/plan/updated", (payload) =>
+          Effect.gen(function* () {
+            const context = yield* awaitActiveTurn(payload.turnId);
+            if (context === undefined) {
+              return;
+            }
+            yield* completeProviderRetry(context, yield* DateTime.now);
+            const steps = payload.plan.map((step, index) => ({
+              id: `step-${index + 1}`,
+              text: nonEmptyText(step.step, `Step ${index + 1}`),
+              status: codexPlanStepStatus(step.status),
+            }));
+            const explanation = trimText(payload.explanation);
+            const artifacts = yield* buildTodoListArtifacts({
+              context,
+              nativeItemId: `turn-plan:${payload.turnId}`,
+              status: "active",
+              completed: true,
+              ...(explanation === undefined ? {} : { explanation }),
+              steps,
+            });
+            yield* emitProviderEvent({
+              type: "node.updated",
+              driver: CODEX_PROVIDER,
+              node: artifacts.node,
+            });
+            yield* emitProviderEvent({
+              type: "plan.updated",
+              driver: CODEX_PROVIDER,
+              plan: artifacts.plan,
+            });
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver: CODEX_PROVIDER,
+              turnItem: artifacts.turnItem,
+            });
+          }).pipe(Effect.orDie),
+        );
+
+        yield* survivorHooks.handleNotification("account/rateLimits/updated", (payload) =>
+          Effect.gen(function* () {
+            const previous = yield* Ref.getAndUpdate(rateLimitSnapshot, (previous) =>
+              mergeCodexRateLimits(previous, payload.rateLimits),
+            );
+            const snapshot = yield* Ref.get(rateLimitSnapshot);
+            for (const item of (yield* Ref.get(limitedTurnItems)).values()) {
+              const resetAt = failureResetAt(item.failure, snapshot);
+              if (resetAt === null || item.failure.resetAt != null) continue;
+              const updated = {
+                ...item,
+                updatedAt: yield* DateTime.now,
+                failure: { ...item.failure, resetAt },
+              };
+              yield* Ref.update(limitedTurnItems, (current) =>
+                new Map(current).set(item.providerThreadId!, updated),
+              );
+              yield* emitProviderEvent({
+                type: "turn_item.updated",
+                driver: CODEX_PROVIDER,
+                turnItem: updated,
+              });
+            }
+            const update = codexRateLimitsToUpdate(payload.rateLimits, previous);
+            if (update)
+              yield* reportUsage({ ...update, checkedAt: DateTime.formatIso(yield* DateTime.now) });
+          }).pipe(Effect.orDie),
+        );
+
+        const readUsageLimitReset = Effect.gen(function* () {
+          const sent = yield* Ref.get(rateLimitSnapshot);
+          const response = yield* client
+            .request("account/rateLimits/read", null)
+            .pipe(Effect.timeout("10 seconds"));
+          const read = response.rateLimitsByLimitId?.codex ?? response.rateLimits;
+          yield* Ref.update(rateLimitSnapshot, (current) =>
+            current === sent ? mergeCodexRateLimits(current, read) : current,
+          );
+        }).pipe(
+          Effect.catchCauseIf(
+            (cause) => !Cause.hasInterrupts(cause),
+            (cause) =>
+              Effect.logWarning("orchestration-v2.codex-usage-limit-reset-read-failed", { cause }),
+          ),
+        );
+
+        yield* survivorHooks.handleNotification("thread/tokenUsage/updated", (payload) =>
+          Effect.gen(function* () {
+            accumulateCodexTurnTokenUsage(
+              usageStateForThread(payload.threadId),
+              payload.turnId,
+              payload.tokenUsage,
+            );
+            const context = yield* awaitActiveTurn(payload.turnId);
+            if (context === undefined) {
+              return;
+            }
+            const now = yield* DateTime.now;
+            yield* emitProviderEvent({
+              type: "provider_turn.updated",
+              driver: CODEX_PROVIDER,
+              threadId: context.projectionThreadId,
+              providerTurn: {
+                id: context.providerTurnId,
+                providerThreadId: context.providerThread.id,
+                nodeId: context.providerNodeId,
+                runAttemptId: context.subagent === null ? context.input.attemptId : null,
+                nativeTurnRef: {
+                  driver: CODEX_PROVIDER,
+                  nativeId: payload.turnId,
+                  strength: "strong",
+                },
+                ordinal: context.providerTurnOrdinal,
+                status: "running",
+                startedAt: context.startedAt,
+                completedAt: null,
+                tokenUsage: codexProviderTurnTokenUsage(
+                  payload.tokenUsage,
+                  DateTime.formatIso(now),
+                ),
+              },
+            });
+          }).pipe(Effect.orDie),
+        );
+
+        yield* survivorHooks.handleNotification("thread/settings/updated", (payload) =>
+          Effect.sync(() => reroutedThreads.delete(payload.threadId)).pipe(
+            Effect.andThen(
+              updateSubagentSelection(
+                payload.threadId,
+                payload.threadSettings.model,
+                payload.threadSettings.effort,
+                payload.threadSettings.serviceTier,
+              ),
+            ),
+          ),
+        );
+        yield* survivorHooks.handleNotification("model/rerouted", (payload) =>
+          Effect.sync(() => {
+            if (rerouteTrackingOverflow) return;
+            if (reroutedTurnModels.size >= 4096 || reroutedThreads.size >= 4096) {
+              rerouteTrackingOverflow = true;
+              reroutedTurnModels.clear();
+              reroutedThreads.clear();
+              return;
+            }
+            reroutedTurnModels.set(payload.turnId, payload.toModel);
+            reroutedThreads.add(payload.threadId);
+          }).pipe(Effect.andThen(updateSubagentSelection(payload.threadId, payload.toModel))),
+        );
+
+        yield* client.handleServerNotification(
+          "mcpServer/startupStatus/updated",
+          mcpStartup.handle,
+        );
+
+        yield* survivorHooks.handleNotification("hook/completed", (payload) =>
+          Effect.gen(function* () {
+            if (payload.turnId == null || payload.run.status !== "stopped") return;
+            const context = (yield* Ref.get(activeTurns)).get(payload.turnId);
+            if (context?.providerThread.nativeThreadRef?.nativeId !== payload.threadId) return;
+            const reason = payload.run.entries
+              .filter((entry) => entry.kind === "stop")
+              .map((entry) => entry.text.trim())
+              .filter(Boolean)
+              .join("\n");
+            if (!reason) return;
+            const source = payload.run.source === undefined ? "" : ` (${payload.run.source})`;
+            context.hookStopReason = `${payload.run.eventName} hook${source}: ${reason}`;
+          }),
+        );
+        yield* survivorHooks.handleNotification("turn/started", (payload) =>
+          Effect.gen(function* () {
+            const turnId = payload.turn.id;
+            if (stoppedQueuedTurns.has(turnId))
+              return yield* stopLateQueuedTurn(
+                client.request("turn/interrupt", { threadId: payload.threadId, turnId }),
+                () => stoppedQueuedTurns.has(turnId),
+              ).pipe(Effect.forkIn(scope));
+            const context = (yield* Ref.get(activeTurns)).get(payload.turn.id);
+            if (context !== undefined) {
+              const receipt = context.pendingMemoryReceipt;
+              context.pendingMemoryReceipt = undefined;
+              yield* receipt ?? Effect.void;
+              if (context.nativeStartReady !== undefined) {
+                yield* Deferred.succeed(context.nativeStartReady, undefined);
+              }
+              return;
+            }
+            const pendingRootTurn = (yield* Ref.get(pendingRootTurns)).get(payload.threadId);
+            if (pendingRootTurn !== undefined) {
+              yield* registerRootTurn({
+                turnInput: pendingRootTurn,
+                nativeTurnId: payload.turn.id,
+                startedAt: codexTimestamp(payload.turn.startedAt),
+              });
+              yield* Ref.update(pendingRootTurns, (current) => {
+                const updated = new Map(current);
+                updated.delete(payload.threadId);
+                return updated;
+              });
+              return;
+            }
+            const goalHold = goalHolds.get(payload.threadId);
+            if (goalHold !== undefined) {
+              goalHolds.delete(payload.threadId);
+              yield* emitProviderEvent({
+                type: "provider_turn.updated",
+                driver: CODEX_PROVIDER,
+                threadId: goalHold.context.projectionThreadId,
+                providerTurn: goalHold.completedTurn,
+              });
+              const next = yield* registerRootTurn({
+                turnInput: {
+                  ...goalHold.context.input,
+                  providerTurnOrdinal: goalHold.context.providerTurnOrdinal + 1,
+                },
+                nativeTurnId: payload.turn.id,
+                startedAt: codexTimestamp(payload.turn.startedAt),
+              });
+              const goalRun = goalRuns.get(goalHold.context.providerTurnId) ?? [goalHold.context];
+              goalRun.push(next);
+              goalRuns.set(goalHold.context.providerTurnId, goalRun);
+              goalRuns.set(next.providerTurnId, goalRun);
+              yield* Deferred.succeed(goalHold.next, next);
+              return;
+            }
+            if (
+              rootProviderThreads.has(payload.threadId) &&
+              (goalsByNativeThread.get(payload.threadId)?.status === "active" ||
+                goalStops.has(payload.threadId) ||
+                goalsPausedForWake.has(payload.threadId))
+            ) {
+              yield* Effect.logWarning("orchestration-v2.codex-goal-turn-without-run", {
+                nativeThreadId: payload.threadId,
+                nativeTurnId: payload.turn.id,
+              });
+              turnStartGuard.orphanStopped(payload.turn.id);
+              yield* client
+                .request("thread/goal/set", { threadId: payload.threadId, status: "paused" })
+                .pipe(
+                  Effect.catch((cause) =>
+                    Effect.logWarning("orchestration-v2.codex-goal-pause-failed", { cause }),
+                  ),
+                  Effect.andThen(
+                    client.request("turn/interrupt", {
+                      threadId: payload.threadId,
+                      turnId: payload.turn.id,
+                    }),
+                  ),
+                  Effect.catch((cause) =>
+                    Effect.logWarning("orchestration-v2.codex-goal-turn-stop-failed", { cause }),
+                  ),
+                  Effect.forkIn(scope),
+                );
+              return;
+            }
+            yield* rememberSubagentTurnStarted({
+              nativeThreadId: payload.threadId,
+              nativeTurnId: payload.turn.id,
+              startedAt: codexTimestamp(payload.turn.startedAt),
+            });
+          }).pipe(Effect.orDie, turnTerminalizationPermit.withPermits(1)),
+        );
+        yield* survivorHooks.handleNotification("thread/goal/updated", (payload) =>
+          Effect.gen(function* () {
+            goalsByNativeThread.set(payload.threadId, providerGoalFromCodex(payload.goal));
+            yield* emitGoalUpdate(payload.threadId);
+            if (payload.goal.status !== "active") yield* releaseGoalHold(payload.threadId);
+          }).pipe(turnTerminalizationPermit.withPermits(1)),
+        );
+        yield* survivorHooks.handleNotification("thread/goal/cleared", (payload) =>
+          Effect.gen(function* () {
+            goalsByNativeThread.set(payload.threadId, null);
+            yield* emitGoalUpdate(payload.threadId);
+            yield* releaseGoalHold(payload.threadId);
+          }).pipe(turnTerminalizationPermit.withPermits(1)),
+        );
+
+        yield* survivorHooks.handleNotification("error", (payload) =>
+          Effect.gen(function* () {
+            const context = yield* awaitActiveTurn(payload.turnId);
+            if (context === undefined) {
+              return;
+            }
+            const notificationCode = codexErrorInfoCode(payload.error.codexErrorInfo);
+            if (!payload.willRetry) {
+              context.latestProviderFailure = {
+                nativeMessage: payload.error.message,
+                nativeCode: notificationCode,
+                errorInfo: payload.error.codexErrorInfo ?? null,
+                failure: withCodexManagedFailure(
+                  makeProviderFailure({
+                    message: payload.error.additionalDetails?.trim() || payload.error.message,
+                    code: notificationCode,
+                    ...codexFailureClassification(notificationCode),
+                    ...codexTerminalFailure(
+                      notificationCode,
+                      payload.error.codexErrorInfo,
+                      payload.error.message,
+                    ),
+                  }),
+                  payload.error,
+                ),
+              };
+              return;
+            }
+            const updatedAt = yield* DateTime.now;
+            const previous = (yield* Ref.get(providerRetries)).get(context.providerTurnId);
+            const progress = parseCodexRetryProgress(payload.error.message);
+            const retry: OrchestrationV2ProviderRetry = {
+              attempt: progress?.attempt ?? (previous?.retry.attempt ?? 0) + 1,
+              maxAttempts: progress?.maxAttempts ?? null,
+              retryDelayMs: null,
+            };
+            const code = codexErrorInfoCode(payload.error.codexErrorInfo);
+            const additionalDetails = payload.error.additionalDetails?.trim();
+            const failure = withCodexManagedFailure(
+              makeProviderFailure({
+                message:
+                  additionalDetails === undefined || additionalDetails.length === 0
+                    ? payload.error.message
+                    : additionalDetails,
+                code,
+                ...codexFailureClassification(code),
+                class: codexRetryFailureClass(
+                  code,
+                  payload.error.codexErrorInfo,
+                  payload.error.message,
+                ),
+                retryable: true,
+              }),
+              payload.error,
+            );
+            const itemOrdinal =
+              previous?.itemOrdinal ??
+              (yield* resolveItemOrdinal(context, codexFailureItemKey(context)));
+            const state: ActiveCodexProviderRetry = {
+              id: previous === undefined ? codexFailureItemId(context) : previous.id,
+              nativeMessage: payload.error.message,
+              nativeCode: code,
+              nativeDetails: additionalDetails || payload.error.message,
+              errorInfo: payload.error.codexErrorInfo ?? null,
+              httpStatus: codexHttpStatus(payload.error.codexErrorInfo),
+              retry,
+              failure,
+              startedAt: previous?.startedAt ?? updatedAt,
+              itemOrdinal,
+            };
+            yield* Ref.update(providerRetries, (current) => {
+              const updated = new Map(current);
+              updated.set(context.providerTurnId, state);
+              return updated;
+            });
+            if (previous === undefined)
+              yield* providerRetryTimers.start(
+                context.providerTurnId,
+                failStalledProviderRetry(context, state.startedAt),
+              );
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver: CODEX_PROVIDER,
+              turnItem: makeProviderRetryTurnItem({
+                ...(state.id === undefined ? {} : { id: state.id }),
+                driver: CODEX_PROVIDER,
+                threadId: context.projectionThreadId,
+                runId: context.projectionRunId,
+                nodeId: context.providerNodeId,
+                providerThreadId: context.providerThread.id,
+                providerTurnId: context.providerTurnId,
+                itemOrdinal,
+                failure,
+                retry,
+                status: "running",
+                startedAt: state.startedAt,
+                updatedAt,
+              }),
+            });
+          }).pipe(Effect.orDie),
+        );
+
+        const emitCompactionItem = Effect.fn("CodexAdapterV2.emitCompactionItem")(function* (
+          context: ActiveCodexTurnContext,
+          nativeItemId: string,
+          status: "running" | "completed" | "failed" | "interrupted" | "cancelled",
+          updatedAt: DateTime.Utc,
+        ) {
+          const { ordinal, startedAt } = yield* resolveItemPosition(
+            context,
+            nativeItemId,
+            updatedAt,
+          );
+          if (status === "running") context.runningCompactionItemIds.add(nativeItemId);
+          else context.runningCompactionItemIds.delete(nativeItemId);
+          yield* emitProviderEvent({
+            type: "turn_item.updated",
+            driver: CODEX_PROVIDER,
+            turnItem: {
+              id: idAllocator.derive.turnItemFromProviderItem({
+                driver: CODEX_PROVIDER,
+                nativeItemId,
+              }),
+              threadId: context.projectionThreadId,
+              runId: context.projectionRunId,
+              nodeId: context.providerNodeId,
+              providerThreadId: context.providerThread.id,
+              providerTurnId: context.providerTurnId,
+              nativeItemRef: codexNativeItemRef(nativeItemId),
+              parentItemId: null,
+              ordinal,
+              type: "compaction",
+              driver: CODEX_PROVIDER,
+              status,
+              title:
+                status === "running"
+                  ? "Compacting context"
+                  : status === "completed"
+                    ? "Context compacted"
+                    : status === "failed"
+                      ? "Context compaction failed"
+                      : "Context compaction stopped",
+              startedAt,
+              completedAt: status === "running" ? null : updatedAt,
+              updatedAt,
+            },
+          });
+        });
+
+        yield* survivorHooks.handleNotification("thread/closed", (payload) =>
+          Effect.gen(function* () {
+            yield* contextRestores.clear(payload.threadId);
+            yield* threadClosings.close(payload.threadId);
+            const completedAt = yield* DateTime.now;
+            for (const context of (yield* Ref.get(settledTurns)).values()) {
+              if (context.providerThread.nativeThreadRef?.nativeId !== payload.threadId) continue;
+              const commands = (yield* Ref.get(runningCommandItemsByTurn)).get(
+                context.nativeTurnId,
+              );
+              if (commands !== undefined) {
+                context.closedCommandItemIds = new Set(commands.keys());
+              }
+              yield* terminalizeRunningCommandItems(
+                context,
+                context.nativeTurnId,
+                "interrupted",
+                completedAt,
+              );
+              yield* Ref.update(runningCommandItemsByTurn, (current) => {
+                const updated = new Map(current);
+                updated.delete(context.nativeTurnId);
+                return updated;
+              });
+              yield* releaseSettledTurnIfIdle(context.nativeTurnId);
+            }
+          }).pipe(Effect.orDie, turnTerminalizationPermit.withPermits(1)),
+        );
+
+        yield* client.handleServerNotification("item/autoApprovalReview/completed", (payload) =>
+          resolveItemEventContext(payload.turnId).pipe(
+            Effect.tap((resolved) =>
+              resolved === undefined
+                ? Effect.void
+                : Effect.sync(() => recordCodexAutoReviewDenial(resolved.context, payload)),
+            ),
+            Effect.asVoid,
+          ),
+        );
+
+        yield* survivorHooks.handleNotification("item/started", (payload) =>
+          Effect.gen(function* () {
+            const context = yield* awaitActiveTurn(payload.turnId);
+            if (context === undefined) {
+              return;
+            }
+            if (
+              context.subagent === null &&
+              payload.item.type !== "agentMessage" &&
+              payload.item.type !== "reasoning" &&
+              payload.item.type !== "userMessage"
+            )
+              yield* agentMessageDeltas.flushBeforeTool(payload.turnId);
+
+            if (payload.item.type !== "userMessage") context.hasOutput = true;
+            if (payload.item.type === "contextCompaction") {
+              yield* emitCompactionItem(
+                context,
+                payload.item.id,
+                "running",
+                DateTime.makeUnsafe(payload.startedAtMs),
+              );
+              return;
+            }
+
+            if (payload.item.type === "userMessage") {
+              yield* emitSubagentUserMessage(
+                context,
+                payload.item,
+                DateTime.makeUnsafe(payload.startedAtMs),
+              );
+              return;
+            }
+
+            if (payload.item.type === "subAgentActivity") {
+              markSubagentUsage(context);
+              yield* registerSubagentActivity({
+                context,
+                item: payload.item,
+              });
+              return;
+            }
+            if (payload.item.type === "collabAgentToolCall")
+              CodexSubagents.assign(yield* Ref.get(subagentThreads), payload.item, context);
+
+            yield* completeProviderRetry(context, yield* DateTime.now);
+            if (payload.item.type !== "reasoning") {
+              yield* resolveItemPosition(
+                context,
+                payload.item.id,
+                DateTime.makeUnsafe(payload.startedAtMs),
+              );
+            }
+
+            if (payload.item.type === "fileChange") {
+              context.fileChangeKindsByItem.set(
+                payload.item.id,
+                Object.fromEntries(payload.item.changes.map(({ path, kind }) => [path, kind])),
+              );
+              return;
+            }
+
+            if (payload.item.type === "agentMessage") {
+              if (isAssistantMessagePhase(payload.item.phase))
+                context.messagePhases.set(payload.item.id, payload.item.phase);
+              if (payload.item.delivery === "async") context.asyncMessageIds.add(payload.item.id);
+              if (payload.item.phase == null || payload.item.phase === "final_answer") {
+                yield* Ref.update(finalAnswerItemIdsByTurn, (current) => {
+                  const updated = new Map(current);
+                  const itemIds = new Set(updated.get(payload.turnId) ?? []);
+                  itemIds.add(payload.item.id);
+                  updated.set(payload.turnId, itemIds);
+                  return updated;
+                });
+              }
+              return;
+            }
+
+            if (payload.item.type === "imageGeneration") {
+              if (!(yield* Ref.get(interruptingNativeTurns)).has(payload.turnId)) {
+                imageTurn(payload.turnId).running.set(payload.item.id, {
+                  revisedPrompt: payload.item.revisedPrompt ?? null,
+                  transparentBackground: payload.item.transparentBackground ?? null,
+                  ...(payload.item.inputImages === undefined
+                    ? {}
+                    : { inputImages: payload.item.inputImages }),
+                });
+                yield* emitImageGenerationItem(context, payload.item, false);
+                yield* emitImageWorkState(context, true);
+              }
+              return;
+            }
+
+            if (payload.item.type === "commandExecution") {
+              if (!codexItemStatus(payload.item.status).completed) {
+                yield* trackRunningCommandItem(payload.turnId, {
+                  id: payload.item.id,
+                  command: payload.item.command,
+                  commandActions: codexCommandActions(payload.item.commandActions),
+                  ...(payload.item.aggregatedOutput === null ||
+                  payload.item.aggregatedOutput === undefined
+                    ? {}
+                    : { aggregatedOutput: payload.item.aggregatedOutput }),
+                  ...(typeof payload.item.processId === "string"
+                    ? { processId: payload.item.processId }
+                    : {}),
+                });
+              }
+              const artifacts = yield* buildCommandExecutionArtifacts(context, payload.item);
+              yield* emitProviderEvent({
+                type: "node.updated",
+                driver: CODEX_PROVIDER,
+                node: artifacts.node,
+              });
+              yield* emitProviderEvent({
+                type: "turn_item.updated",
+                driver: CODEX_PROVIDER,
+                turnItem: artifacts.turnItem,
+              });
+              yield* reportSubagentProgress(context, payload.item.command);
+              return;
+            }
+
+            if (payload.item.type === "mcpToolCall" || payload.item.type === "dynamicToolCall") {
+              if (!codexItemStatus(payload.item.status).completed) {
+                yield* trackRunningDynamicTool(payload.turnId, payload.item);
+              }
+              const artifacts = yield* buildDynamicToolArtifacts(context, payload.item);
+              yield* emitProviderEvent({
+                type: "node.updated",
+                driver: CODEX_PROVIDER,
+                node: artifacts.node,
+              });
+              yield* emitProviderEvent({
+                type: "turn_item.updated",
+                driver: CODEX_PROVIDER,
+                turnItem: artifacts.turnItem,
+              });
+              if (artifacts.turnItem.type === "dynamic_tool") {
+                yield* reportSubagentProgress(
+                  context,
+                  artifacts.turnItem.title ?? artifacts.turnItem.toolName,
+                );
+              }
+              return;
+            }
+
+            if (payload.item.type !== "webSearch") {
+              return;
+            }
+
+            trackCodexWebSearch(context.runningWebSearchItems, payload.item);
+            const artifacts = yield* buildWebSearchArtifacts({
+              context,
+              item: payload.item,
+              status: "running",
+            });
+            yield* emitProviderEvent({
+              type: "node.updated",
+              driver: CODEX_PROVIDER,
+              node: artifacts.node,
+            });
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver: CODEX_PROVIDER,
+              turnItem: artifacts.turnItem,
+            });
+          }).pipe(Effect.orDie, turnTerminalizationPermit.withPermits(1)),
+        );
+        const emitCompletedItem = (payload: CodexSchema.V2ItemCompletedNotification) =>
+          Effect.gen(function* () {
+            if (payload.item.type === "contextCompaction")
+              yield* contextRestores.mark(payload.threadId, payload.item.id);
+            if (
+              (payload.item.type === "subAgentActivity" ||
+                payload.item.type === "collabAgentToolCall") &&
+              (yield* Ref.get(terminalizedNonCompletedNativeTurns)).has(payload.turnId)
+            )
+              return;
+            if (payload.item.type === "subAgentActivity" && payload.item.kind !== "started") {
+              yield* registerSubagentActivity({ item: payload.item });
+              return;
+            }
+            if (payload.item.type === "collabAgentToolCall" && payload.item.tool !== "spawnAgent") {
+              yield* updateSubagentStates({ item: payload.item });
+              return;
+            }
+            const resolved = yield* resolveItemEventContext(payload.turnId);
+            if (resolved === undefined) {
+              return;
+            }
+            const { context, settled } = resolved;
+            if (
+              context.subagent === null &&
+              payload.item.type !== "agentMessage" &&
+              payload.item.type !== "reasoning" &&
+              payload.item.type !== "userMessage"
+            )
+              yield* agentMessageDeltas.flushBeforeTool(payload.turnId);
+            if (payload.item.type !== "userMessage") context.hasOutput = true;
+
+            if (payload.item.type === "reasoning") {
+              yield* completeReasoning(payload.turnId, payload.item);
+              return;
+            }
+
+            if (payload.item.type === "contextCompaction") {
+              yield* emitCompactionItem(
+                context,
+                payload.item.id,
+                "completed",
+                DateTime.makeUnsafe(payload.completedAtMs),
+              );
+              return;
+            }
+
+            if (payload.item.type === "userMessage") {
+              if (yield* emitSubagentUserMessage(context, payload.item)) {
+                return;
+              }
+            }
+
+            if (payload.item.type === "commandExecution") {
+              if (context.closedCommandItemIds?.has(payload.item.id)) return;
+              const turnDrained = yield* clearRunningCommandItem(payload.turnId, payload.item.id);
+              const settledUnknown = yield* Ref.modify(
+                unknownOutcomeCommandItemsByTurn,
+                (current) =>
+                  takeUnknownOutcomeCommandItem(current, payload.turnId, payload.item.id),
+              );
+              const artifacts = yield* buildCommandExecutionArtifacts(context, payload.item);
+              yield* emitProviderEvent({
+                type: "node.updated",
+                driver: CODEX_PROVIDER,
+                node: artifacts.node,
+              });
+              yield* emitProviderEvent({
+                type: "turn_item.updated",
+                driver: CODEX_PROVIDER,
+                turnItem: artifacts.turnItem,
+                ...(settledUnknown ? { sessionScoped: true } : {}),
+              });
+              if (settled) {
+                if (
+                  context.subagent === null &&
+                  continuationRequests !== undefined &&
+                  !(yield* Ref.get(interruptingNativeTurns)).has(payload.turnId)
+                ) {
+                  const alreadyOffered = yield* Ref.modify(
+                    offeredContinuationItemsByTurn,
+                    (current) => {
+                      const items = current.get(payload.turnId);
+                      if (items !== undefined && items.has(payload.item.id)) {
+                        return [true, current] as const;
+                      }
+                      const updated = new Map(current);
+                      const updatedItems = new Set(items ?? []);
+                      updatedItems.add(payload.item.id);
+                      updated.set(payload.turnId, updatedItems);
+                      return [false, updated] as const;
+                    },
+                  );
+                  if (!alreadyOffered) {
+                    yield* ProviderContinuationRequests.offerWithBackpressure(
+                      continuationRequests,
+                      {
+                        threadId: context.projectionThreadId,
+                        providerThreadId: context.providerThread.id,
+                        driver: CODEX_PROVIDER,
+                        delivery: "message_text",
+                        detail: codexBackgroundCommandDetail(payload.item),
+                        notification: {
+                          ...backgroundWorkNotification([
+                            {
+                              kind: "command",
+                              label: payload.item.command,
+                              outcome:
+                                payload.item.exitCode === 0
+                                  ? "completed"
+                                  : payload.item.exitCode == null
+                                    ? "unknown"
+                                    : "failed",
+                              exitCode: payload.item.exitCode ?? undefined,
+                            },
+                          ]),
+                          detail: payload.item.command,
+                          ...(context.projectionRunId === null
+                            ? {}
+                            : { aboutRunId: context.projectionRunId }),
+                        },
+                      },
+                    );
+                  }
+                }
+                if (turnDrained || settledUnknown) {
+                  yield* releaseSettledTurnIfIdle(payload.turnId);
+                }
+              }
+              return;
+            }
+
+            if (payload.item.type === "mcpToolCall" || payload.item.type === "dynamicToolCall") {
+              yield* clearRunningDynamicTool(payload.turnId, payload.item.id);
+              const appResourceUri = codexMcpAppResourceUri(payload.item);
+              if (appResourceUri !== undefined && payload.item.type === "mcpToolCall") {
+                yield* captureMcpApp(context, payload.turnId, payload.item, appResourceUri);
+                return;
+              }
+              const artifacts = yield* buildDynamicToolArtifacts(context, payload.item);
+              yield* emitProviderEvent({
+                type: "node.updated",
+                driver: CODEX_PROVIDER,
+                node: artifacts.node,
+              });
+              yield* emitProviderEvent({
+                type: "turn_item.updated",
+                driver: CODEX_PROVIDER,
+                turnItem: artifacts.turnItem,
+              });
+              if (settled) {
+                yield* releaseSettledTurnIfIdle(payload.turnId);
+              }
+              return;
+            }
+
+            if (payload.item.type === "fileChange") {
+              context.fileChangeKindsByItem.delete(payload.item.id);
+              const artifacts = yield* buildFileChangeArtifacts(context, payload.item);
+              if (artifacts === null) {
+                return;
+              }
+              yield* emitProviderEvent({
+                type: "node.updated",
+                driver: CODEX_PROVIDER,
+                node: artifacts.node,
+              });
+              yield* emitProviderEvent({
+                type: "turn_item.updated",
+                driver: CODEX_PROVIDER,
+                turnItem: artifacts.turnItem,
+              });
+              return;
+            }
+
+            if (payload.item.type === "webSearch") {
+              context.runningWebSearchItems.delete(payload.item.id);
+              const artifacts = yield* buildWebSearchArtifacts({
+                context,
+                item: payload.item,
+                status: "completed",
+              });
+              yield* emitProviderEvent({
+                type: "node.updated",
+                driver: CODEX_PROVIDER,
+                node: artifacts.node,
+              });
+              yield* emitProviderEvent({
+                type: "turn_item.updated",
+                driver: CODEX_PROVIDER,
+                turnItem: artifacts.turnItem,
+              });
+              return;
+            }
+
+            if (payload.item.type === "plan") {
+              yield* planDeltas.complete({
+                turnId: payload.turnId,
+                itemId: payload.item.id,
+                ...(payload.item.text.length > 0 ? { finalText: payload.item.text } : {}),
+              });
+              return;
+            }
+
+            if (payload.item.type === "collabAgentToolCall") {
+              if (payload.item.tool === "spawnAgent") markSubagentUsage(context);
+              yield* registerSubagentThreads({
+                context,
+                item: payload.item,
+              });
+              yield* updateSubagentStates({
+                item: payload.item,
+              });
+              return;
+            }
+
+            if (payload.item.type === "subAgentActivity") {
+              markSubagentUsage(context);
+              yield* registerSubagentActivity({
+                context,
+                item: payload.item,
+              });
+              return;
+            }
+
+            if (payload.item.type === "imageGeneration") {
+              if ((yield* Ref.get(interruptingNativeTurns)).has(payload.turnId)) return;
+              yield* emitImageGenerationItem(context, payload.item, true);
+              const { id, savedPath, status, failure } = payload.item;
+              const state = imageTurn(payload.turnId);
+              if (savedPath?.trim() && status === "completed" && failure == null) {
+                state.saved.set(id, savedPath);
+              }
+              if (
+                !savedPath &&
+                status === "completed" &&
+                failure == null &&
+                "fileId" in payload.item
+              ) {
+                yield* Effect.logWarning(
+                  "Codex generated image has only an attachment id and no local copy",
+                ).pipe(Effect.annotateLogs({ fileId: payload.item.fileId }));
+              }
+              if (settled) {
+                yield* projectGeneratedImages(context, payload.turnId);
+              }
+              state.running.delete(id);
+              yield* emitImageWorkState(context, state.running.size > 0 || state.saved.size > 0);
+              if (settled) {
+                yield* releaseSettledTurnIfIdle(payload.turnId);
+              }
+              return;
+            }
+
+            if (payload.item.type === "imageView") {
+              const artifacts = yield* buildDynamicToolArtifacts(context, {
+                type: "dynamicToolCall",
+                id: payload.item.id,
+                tool: "view_image",
+                arguments: { path: payload.item.path },
+                status: "completed",
+              });
+              yield* emitProviderEvent({
+                type: "node.updated",
+                driver: CODEX_PROVIDER,
+                node: artifacts.node,
+              });
+              yield* emitProviderEvent({
+                type: "turn_item.updated",
+                driver: CODEX_PROVIDER,
+                turnItem: { ...artifacts.turnItem, viewedImagePath: payload.item.path },
+              });
+              return;
+            }
+
+            if (payload.item.type !== "agentMessage") {
+              return;
+            }
+
+            if (payload.item.delivery === "async" && payload.item.questions?.length) {
+              const artifacts = yield* buildUserInputRequestArtifacts({
+                context,
+                nativeItemId: payload.item.id,
+                nativeRequestId: `async:${payload.item.id}`,
+                responseMode: "message",
+                questions: payload.item.questions.map((question, index) => ({
+                  id: String(index),
+                  header: "Question",
+                  question: question.title,
+                  options: (question.options ?? []).map((label) => ({ label, description: "" })),
+                })),
+              });
+              yield* emitProviderEvent({
+                type: "node.updated",
+                driver: CODEX_PROVIDER,
+                node: artifacts.node,
+              });
+              yield* emitProviderEvent({
+                type: "turn_item.updated",
+                driver: CODEX_PROVIDER,
+                turnItem: artifacts.turnItem,
+              });
+              yield* emitProviderEvent({
+                type: "runtime_request.updated",
+                driver: CODEX_PROVIDER,
+                threadId: artifacts.node.threadId,
+                runtimeRequest: artifacts.request,
+              });
+              yield* Ref.update(finalAnswerItemIdsByTurn, (current) => {
+                const ids = current.get(payload.turnId);
+                if (!ids?.has(payload.item.id)) return current;
+                const next = new Map(current);
+                const remaining = new Set(ids);
+                remaining.delete(payload.item.id);
+                if (remaining.size === 0) next.delete(payload.turnId);
+                else next.set(payload.turnId, remaining);
+                return next;
+              });
+              return;
+            }
+
+            if (isAssistantMessagePhase(payload.item.phase))
+              context.messagePhases.set(payload.item.id, payload.item.phase);
+            if (payload.item.delivery === "async") context.asyncMessageIds.add(payload.item.id);
+            const finalAnswer = payload.item.phase == null || payload.item.phase === "final_answer";
+            if (finalAnswer) {
+              yield* Ref.update(finalAnswerItemIdsByTurn, (current) => {
+                const updated = new Map(current);
+                const itemIds = new Set(updated.get(payload.turnId) ?? []);
+                itemIds.add(payload.item.id);
+                updated.set(payload.turnId, itemIds);
+                return updated;
+              });
+            }
+            const completedTextsBefore =
+              (yield* Ref.get(completedFinalAnswerTextsByTurn)).get(payload.turnId) ??
+              new Set<string>();
+            const text = yield* agentMessageDeltas.complete({
+              turnId: payload.turnId,
+              itemId: payload.item.id,
+              finalText: payload.item.text,
+            });
+            yield* Ref.update(finalAnswerItemIdsByTurn, (current) => {
+              const itemIds = current.get(payload.turnId);
+              if (itemIds === undefined || !itemIds.has(payload.item.id)) {
+                return current;
+              }
+              const updated = new Map(current);
+              const remainingItemIds = new Set(itemIds);
+              remainingItemIds.delete(payload.item.id);
+              if (remainingItemIds.size === 0) {
+                updated.delete(payload.turnId);
+              } else {
+                updated.set(payload.turnId, remainingItemIds);
+              }
+              return updated;
+            });
+            const emitted =
+              !finalAnswer ||
+              completedTextsBefore.size === 0 ||
+              (text.length > 0 && !completedTextsBefore.has(text));
+            if (emitted && context.subagent !== null && finalAnswer) {
+              yield* emitSubagentTaskUpdate({
+                subagent: context.subagent,
+                status: context.subagent.task.status,
+                result: text,
+              });
+            }
+          }).pipe(Effect.orDie, turnTerminalizationPermit.withPermits(1));
+        yield* survivorHooks.handleNotification("item/completed", emitCompletedItem);
+        yield* survivorHooks.handleNotification("thread/status/changed", (payload) =>
+          Effect.sync(() => threadStatuses.record(payload.threadId, payload.status.type)),
+        );
+        yield* survivorHooks.handleNotification("turn/started", (payload) =>
+          Effect.sync(() => threadStatuses.turnStarted(payload.threadId, payload.turn.id)),
+        );
+        yield* client.handleServerRequest("item/commandExecution/requestApproval", (payload) =>
+          Effect.gen(function* () {
+            const context = yield* awaitActiveTurn(payload.turnId);
+            if (context === undefined) {
+              return yield* toProtocolError(
+                `No active Codex turn context for approval turn ${payload.turnId}.`,
+                payload,
+              );
+            }
+            if (acceptsFullAccessCommand(context.input.runtimePolicy, payload))
+              return {
+                decision: "accept",
+              } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
+            const allowance = sessionAllowance(payload.threadId, context);
+            if (allowance.has("command")) {
+              return {
+                decision: "acceptForSession",
+              } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
+            }
+            const nativeRequestId = payload.approvalId ?? payload.itemId;
+            const artifacts = yield* buildApprovalRequestArtifacts({
+              context,
+              nativeItemId: payload.itemId,
+              nativeRequestId,
+              requestKind: "command",
+              researchOperations: commandOperations(payload.command),
+              prompt: codexCommandApprovalPrompt(payload) ?? null,
+              reason: payload.reason,
+            });
+            const decision = yield* Deferred.make<ProviderApprovalDecision, never>();
+            yield* Ref.update(pendingRuntimeRequests, (current) => {
+              const updated = new Map(current);
+              updated.set(String(artifacts.request.id), {
+                type: "approval",
+                requestId: artifacts.request.id,
+                requestKind: "command",
+                decision,
+              });
+              return updated;
+            });
+            yield* emitProviderEvent({
+              type: "node.updated",
+              driver: CODEX_PROVIDER,
+              node: artifacts.node,
+            });
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver: CODEX_PROVIDER,
+              turnItem: artifacts.turnItem,
+            });
+            yield* emitProviderEvent({
+              type: "runtime_request.updated",
+              driver: CODEX_PROVIDER,
+              threadId: artifacts.node.threadId,
+              runtimeRequest: artifacts.request,
+            });
+            const resolved = yield* Deferred.await(decision).pipe(
+              Effect.ensuring(
+                Ref.update(pendingRuntimeRequests, (current) => {
+                  const updated = new Map(current);
+                  updated.delete(String(artifacts.request.id));
+                  return updated;
+                }),
+              ),
+            );
+            if (resolved === "acceptForSession" || resolved === "acceptAlways") {
+              allowance.add("command");
+            }
+            return {
+              decision: resolved === "acceptAlways" ? "acceptForSession" : resolved,
+            } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
+          }).pipe(Effect.orDie),
+        );
+
+        yield* client.handleServerRequest("item/fileChange/requestApproval", (payload) =>
+          Effect.gen(function* () {
+            const context = yield* awaitActiveTurn(payload.turnId);
+            if (context === undefined) {
+              return yield* toProtocolError(
+                `No active Codex turn context for file change approval turn ${payload.turnId}.`,
+                payload,
+              );
+            }
+            const allowance = sessionAllowance(payload.threadId, context);
+            if (allowance.has("file-change")) {
+              return {
+                decision: "acceptForSession",
+              } satisfies CodexSchema.FileChangeRequestApprovalResponse;
+            }
+
+            const artifacts = yield* buildApprovalRequestArtifacts({
+              context,
+              nativeItemId: payload.itemId,
+              nativeRequestId: payload.itemId,
+              requestKind: "file-change",
+              researchOperations: fileOperations(
+                context.fileChangeKindsByItem.get(payload.itemId),
+                payload.grantRoot,
+              ),
+              prompt:
+                codexFileChangeApprovalPrompt({
+                  ...payload,
+                  fileChanges: context.fileChangeKindsByItem.get(payload.itemId) ?? {},
+                }) ?? null,
+              reason: payload.reason,
+            });
+            const decision = yield* Deferred.make<ProviderApprovalDecision, never>();
+            yield* Ref.update(pendingRuntimeRequests, (current) => {
+              const updated = new Map(current);
+              updated.set(String(artifacts.request.id), {
+                type: "approval",
+                requestId: artifacts.request.id,
+                requestKind: "file-change",
+                decision,
+              });
+              return updated;
+            });
+            yield* emitProviderEvent({
+              type: "node.updated",
+              driver: CODEX_PROVIDER,
+              node: artifacts.node,
+            });
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver: CODEX_PROVIDER,
+              turnItem: artifacts.turnItem,
+            });
+            yield* emitProviderEvent({
+              type: "runtime_request.updated",
+              driver: CODEX_PROVIDER,
+              threadId: artifacts.node.threadId,
+              runtimeRequest: artifacts.request,
+            });
+
+            const resolved = yield* Deferred.await(decision).pipe(
+              Effect.ensuring(
+                Ref.update(pendingRuntimeRequests, (current) => {
+                  const updated = new Map(current);
+                  updated.delete(String(artifacts.request.id));
+                  return updated;
+                }),
+              ),
+            );
+            if (resolved === "acceptForSession" || resolved === "acceptAlways") {
+              allowance.add("file-change");
+            }
+            return {
+              decision: resolved === "acceptAlways" ? "acceptForSession" : resolved,
+            } satisfies CodexSchema.FileChangeRequestApprovalResponse;
+          }).pipe(Effect.orDie),
+        );
+
+        yield* client.handleServerRequest("item/permissions/requestApproval", (payload) =>
+          Effect.gen(function* () {
+            const context = yield* awaitActiveTurn(payload.turnId);
+            if (context === undefined) {
+              return yield* toProtocolError(
+                `No active Codex turn context for permissions approval turn ${payload.turnId}.`,
+                payload,
+              );
+            }
+
+            const requestKind = providerRequestKindFromPermissions(payload.permissions);
+            const artifacts = yield* buildApprovalRequestArtifacts({
+              context,
+              nativeItemId: payload.itemId,
+              nativeRequestId: payload.itemId,
+              requestKind,
+              prompt: codexPermissionsApprovalPrompt(payload.permissions) ?? null,
+              reason: payload.reason,
+            });
+            const decision = yield* Deferred.make<ProviderApprovalDecision, never>();
+            yield* Ref.update(pendingRuntimeRequests, (current) => {
+              const updated = new Map(current);
+              updated.set(String(artifacts.request.id), {
+                type: "approval",
+                requestId: artifacts.request.id,
+                requestKind,
+                decision,
+              });
+              return updated;
+            });
+            yield* emitProviderEvent({
+              type: "node.updated",
+              driver: CODEX_PROVIDER,
+              node: artifacts.node,
+            });
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver: CODEX_PROVIDER,
+              turnItem: artifacts.turnItem,
+            });
+            yield* emitProviderEvent({
+              type: "runtime_request.updated",
+              driver: CODEX_PROVIDER,
+              threadId: artifacts.node.threadId,
+              runtimeRequest: artifacts.request,
+            });
+
+            const resolved = yield* Deferred.await(decision).pipe(
+              Effect.ensuring(
+                Ref.update(pendingRuntimeRequests, (current) => {
+                  const updated = new Map(current);
+                  updated.delete(String(artifacts.request.id));
+                  return updated;
+                }),
+              ),
+            );
+            return permissionsResponseFromDecision({
+              decision: resolved,
+              permissions: payload.permissions,
+            });
+          }).pipe(Effect.orDie),
+        );
+
+        yield* client.handleServerRequest("mcpServer/elicitation/request", (payload, rawParams) =>
+          Effect.gen(function* () {
+            const context =
+              payload.turnId === undefined || payload.turnId === null
+                ? yield* awaitRegisteredTurn(findActiveTurnByNativeThreadId(payload.threadId))
+                : yield* awaitActiveTurn(payload.turnId);
+            if (context === undefined) {
+              yield* Effect.logWarning(
+                "Cancelled an MCP elicitation without an active Codex turn context.",
+                { serverName: payload.serverName },
+              );
+              return {
+                action: "cancel",
+              } satisfies CodexSchema.McpServerElicitationRequestResponse;
+            }
+
+            if (context.input.runtimePolicy.runtimeMode === "full-access") {
+              return autoApproveRawMcpElicitation(payload, rawParams);
+            }
+
+            if (toMcpElicitationResponse(payload, "accept").action !== "accept")
+              return { action: "cancel" } satisfies CodexSchema.McpServerElicitationRequestResponse;
+
+            const nativeRequestId =
+              payload.mode === "url"
+                ? payload.elicitationId
+                : `mcp-elicitation:${payload.serverName}`;
+            const described = describeMcpElicitation(payload);
+            const artifacts = yield* buildApprovalRequestArtifacts({
+              context,
+              nativeItemId: nativeRequestId,
+              nativeRequestId,
+              requestKind: "mcp-elicitation",
+              prompt: payload.message,
+              appName: described.appName,
+              options: described.options,
+            });
+            const decision = yield* Deferred.make<ProviderApprovalDecision, never>();
+            yield* Ref.update(pendingRuntimeRequests, (current) => {
+              const updated = new Map(current);
+              updated.set(String(artifacts.request.id), {
+                type: "approval",
+                requestId: artifacts.request.id,
+                requestKind: "mcp-elicitation",
+                decision,
+              });
+              return updated;
+            });
+            yield* emitProviderEvent({
+              type: "node.updated",
+              driver: CODEX_PROVIDER,
+              node: artifacts.node,
+            });
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver: CODEX_PROVIDER,
+              turnItem: artifacts.turnItem,
+            });
+            yield* emitProviderEvent({
+              type: "runtime_request.updated",
+              driver: CODEX_PROVIDER,
+              threadId: artifacts.node.threadId,
+              runtimeRequest: artifacts.request,
+            });
+
+            const resolved = yield* Deferred.await(decision).pipe(
+              Effect.ensuring(
+                Ref.update(pendingRuntimeRequests, (current) => {
+                  const updated = new Map(current);
+                  updated.delete(String(artifacts.request.id));
+                  return updated;
+                }),
+              ),
+            );
+            return toMcpElicitationResponse(payload, resolved);
+          }).pipe(Effect.orDie),
+        );
+
+        yield* client.handleServerRequest("execCommandApproval", (payload) =>
+          Effect.gen(function* () {
+            const context = yield* findActiveTurnByNativeThreadId(payload.conversationId);
+            if (context === undefined) {
+              return yield* toProtocolError(
+                `No active Codex turn context for exec approval thread ${payload.conversationId}.`,
+                payload,
+              );
+            }
+            const allowance = sessionAllowance(payload.conversationId, context);
+            if (allowance.has("command")) {
+              return {
+                decision: "approved_for_session",
+              } satisfies CodexSchema.ExecCommandApprovalResponse;
+            }
+
+            const nativeRequestId = payload.approvalId ?? payload.callId;
+            const artifacts = yield* buildApprovalRequestArtifacts({
+              context,
+              nativeItemId: payload.callId,
+              nativeRequestId,
+              requestKind: "command",
+              researchOperations: commandOperations(
+                payload.command.every((arg) => /^[a-zA-Z0-9_./:=+-]+$/.test(arg))
+                  ? payload.command.join(" ")
+                  : undefined,
+              ),
+              prompt:
+                codexCommandApprovalPrompt({
+                  command: payload.command.join(" "),
+                  cwd: payload.cwd,
+                }) ?? null,
+              reason: payload.reason,
+            });
+            const decision = yield* Deferred.make<ProviderApprovalDecision, never>();
+            yield* Ref.update(pendingRuntimeRequests, (current) => {
+              const updated = new Map(current);
+              updated.set(String(artifacts.request.id), {
+                type: "approval",
+                requestId: artifacts.request.id,
+                requestKind: "command",
+                decision,
+              });
+              return updated;
+            });
+            yield* emitProviderEvent({
+              type: "node.updated",
+              driver: CODEX_PROVIDER,
+              node: artifacts.node,
+            });
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver: CODEX_PROVIDER,
+              turnItem: artifacts.turnItem,
+            });
+            yield* emitProviderEvent({
+              type: "runtime_request.updated",
+              driver: CODEX_PROVIDER,
+              threadId: artifacts.node.threadId,
+              runtimeRequest: artifacts.request,
+            });
+
+            const resolved = yield* Deferred.await(decision).pipe(
+              Effect.ensuring(
+                Ref.update(pendingRuntimeRequests, (current) => {
+                  const updated = new Map(current);
+                  updated.delete(String(artifacts.request.id));
+                  return updated;
+                }),
+              ),
+            );
+            if (resolved === "acceptForSession" || resolved === "acceptAlways") {
+              allowance.add("command");
+            }
+            return {
+              decision: approvalDecisionToLegacyReviewDecision(resolved),
+            } satisfies CodexSchema.ExecCommandApprovalResponse;
+          }).pipe(Effect.orDie),
+        );
+
+        yield* client.handleServerRequest("applyPatchApproval", (payload) =>
+          Effect.gen(function* () {
+            const context = yield* findActiveTurnByNativeThreadId(payload.conversationId);
+            if (context === undefined) {
+              return yield* toProtocolError(
+                `No active Codex turn context for apply patch approval thread ${payload.conversationId}.`,
+                payload,
+              );
+            }
+            const allowance = sessionAllowance(payload.conversationId, context);
+            if (allowance.has("file-change")) {
+              return {
+                decision: "approved_for_session",
+              } satisfies CodexSchema.ApplyPatchApprovalResponse;
+            }
+
+            const artifacts = yield* buildApprovalRequestArtifacts({
+              context,
+              nativeItemId: payload.callId,
+              nativeRequestId: payload.callId,
+              requestKind: "file-change",
+              researchOperations: fileOperations(payload.fileChanges, payload.grantRoot),
+              prompt: codexFileChangeApprovalPrompt(payload) ?? null,
+              reason: payload.reason,
+            });
+            const decision = yield* Deferred.make<ProviderApprovalDecision, never>();
+            yield* Ref.update(pendingRuntimeRequests, (current) => {
+              const updated = new Map(current);
+              updated.set(String(artifacts.request.id), {
+                type: "approval",
+                requestId: artifacts.request.id,
+                requestKind: "file-change",
+                decision,
+              });
+              return updated;
+            });
+            yield* emitProviderEvent({
+              type: "node.updated",
+              driver: CODEX_PROVIDER,
+              node: artifacts.node,
+            });
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver: CODEX_PROVIDER,
+              turnItem: artifacts.turnItem,
+            });
+            yield* emitProviderEvent({
+              type: "runtime_request.updated",
+              driver: CODEX_PROVIDER,
+              threadId: artifacts.node.threadId,
+              runtimeRequest: artifacts.request,
+            });
+
+            const resolved = yield* Deferred.await(decision).pipe(
+              Effect.ensuring(
+                Ref.update(pendingRuntimeRequests, (current) => {
+                  const updated = new Map(current);
+                  updated.delete(String(artifacts.request.id));
+                  return updated;
+                }),
+              ),
+            );
+            if (resolved === "acceptForSession" || resolved === "acceptAlways") {
+              allowance.add("file-change");
+            }
+            return {
+              decision: approvalDecisionToLegacyReviewDecision(resolved),
+            } satisfies CodexSchema.ApplyPatchApprovalResponse;
+          }).pipe(Effect.orDie),
+        );
+
+        yield* client.handleServerRequest("item/tool/requestUserInput", (payload) =>
+          Effect.gen(function* () {
+            const context = yield* awaitActiveTurn(payload.turnId);
+            if (context === undefined) {
+              return yield* toProtocolError(
+                `No active Codex turn context for user input request turn ${payload.turnId}.`,
+                payload,
+              );
+            }
+
+            const artifacts = yield* buildUserInputRequestArtifacts({
+              context,
+              nativeItemId: payload.itemId,
+              nativeRequestId: payload.itemId,
+              questions: payload.questions,
+            });
+            const answers = yield* Deferred.make<ProviderUserInputAnswers, never>();
+            yield* Ref.update(pendingRuntimeRequests, (current) => {
+              const updated = new Map(current);
+              updated.set(String(artifacts.request.id), {
+                type: "user_input",
+                requestId: artifacts.request.id,
+                answers,
+              });
+              return updated;
+            });
+            yield* emitProviderEvent({
+              type: "node.updated",
+              driver: CODEX_PROVIDER,
+              node: artifacts.node,
+            });
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver: CODEX_PROVIDER,
+              turnItem: artifacts.turnItem,
+            });
+            yield* emitProviderEvent({
+              type: "runtime_request.updated",
+              driver: CODEX_PROVIDER,
+              threadId: artifacts.node.threadId,
+              runtimeRequest: artifacts.request,
+            });
+
+            const resolved = yield* Deferred.await(answers).pipe(
+              Effect.ensuring(
+                Ref.update(pendingRuntimeRequests, (current) => {
+                  const updated = new Map(current);
+                  updated.delete(String(artifacts.request.id));
+                  return updated;
+                }),
+              ),
+            );
+            return {
+              answers: toCodexUserInputAnswers(resolved, artifacts.nativeQuestionIds),
+            } satisfies CodexSchema.ToolRequestUserInputResponse;
+          }).pipe(Effect.orDie),
+        );
+        const makeRootTerminalEvent = Effect.fn("CodexAdapterV2.makeRootTerminalEvent")(
+          function* (input: {
+            readonly context: ActiveCodexTurnContext;
+            readonly status: OrchestrationV2ProviderTurn["status"];
+            readonly completedAt?: DateTime.Utc;
+            readonly failureMessage?: string;
+            readonly failureErrorInfo?: CodexErrorInfo;
+            readonly providerRetry?: ActiveCodexProviderRetry;
+          }): Effect.fn.Return<CodexRootTerminalEvent> {
+            const terminalStatus = providerTurnStatusToTerminal(input.status);
+            if (terminalStatus === "failed") {
+              const previousFailure = input.context.latestProviderFailure ?? input.providerRetry;
+              const failureCode =
+                input.failureErrorInfo === undefined
+                  ? undefined
+                  : codexErrorInfoCode(input.failureErrorInfo);
+              const terminalFailure = codexTerminalFailure(
+                failureCode ?? null,
+                input.failureErrorInfo,
+                input.failureMessage,
+              );
+              const failureClass = terminalFailure.class;
+              const exhaustionStatus = codexExhaustionHttpStatus(input.failureErrorInfo);
+              const baseFailure =
+                previousFailure !== undefined &&
+                (input.failureMessage === undefined ||
+                  input.failureMessage === previousFailure.nativeMessage) &&
+                (failureCode === undefined || failureCode === previousFailure.nativeCode) &&
+                (exhaustionStatus === null || previousFailure.failure.class === failureClass)
+                  ? previousFailure.failure
+                  : withCodexManagedFailure(
+                      makeProviderFailure({
+                        message: input.failureMessage,
+                        code: failureCode,
+                        ...codexFailureClassification(failureCode),
+                        ...terminalFailure,
+                      }),
+                      input.failureMessage,
+                    );
+              const failure = recoverCodexTransportFailure(
+                baseFailure,
+                input.failureErrorInfo,
+                input.failureMessage,
+                input.context.latestProviderFailure,
+                input.providerRetry,
+              );
+              const failureItemId = codexFailureItemId(input.context);
+              return {
+                type: "turn.terminal",
+                driver: CODEX_PROVIDER,
+                providerThreadId: input.context.providerThread.id,
+                providerTurnId: input.context.providerTurnId,
+                runOrdinal: input.context.input.runOrdinal,
+                failureItemOrdinal: yield* resolveItemOrdinal(
+                  input.context,
+                  codexFailureItemKey(input.context),
+                ),
+                ...(failureItemId === undefined ? {} : { failureItemId }),
+                status: terminalStatus,
+                failure:
+                  failure.class === "usage_limit"
+                    ? {
+                        ...failure,
+                        resetAt: failureResetAt(failure, yield* Ref.get(rateLimitSnapshot), {
+                          failedAt: input.completedAt ?? (yield* DateTime.now),
+                          zone: codexTimeZone(sessionEnvironment),
+                        }),
+                      }
+                    : settledCodexFailure(failure),
+                ...(input.providerRetry === undefined
+                  ? {}
+                  : {
+                      retry: input.providerRetry.retry,
+                      retryStartedAt: input.providerRetry.startedAt,
+                    }),
+                threadDisposition: "reusable",
+              };
+            }
+            return {
+              type: "turn.terminal",
+              driver: CODEX_PROVIDER,
+              providerThreadId: input.context.providerThread.id,
+              providerTurnId: input.context.providerTurnId,
+              runOrdinal: input.context.input.runOrdinal,
+              status: terminalStatus,
+              failure: null,
+              ...(input.context.hookStopReason !== undefined
+                ? { reason: input.context.hookStopReason }
+                : {}),
+              threadDisposition: "reusable",
+            };
+          },
+        );
+
+        const publishRootTerminal = Effect.fnUntraced(function* (
+          context: ActiveCodexTurnContext,
+          event: CodexRootTerminalEvent,
+        ) {
+          const current =
+            event.status === "failed" && event.failure.class === "usage_limit"
+              ? {
+                  ...event,
+                  failure: {
+                    ...event.failure,
+                    resetAt:
+                      event.failure.resetAt ??
+                      failureResetAt(event.failure, yield* Ref.get(rateLimitSnapshot)),
+                  },
+                }
+              : event;
+          yield* emitProviderEvent(current);
+          if (current.status === "failed" && current.failure.class === "usage_limit") {
+            const item = makeProviderFailureTurnItem({
+              ...(current.failureItemId === undefined ? {} : { id: current.failureItemId }),
+              driver: CODEX_PROVIDER,
+              threadId: context.input.threadId,
+              runId: context.input.runId,
+              nodeId: context.input.rootNodeId,
+              providerThreadId: current.providerThreadId,
+              providerTurnId: current.providerTurnId,
+              itemOrdinal: current.failureItemOrdinal,
+              failure: current.failure,
+              occurredAt: yield* DateTime.now,
+            });
+            yield* Ref.update(limitedTurnItems, (items) =>
+              new Map(items).set(context.providerThread.id, item),
+            );
+          }
+        });
+
+        const emitRootTerminal = Effect.fnUntraced(function* (
+          context: ActiveCodexTurnContext,
+          event: CodexRootTerminalEvent,
+        ) {
+          const awaitsReset =
+            event.status === "failed" &&
+            event.failure.class === "usage_limit" &&
+            event.failure.resetAt == null &&
+            !classifyCodexManagedError(event.failure.code)?.usageLimit &&
+            codexUsageLimitResetAt(yield* Ref.get(rateLimitSnapshot)) === null;
+          if (!awaitsReset) yield* publishRootTerminal(context, event);
+          for (const turn of goalRuns.get(context.providerTurnId) ?? []) {
+            goalRuns.delete(turn.providerTurnId);
+          }
+          const nativeThreadId = context.providerThread.nativeThreadRef?.nativeId;
+          const rootProviderThread =
+            nativeThreadId == null ? undefined : rootProviderThreads.get(nativeThreadId);
+          if (nativeThreadId != null && rootProviderThread !== undefined) {
+            rootProviderThreads.set(nativeThreadId, { ...rootProviderThread, status: "idle" });
+          }
+          if (awaitsReset) {
+            yield* readUsageLimitReset.pipe(
+              Effect.andThen(
+                turnTerminalizationPermit.withPermits(1)(publishRootTerminal(context, event)),
+              ),
+              Effect.forkIn(scope, { startImmediately: true }),
+            );
+          }
+        });
+
+        const emitOrDeferRootTerminal = Effect.fn("CodexAdapterV2.emitOrDeferRootTerminal")(
+          function* (input: {
+            readonly context: ActiveCodexTurnContext;
+            readonly nativeTurnId: string;
+            readonly status: OrchestrationV2ProviderTurn["status"];
+            readonly completedAt?: DateTime.Utc;
+            readonly failureMessage?: string;
+            readonly failureErrorInfo?: CodexErrorInfo;
+            readonly providerRetry?: ActiveCodexProviderRetry;
+            readonly goalHoldTurn?: OrchestrationV2ProviderTurn;
+          }) {
+            const event = yield* makeRootTerminalEvent(input);
+            const hasActiveDescendants = Array.from((yield* Ref.get(activeTurns)).values()).some(
+              (candidate) => isDescendantCodexTurn(candidate, input.context),
+            );
+            if (event.status === "failed" && hasActiveDescendants) {
+              yield* emitRootTerminal(input.context, { ...event, childTurnsContinue: true });
+              return;
+            }
+            if (event.status !== "completed" && hasActiveDescendants) {
+              yield* Ref.update(deferredRootTerminals, (current) => {
+                const updated = new Map(current);
+                updated.set(input.nativeTurnId, { context: input.context, event });
+                return updated;
+              });
+              return;
+            }
+            const nativeThreadId = input.context.providerThread.nativeThreadRef?.nativeId;
+            if (
+              input.goalHoldTurn !== undefined &&
+              event.status === "completed" &&
+              nativeThreadId != null
+            ) {
+              const hasPendingWake = (yield* readMcpSession(input.context.input.threadId))
+                ?.hasPendingWake;
+              const waitsForWake = hasPendingWake === undefined ? false : yield* hasPendingWake;
+              goalHolds.set(nativeThreadId, {
+                context: input.context,
+                event,
+                completedTurn: input.goalHoldTurn,
+                next: yield* Deferred.make<ActiveCodexTurnContext | undefined>(),
+              });
+              const claimed = waitsForWake ? claimGoalHold(nativeThreadId, event) : undefined;
+              if (claimed !== undefined) {
+                yield* pauseClaimedGoal(nativeThreadId, claimed, true).pipe(Effect.forkIn(scope));
+                return;
+              }
+              yield* Effect.sleep(CODEX_GOAL_CONTINUATION_GRACE).pipe(
+                Effect.andThen(
+                  Effect.suspend(() => {
+                    const hold = claimGoalHold(nativeThreadId, event);
+                    return hold === undefined
+                      ? Effect.void
+                      : pauseClaimedGoal(nativeThreadId, hold, false);
+                  }),
+                ),
+                Effect.andThen(
+                  turnTerminalizationPermit.withPermits(1)(releaseGoalHold(nativeThreadId, event)),
+                ),
+                Effect.forkIn(scope, { startImmediately: true }),
+              );
+              return;
+            }
+            yield* emitRootTerminal(input.context, event);
+          },
+        );
+
+        const claimGoalHold = (nativeThreadId: string, expected: CodexRootTerminalEvent) => {
+          const hold = goalHolds.get(nativeThreadId);
+          if (
+            hold?.event !== expected ||
+            goalStops.has(nativeThreadId) ||
+            goalsByNativeThread.get(nativeThreadId)?.status !== "active"
+          ) {
+            return undefined;
+          }
+          goalHolds.delete(nativeThreadId);
+          goalStops.set(nativeThreadId, (goalStops.get(nativeThreadId) ?? 0) + 1);
+          return hold;
+        };
+
+        const pauseClaimedGoal = Effect.fnUntraced(function* (
+          nativeThreadId: string,
+          hold: CodexGoalHold,
+          waitsForWake: boolean,
+        ) {
+          if (!waitsForWake) {
+            yield* Effect.logWarning("orchestration-v2.codex-goal-continuation-expired", {
+              nativeThreadId,
+            });
+          }
+          yield* client
+            .request("thread/goal/set", { threadId: nativeThreadId, status: "paused" })
+            .pipe(
+              Effect.timeout("10 seconds"),
+              Effect.flatMap(({ goal }) => {
+                goalsByNativeThread.set(nativeThreadId, providerGoalFromCodex(goal));
+                if (waitsForWake && goal.status === "paused")
+                  goalsPausedForWake.add(nativeThreadId);
+                return emitGoalUpdate(nativeThreadId);
+              }),
+              Effect.catch((cause) =>
+                Effect.logWarning("orchestration-v2.codex-goal-pause-failed", { cause }),
+              ),
+              Effect.ensuring(
+                turnTerminalizationPermit.withPermits(1)(settleGoalHold(hold, "completed")),
+              ),
+              Effect.ensuring(
+                Effect.sync(() => {
+                  const stops = (goalStops.get(nativeThreadId) ?? 1) - 1;
+                  if (stops > 0) goalStops.set(nativeThreadId, stops);
+                  else goalStops.delete(nativeThreadId);
+                }),
+              ),
+            );
+        });
+
+        const settleGoalHold = Effect.fnUntraced(function* (
+          hold: CodexGoalHold,
+          status: "completed" | "interrupted",
+        ) {
+          yield* emitProviderEvent({
+            type: "provider_turn.updated",
+            driver: CODEX_PROVIDER,
+            threadId: hold.context.projectionThreadId,
+            providerTurn: hold.completedTurn,
+          });
+          yield* emitRootTerminal(hold.context, { ...hold.event, status });
+          yield* Deferred.succeed(hold.next, undefined);
+        });
+
+        const releaseGoalHold = Effect.fnUntraced(function* (
+          nativeThreadId: string,
+          expected?: CodexRootTerminalEvent,
+        ) {
+          const hold = goalHolds.get(nativeThreadId);
+          if (hold === undefined || goalStops.has(nativeThreadId)) return;
+          if (expected !== undefined && hold.event !== expected) return;
+          goalHolds.delete(nativeThreadId);
+          yield* settleGoalHold(hold, "completed");
+        });
+
+        const flushReadyRootTerminals = Effect.fn("CodexAdapterV2.flushReadyRootTerminals")(
+          function* () {
+            const activeTurnContexts = Array.from((yield* Ref.get(activeTurns)).values());
+            const readyEvents = yield* Ref.modify(deferredRootTerminals, (current) => {
+              const updated = new Map(current);
+              const ready: Array<{
+                context: ActiveCodexTurnContext;
+                event: CodexRootTerminalEvent;
+              }> = [];
+              for (const [nativeTurnId, deferred] of current) {
+                if (
+                  !activeTurnContexts.some((candidate) =>
+                    isDescendantCodexTurn(candidate, deferred.context),
+                  )
+                ) {
+                  updated.delete(nativeTurnId);
+                  ready.push(deferred);
+                }
+              }
+              return [ready, updated] as const;
+            });
+            for (const ready of readyEvents) {
+              yield* emitRootTerminal(ready.context, ready.event);
+            }
+          },
+        );
+
+        const projectGeneratedImages = Effect.fn("CodexAdapterV2.projectGeneratedImages")(
+          function* (context: ActiveCodexTurnContext, nativeTurnId: string) {
+            const state = imageTurns.get(nativeTurnId);
+            const firstImageItemId = state?.saved.keys().next().value;
+            if (state === undefined || firstImageItemId === undefined) return;
+            const finalAnswer = state.answer;
+            const available = new Set<string>();
+            for (const savedPath of state.saved.values()) {
+              if (yield* fileSystem.exists(savedPath).pipe(Effect.orElseSucceed(() => false))) {
+                available.add(savedPath);
+              }
+            }
+            const text = appendGeneratedImageMarkdown(
+              finalAnswer?.text ?? "",
+              available,
+              context.input.runtimePolicy.cwd ?? process.cwd(),
+              path,
+            );
+            if (text === (finalAnswer?.text ?? "")) {
+              state.saved.clear();
+              return;
+            }
+            const message = {
+              id: finalAnswer?.id ?? `generated-image-message:${firstImageItemId}`,
+              text,
+              interrupted: finalAnswer?.interrupted === true,
+            };
+            state.answer = message;
+            const artifacts = yield* buildAgentMessageArtifacts(context, message, true);
+            yield* emitProviderEvent({
+              type: "node.updated",
+              driver: CODEX_PROVIDER,
+              node: artifacts.node,
+            });
+            yield* emitProviderEvent({
+              type: "message.updated",
+              driver: CODEX_PROVIDER,
+              message: artifacts.message,
+            });
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver: CODEX_PROVIDER,
+              turnItem: artifacts.turnItem,
+            });
+            state.saved.clear();
+          },
+        );
+
+        const finalizeCodexTurn = (input: {
+          readonly context: ActiveCodexTurnContext;
+          readonly nativeTurnId: string;
+          readonly status: OrchestrationV2ProviderTurn["status"];
+          readonly completedAt: DateTime.Utc;
+          readonly failureMessage?: string;
+          readonly failureErrorInfo?: CodexErrorInfo;
+          readonly stalledRetryStartedAt?: DateTime.Utc;
+        }): Effect.Effect<boolean> =>
+          turnTerminalizationPermit.withPermits(1)(
+            Effect.gen(function* () {
+              const current = (yield* Ref.get(activeTurns)).get(input.nativeTurnId);
+              if (current !== input.context) {
+                return false;
+              }
+              if (input.stalledRetryStartedAt === undefined)
+                yield* providerRetryTimers.cancel(input.context.providerTurnId);
+              if (input.stalledRetryStartedAt !== undefined) {
+                const retry = (yield* Ref.get(providerRetries)).get(input.context.providerTurnId);
+                if (
+                  retry?.startedAt !== input.stalledRetryStartedAt ||
+                  (yield* Ref.get(interruptingNativeTurns)).has(input.nativeTurnId)
+                )
+                  return false;
+                input.context.latestProviderFailure ??= {
+                  nativeMessage: retry.nativeMessage,
+                  nativeCode: retry.nativeCode,
+                  failure: {
+                    ...retry.failure,
+                    retryable: false,
+                    ...(retry.httpStatus === 429 ? { class: "usage_limit" as const } : {}),
+                  },
+                };
+              }
+              const nativeThreadId = input.context.providerThread.nativeThreadRef?.nativeId;
+              const heldRetry = nativeThreadId == null ? undefined : retryHolds.get(nativeThreadId);
+              if (
+                input.status !== "failed" &&
+                nativeThreadId != null &&
+                heldRetry?.context === input.context
+              ) {
+                retryHolds.delete(nativeThreadId);
+                yield* Deferred.succeed(heldRetry.next, undefined);
+              }
+              if (input.status === "failed" && nativeThreadId != null) {
+                if (retryHolds.has(nativeThreadId)) return false;
+                const attempt = input.context.preOutputRetryAttempt ?? 0;
+                const retryDelayMs = CODEX_PRE_OUTPUT_RETRY_DELAYS_MS[attempt];
+                const terminal = yield* makeRootTerminalEvent(input);
+                if (
+                  input.context.subagent === null &&
+                  terminal.status === "failed" &&
+                  (terminal.failure.code === "serverOverloaded" ||
+                    (!input.context.hasOutput &&
+                      !(goalRuns.get(input.context.providerTurnId) ?? []).some(
+                        (turn) => turn.hasOutput,
+                      ))) &&
+                  !(
+                    input.context.input.message.attachments.length === 0 &&
+                    input.context.input.message.text.trim().toLowerCase() === "/compact"
+                  ) &&
+                  terminal.failure.retryable === true &&
+                  terminal.failure.class !== "usage_limit" &&
+                  retryDelayMs !== undefined
+                ) {
+                  const next = yield* Deferred.make<ActiveCodexTurnContext | undefined>();
+                  const startRetry = (
+                    codexInput: ReadonlyArray<CodexSchema.V2TurnStartParams__UserInput>,
+                  ) =>
+                    Effect.gen(function* () {
+                      const claimed = yield* turnTerminalizationPermit.withPermits(1)(
+                        Effect.sync(() => {
+                          if (retryHolds.get(nativeThreadId) !== hold || hold.starting)
+                            return false;
+                          hold.starting = true;
+                          return true;
+                        }),
+                      );
+                      if (!claimed) return "busy" as const;
+                      return yield* startNativeTurn(
+                        {
+                          ...input.context.input,
+                          modelSelection:
+                            input.context.liveTierSelection ?? input.context.input.modelSelection,
+                          providerTurnOrdinal: input.context.providerTurnOrdinal + 1,
+                        },
+                        codexInput,
+                      ).pipe(
+                        Effect.as("started" as const),
+                        Effect.catch((cause) =>
+                          Effect.gen(function* () {
+                            retryHolds.delete(nativeThreadId);
+                            input.context.preOutputRetryAttempt = hold.attempt;
+                            yield* Effect.logWarning("orchestration-v2.codex-retry-start-failed", {
+                              cause,
+                            });
+                            yield* finalizeCodexTurn(input);
+                            yield* Deferred.succeed(hold.next, undefined);
+                            return "failed" as const;
+                          }),
+                        ),
+                      );
+                    });
+                  const hold = {
+                    context: input.context,
+                    attempt: attempt + 1,
+                    starting: false,
+                    next,
+                    start: startRetry,
+                  };
+                  retryHolds.set(nativeThreadId, hold);
+                  const retry = {
+                    attempt: hold.attempt,
+                    maxAttempts: CODEX_PRE_OUTPUT_RETRY_DELAYS_MS.length,
+                    retryDelayMs,
+                  };
+                  const state: ActiveCodexProviderRetry = {
+                    id: terminal.failureItemId,
+                    nativeMessage: input.failureMessage ?? terminal.failure.message,
+                    nativeCode: terminal.failure.code,
+                    httpStatus: codexHttpStatus(input.failureErrorInfo),
+                    failure: terminal.failure,
+                    retry,
+                    startedAt: yield* DateTime.now,
+                    itemOrdinal: terminal.failureItemOrdinal,
+                  };
+                  yield* Ref.update(providerRetries, (current) =>
+                    new Map(current).set(input.context.providerTurnId, state),
+                  );
+                  yield* emitProviderEvent({
+                    type: "turn_item.updated",
+                    driver: CODEX_PROVIDER,
+                    turnItem: makeProviderRetryTurnItem({
+                      ...(state.id === undefined ? {} : { id: state.id }),
+                      driver: CODEX_PROVIDER,
+                      threadId: input.context.projectionThreadId,
+                      runId: input.context.projectionRunId,
+                      nodeId: input.context.providerNodeId,
+                      providerThreadId: input.context.providerThread.id,
+                      providerTurnId: input.context.providerTurnId,
+                      itemOrdinal: state.itemOrdinal,
+                      failure: state.failure,
+                      retry,
+                      status: "running",
+                      startedAt: state.startedAt,
+                      updatedAt: state.startedAt,
+                    }),
+                  });
+                  yield* Effect.sleep(retryDelayMs).pipe(
+                    Effect.andThen(startRetry([])),
+                    Effect.forkIn(scope),
+                  );
+                  yield* clearImageWork(input.context);
+                  return false;
+                }
+              }
+              input.context.fileChangeKindsByItem.clear();
+              const providerRetry = yield* Ref.modify(providerRetries, (current) => {
+                const retry = current.get(input.context.providerTurnId);
+                if (retry === undefined) {
+                  return [undefined, current] as const;
+                }
+                const updated = new Map(current);
+                updated.delete(input.context.providerTurnId);
+                return [retry, updated] as const;
+              });
+              if (
+                providerRetry !== undefined &&
+                (input.status !== "failed" || input.context.subagent !== null)
+              ) {
+                yield* emitProviderEvent({
+                  type: "turn_item.updated",
+                  driver: CODEX_PROVIDER,
+                  turnItem: makeProviderRetryTurnItem({
+                    ...(providerRetry.id === undefined ? {} : { id: providerRetry.id }),
+                    driver: CODEX_PROVIDER,
+                    threadId: input.context.projectionThreadId,
+                    runId: input.context.projectionRunId,
+                    nodeId: input.context.providerNodeId,
+                    providerThreadId: input.context.providerThread.id,
+                    providerTurnId: input.context.providerTurnId,
+                    itemOrdinal: providerRetry.itemOrdinal,
+                    failure: providerRetry.failure,
+                    retry: providerRetry.retry,
+                    status: providerTurnStatusToTerminal(input.status),
+                    startedAt: providerRetry.startedAt,
+                    updatedAt: input.completedAt,
+                  }),
+                });
+              }
+              if (input.status !== "completed")
+                yield* Ref.update(terminalizedNonCompletedNativeTurns, (current) =>
+                  new Set(current).add(input.nativeTurnId),
+                );
+              if ((yield* Ref.get(interruptingNativeTurns)).has(input.nativeTurnId))
+                stoppedNativeTurns.add(input.nativeTurnId);
+              yield* agentMessageDeltas.flushTurn(input.nativeTurnId);
+              yield* reasoningDeltas.flushTurn(input.nativeTurnId);
+              yield* planDeltas.flushTurn(input.nativeTurnId);
+              for (const [key, part] of reasoningParts) {
+                if (part.turnId === input.nativeTurnId) reasoningParts.delete(key);
+              }
+              for (const nativeItemId of input.context.runningCompactionItemIds) {
+                yield* emitCompactionItem(
+                  input.context,
+                  nativeItemId,
+                  providerTurnStatusToTerminal(input.status),
+                  input.completedAt,
+                );
+              }
+              yield* projectGeneratedImages(input.context, input.nativeTurnId);
+              if (input.status !== "completed") {
+                yield* clearImageWork(input.context);
+              } else {
+                const images = imageTurns.get(input.nativeTurnId);
+                if (images !== undefined) {
+                  yield* emitImageWorkState(input.context, images.running.size > 0);
+                }
+              }
+              const activation =
+                nativeThreadId == null ? undefined : goalActivations.get(nativeThreadId);
+              const holdsForGoal =
+                input.context.subagent === null &&
+                input.status === "completed" &&
+                nativeThreadId != null &&
+                (goalsByNativeThread.get(nativeThreadId)?.status === "active" ||
+                  (activation !== undefined && !activation.stopped));
+              const executedModel = reportedTurnModel(nativeThreadId ?? "", input.nativeTurnId);
+              const completedTurn: OrchestrationV2ProviderTurn = {
+                id: input.context.providerTurnId,
+                providerThreadId: input.context.providerThread.id,
+                nodeId: input.context.providerNodeId,
+                runAttemptId:
+                  input.context.subagent === null ? input.context.input.attemptId : null,
+                nativeTurnRef: {
+                  driver: CODEX_PROVIDER,
+                  nativeId: input.nativeTurnId,
+                  strength: "strong",
+                },
+                ordinal: input.context.providerTurnOrdinal,
+                status: input.status,
+                startedAt: input.context.startedAt,
+                completedAt: input.completedAt,
+                turnTokenUsage: completeCodexTurnTokenUsage(
+                  usageStateForThread(
+                    input.context.providerThread.nativeThreadRef?.nativeId ??
+                      String(input.context.providerThread.id),
+                  ),
+                  input.nativeTurnId,
+                  input.status === "completed",
+                  executedModel,
+                ),
+                ...(executedModel === undefined ? {} : { model: executedModel }),
+              };
+              if (!holdsForGoal) {
+                yield* emitProviderEvent({
+                  type: "provider_turn.updated",
+                  driver: CODEX_PROVIDER,
+                  threadId: input.context.projectionThreadId,
+                  providerTurn: completedTurn,
+                });
+              }
+              if (input.context.subagent !== null) {
+                yield* emitProviderEvent({
+                  type: "node.updated",
+                  driver: CODEX_PROVIDER,
+                  node: {
+                    id: input.context.providerNodeId,
+                    threadId: input.context.projectionThreadId,
+                    runId: null,
+                    parentNodeId: null,
+                    rootNodeId: input.context.rootNodeId,
+                    kind: "root_turn",
+                    status: input.status,
+                    countsForRun: false,
+                    providerThreadId: input.context.providerThread.id,
+                    providerTurnId: input.context.providerTurnId,
+                    nativeItemRef: input.context.subagent.task.nativeTaskRef,
+                    runtimeRequestId: null,
+                    checkpointScopeId: null,
+                    startedAt: input.context.providerNodeStartedAt,
+                    completedAt: input.completedAt,
+                  },
+                });
+                yield* emitProviderEvent({
+                  type: "provider_thread.updated",
+                  driver: CODEX_PROVIDER,
+                  providerThread: {
+                    ...input.context.providerThread,
+                    status: "idle",
+                    updatedAt: input.completedAt,
+                  },
+                });
+                yield* emitProviderEvent({
+                  type: "node.updated",
+                  driver: CODEX_PROVIDER,
+                  node: CodexSubagents.subagentNode(
+                    input.context.subagent,
+                    input.status,
+                    input.completedAt,
+                  ),
+                });
+                yield* emitSubagentTaskUpdate({
+                  subagent: input.context.subagent,
+                  status: input.status,
+                  completedAt: input.completedAt,
+                });
+                const parent = input.context.subagent.parentContext;
+                if (
+                  continuationRequests !== undefined &&
+                  parent.subagent === null &&
+                  (input.status === "completed" || input.status === "failed") &&
+                  !(yield* Ref.get(terminalizedNonCompletedNativeTurns)).has(parent.nativeTurnId) &&
+                  ![...(yield* Ref.get(activeTurns)).values()].some(
+                    (active) =>
+                      active.subagent === null &&
+                      active.providerThread.id === parent.providerThread.id,
+                  )
+                ) {
+                  const task = input.context.subagent.task;
+                  yield* ProviderContinuationRequests.offerWithBackpressure(continuationRequests, {
+                    threadId: parent.projectionThreadId,
+                    providerThreadId: parent.providerThread.id,
+                    driver: CODEX_PROVIDER,
+                    detail: CodexSubagents.detail(task),
+                    delivery: "message_text",
+                    notification: {
+                      ...backgroundWorkNotification([
+                        {
+                          kind: "subagent",
+                          label: CodexSubagents.label(task),
+                          outcome: input.status,
+                          childThreadId: input.context.subagent.childThreadId,
+                        },
+                      ]),
+                      ...(parent.projectionRunId === null
+                        ? {}
+                        : { aboutRunId: parent.projectionRunId }),
+                    },
+                  });
+                }
+              }
+              if (input.status === "interrupted" || input.status === "failed") {
+                yield* terminalizeRunningCommandItems(
+                  input.context,
+                  input.nativeTurnId,
+                  input.status,
+                  input.completedAt,
+                );
+                yield* terminalizeMcpAppCaptures(input.context, input.nativeTurnId);
+              }
+              const dynamicToolStatus: "cancelled" | "interrupted" | "failed" =
+                input.status === "interrupted" || input.status === "failed"
+                  ? input.status
+                  : "cancelled";
+              for (const item of input.context.runningWebSearchItems.values()) {
+                const artifacts = yield* buildWebSearchArtifacts({
+                  context: input.context,
+                  item,
+                  status: dynamicToolStatus,
+                  updatedAt: input.completedAt,
+                });
+                yield* emitProviderEvent({
+                  type: "node.updated",
+                  driver: CODEX_PROVIDER,
+                  node: artifacts.node,
+                });
+                yield* emitProviderEvent({
+                  type: "turn_item.updated",
+                  driver: CODEX_PROVIDER,
+                  turnItem: artifacts.turnItem,
+                });
+              }
+              input.context.runningWebSearchItems.clear();
+              yield* terminalizeRunningDynamicTools(
+                input.context,
+                input.nativeTurnId,
+                dynamicToolStatus,
+                input.completedAt,
+                input.status === "interrupted" || input.status === "failed",
+              );
+              if (input.context.subagent === null) {
+                yield* emitOrDeferRootTerminal({
+                  ...input,
+                  ...(providerRetry === undefined ? {} : { providerRetry }),
+                  ...(holdsForGoal ? { goalHoldTurn: completedTurn } : {}),
+                });
+              }
+              const waiter = (yield* Ref.get(turnWaiters)).get(input.nativeTurnId);
+              if (waiter !== undefined) {
+                yield* Deferred.succeed(waiter, undefined);
+              }
+              const interruptInProgress = (yield* Ref.get(interruptingNativeTurns)).has(
+                input.nativeTurnId,
+              );
+              const retainSettledContext =
+                input.status === "completed" &&
+                (yield* turnHasRetainedBackgroundWork(input.nativeTurnId));
+              if (retainSettledContext) {
+                yield* Ref.update(settledTurns, (current) => {
+                  const updated = new Map(current);
+                  updated.set(input.nativeTurnId, input.context);
+                  return updated;
+                });
+                yield* releaseSettledTurnIfIdle(input.nativeTurnId);
+                const commands = (yield* Ref.get(runningCommandItemsByTurn)).get(
+                  input.nativeTurnId,
+                );
+                if (nativeThreadId != null && commands !== undefined && commands.size > 0) {
+                  yield* settleExitedCommandItems(nativeThreadId, input.nativeTurnId).pipe(
+                    Effect.forkIn(scope, { startImmediately: true }),
+                  );
+                }
+              }
+              yield* Ref.update(activeTurns, (current) => {
+                const updated = new Map(current);
+                updated.delete(input.nativeTurnId);
+                return updated;
+              });
+              input.context.pendingMemoryReceipt = undefined;
+              if (input.context.nativeStartReady !== undefined) {
+                yield* Deferred.succeed(input.context.nativeStartReady, undefined);
+              }
+              yield* flushReadyRootTerminals();
+              if (!retainSettledContext && !interruptInProgress) {
+                yield* Ref.update(runningCommandItemsByTurn, (current) => {
+                  if (!current.has(input.nativeTurnId)) {
+                    return current;
+                  }
+                  const updated = new Map(current);
+                  updated.delete(input.nativeTurnId);
+                  return updated;
+                });
+                yield* Ref.update(runningDynamicToolsByTurn, (current) => {
+                  if (!current.has(input.nativeTurnId)) {
+                    return current;
+                  }
+                  const updated = new Map(current);
+                  updated.delete(input.nativeTurnId);
+                  return updated;
+                });
+              }
+              if (!retainSettledContext) {
+                yield* Ref.update(completedFinalAnswerTextsByTurn, (current) => {
+                  if (!current.has(input.nativeTurnId)) {
+                    return current;
+                  }
+                  const updated = new Map(current);
+                  updated.delete(input.nativeTurnId);
+                  return updated;
+                });
+                imageTurns.delete(input.nativeTurnId);
+                yield* Ref.update(finalAnswerItemIdsByTurn, (current) => {
+                  if (!current.has(input.nativeTurnId)) {
+                    return current;
+                  }
+                  const updated = new Map(current);
+                  updated.delete(input.nativeTurnId);
+                  return updated;
+                });
+              }
+              return true;
+            }),
+          );
+        const failStalledProviderRetry = Effect.fn("CodexAdapterV2.failStalledProviderRetry")(
+          function* (context: ActiveCodexTurnContext, startedAt: DateTime.Utc) {
+            const finalized = yield* finalizeCodexTurn({
+              context,
+              nativeTurnId: context.nativeTurnId,
+              status: "failed",
+              completedAt: yield* DateTime.now,
+              stalledRetryStartedAt: startedAt,
+            });
+            if (!finalized) return;
+            const nativeThreadId = yield* getNativeThreadId(context.providerThread);
+            yield* client
+              .request("turn/interrupt", { threadId: nativeThreadId, turnId: context.nativeTurnId })
+              .pipe(
+                Effect.timeout("10 seconds"),
+                Effect.catch((cause) =>
+                  Effect.logWarning("orchestration-v2.codex-stalled-retry-interrupt-failed", {
+                    nativeThreadId,
+                    nativeTurnId: context.nativeTurnId,
+                    cause,
+                  }),
+                ),
+              );
+          },
+        );
+
+        yield* survivorHooks.handleNotification("turn/completed", (payload) =>
+          Effect.gen(function* () {
+            const compactionId = contextRestores.take(payload.threadId);
+            if (compactionId !== undefined && !compactionKeepsAdditionalContext) {
+              yield* contextRestores.fork(
+                payload.threadId,
+                restoreAdditionalContext(payload.threadId, compactionId),
+              );
+            }
+            turnStartGuard.turnCompleted(
+              payload.turn.id,
+              Survivor.mapCodexTurnStatus(payload.turn.status),
+            );
+            threadStatuses.turnCompleted(payload.threadId, payload.turn.id);
+            forcedNativeTurns.delete(payload.turn.id);
+            const context = (yield* Ref.get(activeTurns)).get(payload.turn.id);
+            if (context === undefined) {
+              return;
+            }
+            if (payload.turn.items.some((item) => item.type !== "userMessage"))
+              context.hasOutput = true;
+            const nativeStatus = Survivor.mapCodexTurnStatus(payload.turn.status);
+            const status =
+              nativeStatus === "completed" &&
+              (yield* Ref.get(interruptingNativeTurns)).has(payload.turn.id)
+                ? "interrupted"
+                : nativeStatus;
+            yield* finalizeCodexTurn({
+              context,
+              nativeTurnId: payload.turn.id,
+              status,
+              completedAt: codexTimestamp(payload.turn.completedAt),
+              ...(payload.turn.error?.message === undefined
+                ? {}
+                : {
+                    failureMessage: payload.turn.error.message,
+                    ...(payload.turn.error.codexErrorInfo == null
+                      ? {}
+                      : { failureErrorInfo: payload.turn.error.codexErrorInfo }),
+                  }),
+            });
+          }).pipe(Effect.ensuring(Effect.sync(() => stoppedQueuedTurns.end(payload.turn.id)))),
+        );
+
+        const completeGoalCommandTurn = Effect.fnUntraced(function* (
+          turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
+          reply: string | null,
+        ) {
+          const now = yield* DateTime.now;
+          const nativeId = `goal-command:${turnInput.attemptId}`;
+          const context: ActiveCodexTurnContext = {
+            input: MemoryContext.withoutMemoryBody(turnInput),
+            projectionAppThread: turnInput.appThread,
+            projectionThreadId: turnInput.threadId,
+            projectionRunId: turnInput.runId,
+            nativeTurnId: nativeId,
+            providerThread: turnInput.providerThread,
+            providerTurnId: idAllocator.derive.providerTurn({
+              driver: CODEX_PROVIDER,
+              nativeTurnId: nativeId,
+            }),
+            providerTurnOrdinal: turnInput.providerTurnOrdinal,
+            providerNodeId: turnInput.rootNodeId,
+            providerNodeKind: "root_turn",
+            providerNodeStartedAt: now,
+            itemParentNodeId: turnInput.rootNodeId,
+            rootNodeId: turnInput.rootNodeId,
+            subagent: null,
+            startedAt: now,
+            itemPositions: new Map(),
+            fileChangeKindsByItem: new Map(),
+            messagePhases: new Map(),
+            asyncMessageIds: new Set(),
+            runningCompactionItemIds: new Set(),
+            runningWebSearchItems: new Map(),
+          };
+          const providerTurn = {
+            id: context.providerTurnId,
+            providerThreadId: turnInput.providerThread.id,
+            nodeId: turnInput.rootNodeId,
+            runAttemptId: turnInput.attemptId,
+            nativeTurnRef: null,
+            ordinal: turnInput.providerTurnOrdinal,
+            status: "running",
+            startedAt: now,
+            completedAt: null,
+          } satisfies OrchestrationV2ProviderTurn;
+          yield* emitProviderEvent({
+            type: "provider_turn.updated",
+            driver: CODEX_PROVIDER,
+            threadId: turnInput.threadId,
+            providerTurn,
+          });
+          yield* rememberRootProviderThread(turnInput.providerThread);
+          if (reply !== null) {
+            const artifacts = yield* buildAgentMessageArtifacts(
+              context,
+              { id: nativeId, text: reply },
+              true,
+            );
+            yield* emitProviderEvent({
+              type: "node.updated",
+              driver: CODEX_PROVIDER,
+              node: artifacts.node,
+            });
+            yield* emitProviderEvent({
+              type: "message.updated",
+              driver: CODEX_PROVIDER,
+              message: artifacts.message,
+            });
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver: CODEX_PROVIDER,
+              turnItem: artifacts.turnItem,
+            });
+          }
+          yield* emitProviderEvent({
+            type: "provider_turn.updated",
+            driver: CODEX_PROVIDER,
+            threadId: turnInput.threadId,
+            providerTurn: { ...providerTurn, status: "completed", completedAt: now },
+          });
+          yield* emitRootTerminal(context, {
+            type: "turn.terminal",
+            driver: CODEX_PROVIDER,
+            providerThreadId: turnInput.providerThread.id,
+            providerTurnId: context.providerTurnId,
+            runOrdinal: turnInput.runOrdinal,
+            status: "completed",
+            failure: null,
+            threadDisposition: "reusable",
+          });
+        });
+
+        const heldGoalTurn = (
+          providerThread: OrchestrationV2ProviderThread,
+          providerTurnId: ProviderTurnId,
+        ) => {
+          const nativeThreadId = providerThread.nativeThreadRef?.nativeId;
+          const hold = nativeThreadId == null ? undefined : goalHolds.get(nativeThreadId);
+          return hold?.context.providerTurnId === providerTurnId && nativeThreadId != null
+            ? { nativeThreadId, hold }
+            : undefined;
+        };
+
+        const resolveGoalStopTarget = Effect.fnUntraced(function* (
+          turnInput: ProviderAdapter.ProviderAdapterV2InterruptInput,
+        ) {
+          const goalThreadId = turnInput.providerThread.nativeThreadRef?.nativeId;
+          if (goalThreadId == null) {
+            return { turnInput, goalTurns: [] as ReadonlyArray<ActiveCodexTurnContext> };
+          }
+          goalStops.set(goalThreadId, (goalStops.get(goalThreadId) ?? 0) + 1);
+          return yield* Effect.gen(function* () {
+            const requestedTurnId = latestGoalTurnId(turnInput.providerTurnId);
+            const heldBefore = goalHolds.get(goalThreadId)?.context;
+            const turnsBefore = [
+              ...(goalRuns.get(requestedTurnId) ?? []),
+              ...Array.from((yield* Ref.get(activeTurns)).values()).filter(
+                (context) => context.providerTurnId === requestedTurnId,
+              ),
+              ...(heldBefore?.providerTurnId === requestedTurnId ? [heldBefore] : []),
+            ];
+            const activation = goalActivations.get(goalThreadId);
+            if (activation !== undefined) activation.stopped = true;
+            if (goalsByNativeThread.get(goalThreadId)?.status === "active") {
+              yield* client
+                .request("thread/goal/set", { threadId: goalThreadId, status: "paused" })
+                .pipe(
+                  Effect.tap(({ goal }) =>
+                    Effect.sync(() =>
+                      goalsByNativeThread.set(goalThreadId, providerGoalFromCodex(goal)),
+                    ),
+                  ),
+                  Effect.catch((cause) =>
+                    Effect.logWarning("orchestration-v2.codex-goal-pause-failed", { cause }),
+                  ),
+                );
+            }
+            return yield* turnTerminalizationPermit.withPermits(1)(
+              Effect.gen(function* () {
+                const providerTurnId = latestGoalTurnId(turnInput.providerTurnId);
+                const hold = goalHolds.get(goalThreadId);
+                const held = hold !== undefined && hold.context.providerTurnId === providerTurnId;
+                const goalTurns: ReadonlyArray<ActiveCodexTurnContext> = Array.from(
+                  new Set([
+                    ...turnsBefore,
+                    ...(goalRuns.get(providerTurnId) ?? []),
+                    ...(held ? [hold.context] : []),
+                  ]),
+                );
+                if (!held) return { turnInput: { ...turnInput, providerTurnId }, goalTurns };
+                goalHolds.delete(goalThreadId);
+                yield* settleGoalHold(hold, "interrupted");
+                return {
+                  turnInput: { ...turnInput, providerTurnId, requestRuntimeRestart: true },
+                  goalTurns,
+                };
+              }),
+            );
+          }).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                const stops = (goalStops.get(goalThreadId) ?? 1) - 1;
+                if (stops > 0) goalStops.set(goalThreadId, stops);
+                else goalStops.delete(goalThreadId);
+              }),
+            ),
+          );
+        });
+
+        const resumeNativeThread = Effect.fn("CodexAdapterV2.resumeNativeThread")(function* (
+          threadId: string,
+          params: Record<string, unknown>,
+        ) {
+          const resume = client.raw.request("thread/resume", { threadId, ...params });
+          return yield* resume.pipe(
+            Effect.catchTags({
+              CodexAppServerRequestError: (cause) => {
+                if (/\bsession \S+ is archived\b|\bcodex unarchive\b/i.test(cause.errorMessage))
+                  return client.raw
+                    .request("thread/unarchive", { threadId })
+                    .pipe(Effect.andThen(resume));
+                if (/\bthread \S+ is closing\b/i.test(cause.errorMessage))
+                  return threadClosings.wait(threadId).pipe(Effect.andThen(resume));
+                return Effect.fail(cause);
+              },
+            }),
+          );
+        });
+
+        const startNativeTurn = Effect.fn("CodexAdapterV2.startNativeTurn")(
+          function* (
+            turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
+            codexInput: ReadonlyArray<CodexSchema.V2TurnStartParams__UserInput>,
+            steer = false,
+          ) {
+            const threadId = yield* getNativeThreadId(turnInput.providerThread);
+            yield* turnStartGuard.prepare(threadId, steer);
+            const mcpSession = yield* readMcpSession(turnInput.threadId);
+            const runtime = yield* threadRuntimeParams({
+              mcpSession,
+              appThreadId: turnInput.threadId,
+              modelSelection: turnInput.modelSelection,
+              runtimePolicy: turnInput.runtimePolicy,
+              nativeThreadId: threadId,
+            });
+            const conversation = [threadId];
+            for (const [nativeId, subagent] of yield* Ref.get(subagentThreads))
+              if (descendsFromCodexThread(subagent.parentContext, turnInput.providerThread.id))
+                conversation.push(nativeId);
+            const applied = credentialsByThread.get(threadId);
+            const next = mcpSession ? attachmentKey(mcpSession, runtime.cuaDriver) : undefined;
+            const limitChanged =
+              (appliedSubagentsByThread.get(threadId) ?? "") !== runtime.subagentKey;
+            const foreign = foreignConfigThreads.has(threadId);
+            const credentialStale = applied !== next || foreign;
+            const stale = credentialStale || limitChanged || threadStatuses.dropped(threadId);
+            const cuaChanged = applied !== undefined && cuaPartOf(applied) !== cuaPartOf(next);
+            const driverChanged = mcpSession ? cuaChanged : managedCuaByThread.has(threadId);
+            const busy =
+              stale &&
+              (yield* Meta.conversationBusy(client, threadStatuses, conversation, {
+                held: foreign,
+                terminals: !driverChanged || limitChanged,
+              }));
+            const computerUseDeferred = mcpSession !== undefined && cuaChanged && busy;
+            if (isNtpoBotSessionThreadId(turnInput.threadId) && credentialStale && busy)
+              return yield* toProtocolError(
+                "This NTPO Bot session's MCP credential could not be installed while the thread is busy; the turn did not start.",
+              );
+            if (stale && !busy) {
+              const previousCuaDriver = managedCuaByThread.get(threadId);
+              const detached = {
+                ntpo: { enabled: false },
+                ...(previousCuaDriver === undefined
+                  ? {}
+                  : {
+                      [McpProviderSession.CUA_MCP_SERVER_NAME]: {
+                        ...McpProviderSession.cuaCodexMcpServer(previousCuaDriver),
+                        enabled: false,
+                      },
+                    }),
+              };
+              if (foreign) restartNotices.add(threadId);
+              const stdio = yield* stdioEnvironment(
+                turnInput.threadId,
+                turnInput.runtimePolicy.cwd,
+              );
+              yield* threadStatuses.reload(client, threadId, threadClosings, resumeNativeThread, {
+                ...runtime.params,
+                config: { ...runtime.params.config, ...stdio },
+                ...(mcpSession || (applied === undefined && !foreign)
+                  ? {}
+                  : { config: { ...runtime.params.config, ...stdio, mcp_servers: detached } }),
+              });
+              recordLoaded(threadId, runtime, mcpSession);
+            }
+            const offeredModels =
+              adapterOptions.offeredModels === undefined ? [] : yield* adapterOptions.offeredModels;
+            const turnStartParams = yield* buildCodexTurnStartParams({
+              nativeThreadId: threadId,
+              codexInput,
+              runtimePolicy: turnInput.runtimePolicy,
+              modelSelection: turnInput.modelSelection,
+              models: offeredModels,
+              hasNtpoMcp: mcpSession !== undefined,
+              browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
+              deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
+              ...codexTurnSkills(mcpSession, runtime.cuaDriver),
+              computerUseDeferred,
+              reloadedAfterRestart: restartNotices.has(threadId),
+              subscriptionSharing: adapterOptions.resolveRuntime !== undefined,
+              cyberAccess: codexCyberAccess(offeredModels, turnInput.modelSelection.model),
+              ...(turnInput.appContext === undefined ? {} : { appContext: turnInput.appContext }),
+            });
+            const prepareMemory = memoryDelivery.prepare(
+              threadId,
+              turnInput,
+              turnStartParams.additionalContext,
+            );
+            if (turnInput.inputDelivery && !(yield* turnInput.inputDelivery.begin())) return;
+            const dispatched = yield* turnStartGuard.dispatch({
+              threadId,
+              codexInput,
+              additionalContext: prepareMemory.pipe(
+                Effect.map((prepared) => prepared.additionalContext),
+              ),
+              steer,
+              reserve: () => threadStatuses.starting(threadId),
+              adopt: (nativeTurnId) =>
+                Effect.flatMap(DateTime.now, (startedAt) =>
+                  registerRootTurn({
+                    turnInput,
+                    nativeTurnId,
+                    startedAt,
+                    providerTurnIdSalt: `:steered:${turnInput.runId}`,
+                  }),
+                ).pipe(turnTerminalizationPermit.withPermits(1)),
+            });
+            if (dispatched.type === "adopted") {
+              yield* turnInput.inputDelivery?.submitted() ?? Effect.void;
+              yield* turnInput.inputDelivery?.accepted() ?? Effect.void;
+              return void restartNotices.delete(threadId);
+            }
+            const start = dispatched.reservation;
+            yield* Ref.update(pendingRootTurns, (current) =>
+              new Map(current).set(threadId, MemoryContext.withoutMemoryBody(turnInput)),
+            );
+            const previousTurns = new Map([
+              ...(yield* Ref.get(settledTurns)),
+              ...(yield* Ref.get(activeTurns)),
+            ]);
+            const configuredReasoningSummary = yield* client
+              .request("config/read", { cwd: turnInput.runtimePolicy.cwd, includeLayers: false })
+              .pipe(
+                Effect.map((response) => response.config.model_reasoning_summary ?? undefined),
+                Effect.catch(() =>
+                  Effect.logDebug("Codex config read failed.").pipe(Effect.as(undefined)),
+                ),
+              );
+            const { additionalContext, receipt } = yield* prepareMemory.pipe(
+              Effect.onError(() => Effect.sync(start.failed)),
+            );
+            const started = yield* client
+              .requestTurnStart(
+                {
+                  ...turnStartParams,
+                  ...(additionalContext && { additionalContext }),
+                  ...(configuredReasoningSummary && { summary: configuredReasoningSummary }),
+                },
+                (turnId) =>
+                  Effect.gen(function* () {
+                    const owner =
+                      (yield* Ref.get(activeTurns)).get(turnId) ??
+                      (yield* Ref.get(settledTurns)).get(turnId);
+                    const retry = (yield* Ref.get(pendingRootTurns)).get(threadId);
+                    if (
+                      (owner !== undefined && owner.input.attemptId !== turnInput.attemptId) ||
+                      (retry !== undefined && retry.attemptId !== turnInput.attemptId)
+                    )
+                      return;
+                    yield* client.request("turn/interrupt", { threadId, turnId }).pipe(
+                      Effect.catch((cause) =>
+                        Effect.logWarning("orchestration-v2.codex-deadline-turn-stop-failed", {
+                          cause,
+                        }),
+                      ),
+                      Effect.forkIn(scope),
+                    );
+                  }),
+              )
+              .pipe(Effect.tapError(() => Effect.sync(start.failed)));
+            start.answered(started.turn.id);
+            yield* turnInput.inputDelivery?.submitted() ?? Effect.void;
+            yield* turnInput.inputDelivery?.accepted() ?? Effect.void;
+            restartNotices.delete(threadId);
+            const owner =
+              previousTurns.get(started.turn.id) ??
+              (yield* Ref.get(activeTurns)).get(started.turn.id);
+            if (owner !== undefined && owner.input.attemptId !== turnInput.attemptId) {
+              return yield* toProtocolError(
+                `Codex continued native turn ${started.turn.id}, which still belongs to an earlier run. Stop that turn and retry.`,
+              );
+            }
+            const pending = (yield* Ref.get(pendingRootTurns)).get(threadId);
+            const context =
+              pending?.attemptId === turnInput.attemptId
+                ? yield* registerRootTurn({
+                    turnInput,
+                    nativeTurnId: started.turn.id,
+                    startedAt: codexTimestamp(started.turn.startedAt),
+                    waitForNativeStart:
+                      started.turn.startedAt === null &&
+                      threadStatuses.lastStarted(threadId) !== started.turn.id,
+                  }).pipe(turnTerminalizationPermit.withPermits(1))
+                : owner?.input.attemptId === turnInput.attemptId
+                  ? owner
+                  : undefined;
+            if (context === undefined) return;
+            if (
+              started.turn.startedAt !== null ||
+              threadStatuses.lastStarted(threadId) === started.turn.id
+            )
+              yield* receipt;
+            else context.pendingMemoryReceipt = receipt;
+          },
+          (effect, turnInput) =>
+            effect.pipe(
+              Effect.onError(() =>
+                getNativeThreadId(turnInput.providerThread).pipe(
+                  Effect.flatMap((nativeId) => clearMemoryDelivery(nativeId, turnInput.threadId)),
+                  Effect.ignore,
+                ),
+              ),
+              Effect.ensuring(
+                Effect.flatMap(getNativeThreadId(turnInput.providerThread), (threadId) =>
+                  Ref.update(pendingRootTurns, (current) => {
+                    const updated = new Map(current);
+                    updated.delete(threadId);
+                    return updated;
+                  }),
+                ).pipe(Effect.ignore),
+              ),
+              (start) =>
+                Effect.flatMap(
+                  getNativeThreadId(turnInput.providerThread),
+                  contextRestores.wait,
+                ).pipe(Effect.andThen(start)),
+            ),
+        );
+
+        const activateGoal = Effect.fnUntraced(function* (
+          turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
+          threadId: string,
+          codexInput: ReturnType<typeof toCodexInput>,
+          steer = false,
+        ) {
+          goalsPausedForWake.delete(threadId);
+          const activation = { stopped: false };
+          goalActivations.set(threadId, activation);
+          yield* Effect.gen(function* () {
+            yield* applyThreadName(threadId, turnInput.appThread.title);
+            yield* startNativeTurn(turnInput, yield* codexInput, steer);
+            if (activation.stopped) return;
+            const { goal } = yield* client.request("thread/goal/set", {
+              threadId,
+              status: "active",
+            });
+            goalsByNativeThread.set(threadId, providerGoalFromCodex(goal));
+            if (activation.stopped) {
+              const paused = yield* client.request("thread/goal/set", {
+                threadId,
+                status: "paused",
+              });
+              goalsByNativeThread.set(threadId, providerGoalFromCodex(paused.goal));
+            }
+          }).pipe(
+            Effect.ensuring(
+              turnTerminalizationPermit.withPermits(1)(
+                Effect.gen(function* () {
+                  if (goalActivations.get(threadId) === activation) {
+                    goalActivations.delete(threadId);
+                  }
+                  if (goalsByNativeThread.get(threadId)?.status !== "active") {
+                    yield* releaseGoalHold(threadId);
+                  }
+                }),
+              ),
+            ),
+          );
+        });
+
+        const runGoalCommand = Effect.fn("CodexAdapterV2.runGoalCommand")(
+          function* (
+            turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
+            command: OrchestrationV2GoalCommand,
+          ) {
+            if (command.type === "set") yield* validateCodexGoalObjective(command.objective);
+            const threadId = yield* getNativeThreadId(turnInput.providerThread);
+            rootProviderThreads.set(threadId, turnInput.providerThread);
+            const readGoal = client
+              .request("thread/goal/get", { threadId })
+              .pipe(
+                Effect.map((response) =>
+                  response.goal == null ? null : providerGoalFromCodex(response.goal),
+                ),
+              );
+            const current = yield* readGoal;
+            goalsByNativeThread.set(threadId, current);
+            if (command.type === "show") {
+              return yield* completeGoalCommandTurn(
+                turnInput,
+                current === null ? "No goal is set." : describeCodexGoal(current),
+              );
+            }
+            goalsPausedForWake.delete(threadId);
+            if (command.type === "clear") {
+              const { cleared } = yield* client.request("thread/goal/clear", { threadId });
+              goalsByNativeThread.set(threadId, null);
+              return yield* completeGoalCommandTurn(turnInput, cleared ? null : "No goal is set.");
+            }
+            if (current === null && command.type !== "set") {
+              return yield* completeGoalCommandTurn(turnInput, "No goal is set.");
+            }
+            if (command.type === "pause") {
+              const { goal } = yield* client.request("thread/goal/set", {
+                threadId,
+                status: "paused",
+              });
+              goalsByNativeThread.set(threadId, providerGoalFromCodex(goal));
+              return yield* completeGoalCommandTurn(turnInput, null);
+            }
+            yield* turnStartGuard.prepare(threadId, false);
+            if (command.type === "set") {
+              goalUpdatesHeld.add(threadId);
+              if (current !== null) yield* client.request("thread/goal/clear", { threadId });
+              const { goal } = yield* client.request("thread/goal/set", {
+                threadId,
+                objective: command.objective,
+                status: "paused",
+              });
+              goalsByNativeThread.set(threadId, providerGoalFromCodex(goal));
+            }
+            yield* activateGoal(
+              turnInput,
+              threadId,
+              command.type === "set"
+                ? toCodexInput({
+                    ...turnInput,
+                    message: {
+                      ...turnInput.message,
+                      text: `This thread's goal is already set. Do not call create_goal. Start working on it now: ${command.objective}`,
+                    },
+                  })
+                : Effect.succeed([]),
+            );
+          },
+          (effect, turnInput) =>
+            effect.pipe(
+              Effect.ensuring(
+                Effect.suspend(() => {
+                  const threadId = turnInput.providerThread.nativeThreadRef?.nativeId;
+                  return threadId == null || !goalUpdatesHeld.has(threadId)
+                    ? Effect.void
+                    : releaseGoalUpdates(threadId);
+                }),
+              ),
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapter.ProviderAdapterTurnStartError({
+                    driver: CODEX_PROVIDER,
+                    threadId: turnInput.threadId,
+                    providerThreadId: turnInput.providerThread.id,
+                    runId: turnInput.runId,
+                    cause,
+                  }),
+              ),
+            ),
+        );
+
+        const mcpAppsError = (detail: string) => (cause: unknown) =>
+          new ProviderAdapter.ProviderAdapterProtocolError({
+            driver: CODEX_PROVIDER,
+            detail,
+            payload: cause,
+          });
+        const withLoadedThread = <A, E, R>(
+          providerThread: OrchestrationV2ProviderThread,
+          threadId: string,
+          request: Effect.Effect<A, E, R>,
+          resolveRuntime?: ProviderAdapter.ProviderAdapterV2McpRuntime,
+        ) =>
+          withCodexMcpReload(
+            threadId,
+            request,
+            Effect.gen(function* () {
+              const current = resolveRuntime === undefined ? undefined : yield* resolveRuntime;
+              return yield* runtime.resumeThread({
+                providerThread,
+                ...(providerThread.appThreadId === null
+                  ? {}
+                  : { threadId: providerThread.appThreadId }),
+                ...(current === undefined ? {} : current),
+              });
+            }),
+          );
+        const mcpApps: ProviderAdapter.ProviderAdapterV2McpApps = {
+          listTools: Effect.fn("CodexAdapterV2.listTools")(
+            function* (toolsInput) {
+              const threadId = yield* getNativeThreadId(toolsInput.providerThread);
+              const response = yield* withLoadedThread(
+                toolsInput.providerThread,
+                threadId,
+                ensureInitialized.pipe(
+                  Effect.andThen(
+                    client.request("mcpServerStatus/list", {
+                      threadId,
+                      serverName: toolsInput.server,
+                      detail: "toolsAndAuthOnly",
+                    }),
+                  ),
+                ),
+                toolsInput.resolveRuntime,
+              );
+              const server = response.data.find((entry) => entry.name === toolsInput.server);
+              return Object.values(server?.tools ?? {});
+            },
+            Effect.mapError(mcpAppsError("Failed to list Codex MCP tools.")),
+          ),
+          callTool: Effect.fn("CodexAdapterV2.callTool")(
+            function* (callInput) {
+              const threadId = yield* getNativeThreadId(callInput.providerThread);
+              const response = yield* withLoadedThread(
+                callInput.providerThread,
+                threadId,
+                ensureInitialized.pipe(
+                  Effect.andThen(
+                    client.request("mcpServer/tool/call", {
+                      threadId,
+                      server: callInput.server,
+                      tool: callInput.tool,
+                      arguments: callInput.arguments as Schema.Json,
+                    }),
+                  ),
+                ),
+                callInput.resolveRuntime,
+              );
+              return {
+                content: response.content,
+                ...(response.structuredContent === undefined
+                  ? {}
+                  : { structuredContent: response.structuredContent }),
+                ...(response.isError === true ? { isError: true } : {}),
+                ...(response._meta === undefined ? {} : { _meta: response._meta }),
+              };
+            },
+            Effect.mapError(mcpAppsError("Codex MCP tool call failed.")),
+          ),
+          readResource: Effect.fn("CodexAdapterV2.readResource")(
+            function* (readInput) {
+              const threadId = yield* getNativeThreadId(readInput.providerThread);
+              const response = yield* withLoadedThread(
+                readInput.providerThread,
+                threadId,
+                ensureInitialized.pipe(
+                  Effect.andThen(
+                    client.request("mcpServer/resource/read", {
+                      threadId,
+                      server: readInput.server,
+                      uri: readInput.uri,
+                    }),
+                  ),
+                ),
+                readInput.resolveRuntime,
+              );
+              return { contents: response.contents };
+            },
+            Effect.mapError(mcpAppsError("Codex MCP resource read failed.")),
+          ),
+        };
+        const listServed = ensureInitialized.pipe(
+          Effect.andThen(listCodexModelSlugs((params) => client.request("model/list", params))),
+        );
+        const { cwd } = routeInput.execution;
+        const modelStatus =
+          processStart &&
+          makeCodexModelArrivals({
+            ...processStart,
+            listServed,
+            catalog: {
+              cwd,
+              fileSystem,
+              home: sessionEnvironment.HOME,
+              readConfig: ensureInitialized.pipe(
+                Effect.andThen(client.request("config/read", { cwd, includeLayers: false })),
+              ),
+            },
+          });
+
+        const runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
+          instanceId: adapterOptions.instanceId,
+          driver: CODEX_PROVIDER,
+          providerSessionId: input.providerSessionId,
+          providerSession: session,
+          events: Stream.fromEffectRepeat(Queue.take(events)),
+          canReuseContextUsage: canReuseCodexContextUsage,
+          normalizeThreadLoadModelSelection: normalizeCodexThreadLoadModelSelection,
+          reopenAfterClose: true,
+          ...(modelStatus === undefined ? {} : { modelStatus }),
+          ...makeCodexLiveWork({
+            client,
+            activeTurns: Ref.get(activeTurns),
+            settledTurns: Ref.get(settledTurns),
+            runningCommandItems: Ref.get(runningCommandItemsByTurn),
+            runningDynamicTools: Ref.get(runningDynamicToolsByTurn),
+            pendingMcpAppCaptures: Ref.get(pendingMcpAppCaptures),
+            imageTurns,
+            subagentThreads: Ref.get(subagentThreads),
+            pendingSubagentTurns: Ref.get(pendingSubagentTurns),
+            pendingRuntimeRequests: Ref.get(pendingRuntimeRequests),
+            goalsByNativeThread,
+            survivors: survivorHooks,
+            turnHasRetainedBackgroundWork,
+          }),
+          ensureThread: (threadInput) =>
+            ensureInitialized.pipe(
+              Effect.andThen(readMcpSession(threadInput.threadId)),
+              Effect.flatMap((mcpSession) =>
+                threadRuntimeParams({
+                  mcpSession,
+                  appThreadId: threadInput.threadId,
+                  includeStdio: true,
+                  modelSelection: threadInput.modelSelection,
+                  runtimePolicy: threadInput.runtimePolicy,
+                }).pipe(
+                  Effect.flatMap((runtime) =>
+                    startCodexThread(
+                      client,
+                      threadInput.isAppOwnedDelegated === true,
+                      runtime.params,
+                    ).pipe(
+                      Effect.tap((response) =>
+                        Effect.sync(() => {
+                          threadStatuses.record(response.thread.id, response.thread.status.type);
+                          recordLoaded(response.thread.id, runtime, mcpSession);
+                        }),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Effect.map((response): OrchestrationV2ProviderThread =>
+                providerThreadFromCodexThread({
+                  appThreadId: threadInput.threadId,
+                  idAllocator,
+                  ownerNodeId: null,
+                  providerSessionId: input.providerSessionId,
+                  providerInstanceId: adapterOptions.instanceId,
+                  thread: response.thread,
+                }),
+              ),
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapter.ProviderAdapterEnsureThreadError({
+                    driver: CODEX_PROVIDER,
+                    threadId: threadInput.threadId,
+                    cause: normalizeCodexCause(cause),
+                  }),
+              ),
+            ),
+          resumeThread: Effect.fn("CodexAdapterV2.resumeThread")(
+            function* (threadInput) {
+              const nativeThreadId = yield* getNativeThreadId(threadInput.providerThread);
+              const resumedMcp = yield* readMcpSession(
+                threadInput.threadId ?? threadInput.providerThread.appThreadId,
+              );
+              yield* ensureInitialized;
+              const held =
+                (appliedSubagentsByThread.has(nativeThreadId) ||
+                  foreignConfigThreads.has(nativeThreadId)) &&
+                !threadStatuses.dropped(nativeThreadId);
+              const heldElsewhere =
+                !held &&
+                resumedMcp !== undefined &&
+                (yield* Meta.codexThreadHeld(client.raw, nativeThreadId));
+              const resumedRuntime = yield* threadRuntimeParams({
+                mcpSession: resumedMcp,
+                appThreadId: threadInput.threadId ?? threadInput.providerThread.appThreadId,
+                includeStdio: !heldElsewhere,
+                modelSelection: threadInput.modelSelection,
+                runtimePolicy: threadInput.runtimePolicy,
+                nativeThreadId,
+              });
+              const resume = resumeNativeThread(nativeThreadId, {
+                excludeTurns: true,
+                ...(heldElsewhere ? {} : resumedRuntime.params),
+              });
+              const previousRoot = rootProviderThreads.get(nativeThreadId);
+              rootProviderThreads.set(nativeThreadId, threadInput.providerThread);
+              goalUpdatesHeld.add(nativeThreadId);
+              const response = yield* resume.pipe(
+                Effect.flatMap(decodeCodexResumeMetadata),
+                Effect.onError(() =>
+                  Effect.suspend(() => {
+                    if (previousRoot !== undefined)
+                      rootProviderThreads.set(nativeThreadId, previousRoot);
+                    return releaseGoalUpdates(nativeThreadId);
+                  }),
+                ),
+              );
+              if (response.thread.status)
+                threadStatuses.record(response.thread.id, response.thread.status.type);
+              if (heldElsewhere) foreignConfigThreads.add(nativeThreadId);
+              else if (!held) recordLoaded(nativeThreadId, resumedRuntime, resumedMcp);
+              const resumed = {
+                ...threadInput.providerThread,
+                providerSessionId: input.providerSessionId,
+                providerInstanceId: adapterOptions.instanceId,
+                status: "idle",
+                nativeThreadRef: {
+                  driver: CODEX_PROVIDER,
+                  nativeId: response.thread.id,
+                  strength: "strong",
+                },
+                nativeConversationHeadRef: threadInput.providerThread.nativeConversationHeadRef,
+                updatedAt: codexTimestamp(response.thread.updatedAt),
+              } satisfies OrchestrationV2ProviderThread;
+              rootProviderThreads.set(nativeThreadId, resumed);
+              yield* releaseGoalUpdates(nativeThreadId);
+              return rootProviderThreads.get(nativeThreadId) ?? resumed;
+            },
+            (effect, threadInput) =>
+              effect.pipe(
+                Effect.mapError((cause) =>
+                  codexResumeError(
+                    cause,
+                    input.providerSessionId,
+                    threadInput.providerThread.id,
+                    normalizeCodexCause(cause),
+                  ),
+                ),
+              ),
+          ),
+          compactThread: Effect.fn("CodexAdapterV2.compactThread")(
+            function* (turnInput) {
+              const threadId = yield* getNativeThreadId(turnInput.providerThread);
+              const previous = (yield* Ref.get(additionalContextByThread)).get(threadId);
+              const fresh = yield* MemoryContext.refreshSnapshot(turnInput);
+              const validated =
+                fresh === undefined
+                  ? undefined
+                  : yield* Effect.try(() => MemoryContext.validateMemoryContext(fresh));
+              yield* clearMemoryDelivery(threadId);
+              const context = { ...previous };
+              delete context.ntpo_memory;
+              if (fresh && validated)
+                context.ntpo_memory = { kind: "untrusted", value: validated.renderedText };
+              yield* Ref.update(additionalContextByThread, (current) =>
+                new Map(current).set(threadId, context),
+              );
+              if (fresh && validated) yield* retainMemory(threadId, fresh, turnInput);
+              if (turnInput.inputDelivery && !(yield* turnInput.inputDelivery.begin())) return;
+              yield* Ref.update(pendingRootTurns, (current) =>
+                new Map(current).set(threadId, MemoryContext.withoutMemoryBody(turnInput)),
+              );
+              yield* client.request("thread/compact/start", { threadId }).pipe(
+                Effect.tap(() => turnInput.inputDelivery?.accepted() ?? Effect.void),
+                Effect.onError(() =>
+                  clearMemoryDelivery(threadId, turnInput.threadId).pipe(
+                    Effect.andThen(
+                      Ref.update(pendingRootTurns, (current) => {
+                        const next = new Map(current);
+                        next.delete(threadId);
+                        return next;
+                      }),
+                    ),
+                  ),
+                ),
+              );
+            },
+            (effect, turnInput) =>
+              effect.pipe(
+                Effect.onError(() =>
+                  getNativeThreadId(turnInput.providerThread).pipe(
+                    Effect.flatMap((nativeId) => clearMemoryDelivery(nativeId, turnInput.threadId)),
+                    Effect.ignore,
+                  ),
+                ),
+                (compact) =>
+                  Effect.flatMap(
+                    getNativeThreadId(turnInput.providerThread),
+                    contextRestores.wait,
+                  ).pipe(Effect.andThen(compact)),
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderAdapter.ProviderAdapterTurnStartError({
+                      driver: CODEX_PROVIDER,
+                      threadId: turnInput.threadId,
+                      providerThreadId: turnInput.providerThread.id,
+                      runId: turnInput.runId,
+                      cause,
+                    }),
+                ),
+              ),
+          ),
+          injectHistory: Effect.fn("CodexAdapterV2.injectHistory")(
+            function* (input) {
+              const threadId = yield* getNativeThreadId(input.providerThread);
+              return yield* client
+                .request("thread/inject_items", {
+                  threadId,
+                  items: historyResponseItems(input.messages, input.context),
+                })
+                .pipe(
+                  Effect.as(true),
+                  Effect.catchTags({
+                    CodexAppServerRequestError: (error) =>
+                      error.code === -32601 ? Effect.succeed(false) : Effect.fail(error),
+                  }),
+                );
+            },
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapter.ProviderAdapterProtocolError({
+                  driver: CODEX_PROVIDER,
+                  detail: "Failed to inject historical context",
+                  cause,
+                }),
+            ),
+          ),
+          tracksInputDelivery: true,
+          resumeInterruptedTurn: (input) =>
+            runtime.startTurn(ProviderAdapter.resumeTurnInput(input)),
+          startTurn: (turnInput) =>
+            Effect.void.pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapter.ProviderAdapterTurnStartError({
+                    driver: CODEX_PROVIDER,
+                    threadId: turnInput.threadId,
+                    providerThreadId: turnInput.providerThread.id,
+                    runId: turnInput.runId,
+                    cause,
+                  }),
+              ),
+              Effect.andThen(
+                Effect.suspend(() => {
+                  const goalCommand =
+                    !turnInput.resume && turnInput.restartContinuationOfRunId === undefined
+                      ? parseGoalCommand(turnInput.message)
+                      : null;
+                  if (goalCommand !== null)
+                    return Effect.gen(function* () {
+                      if (turnInput.inputDelivery && !(yield* turnInput.inputDelivery.begin()))
+                        return;
+                      yield* runGoalCommand(turnInput, goalCommand);
+                      yield* turnInput.inputDelivery?.accepted() ?? Effect.void;
+                    });
+                  return Effect.gen(function* () {
+                    if (
+                      yield* Survivor.adoptSurvivor({
+                        survivors,
+                        instanceId: adapterOptions.instanceId,
+                        turnInput,
+                        waiting: survivorHooks,
+                        registerRootTurn,
+                        continuation: {
+                          scope,
+                          client,
+                          emitCompletedItem,
+                          settle: makeSurvivorSettlement({
+                            driver: CODEX_PROVIDER,
+                            activeTurns,
+                            turnWaiters,
+                            emitProviderEvent,
+                            makeRootTerminalEvent,
+                            emitRootTerminal,
+                            turnEnded: threadStatuses.turnCompleted,
+                          }),
+                        },
+                      })
+                    )
+                      return;
+                    if (turnInput.restartContinuationOfRunId !== undefined && modelStatus)
+                      yield* refuseUnready(
+                        { modelStatus },
+                        { model: turnInput.modelSelection.model },
+                        (no) => no,
+                      );
+                    const nativeThreadId = turnInput.providerThread.nativeThreadRef?.nativeId;
+                    if (
+                      !turnInput.resume &&
+                      turnInput.restartContinuationOfRunId === undefined &&
+                      nativeThreadId != null &&
+                      goalsPausedForWake.has(nativeThreadId) &&
+                      goalsByNativeThread.get(nativeThreadId)?.status === "paused"
+                    ) {
+                      return yield* activateGoal(
+                        turnInput,
+                        nativeThreadId,
+                        toCodexInput(turnInput),
+                        true,
+                      );
+                    }
+                    if (nativeThreadId != null)
+                      yield* applyThreadName(nativeThreadId, turnInput.appThread.title);
+                    yield* startNativeTurn(
+                      turnInput,
+                      turnInput.resume ? [] : yield* toCodexInput(turnInput),
+                      true,
+                    );
+                  }).pipe(
+                    Effect.mapError(
+                      (cause) =>
+                        new ProviderAdapter.ProviderAdapterTurnStartError({
+                          driver: CODEX_PROVIDER,
+                          threadId: turnInput.threadId,
+                          providerThreadId: turnInput.providerThread.id,
+                          runId: turnInput.runId,
+                          cause,
+                        }),
+                    ),
+                  );
+                }),
+              ),
+            ),
+          steerTurn: Effect.fn("CodexAdapterV2.steerTurn")(
+            function* (turnInput) {
+              const threadId = yield* getNativeThreadId(turnInput.providerThread);
+              let latestTurnId = latestGoalTurnId(turnInput.providerTurnId);
+              const retryHold = retryHolds.get(threadId);
+              if (retryHold?.context.providerTurnId === latestTurnId) {
+                const started = yield* retryHold.start(yield* toCodexInput(turnInput));
+                if (started === "started") return;
+                if (started === "failed")
+                  return yield* toProtocolError(
+                    `Provider turn ${turnInput.providerTurnId} could not be retried with the steer.`,
+                  );
+                yield* Deferred.await(retryHold.next);
+                latestTurnId = latestGoalTurnId(turnInput.providerTurnId);
+              }
+              const held = heldGoalTurn(turnInput.providerThread, latestTurnId);
+              const providerTurnId =
+                held === undefined
+                  ? latestTurnId
+                  : ((yield* Deferred.await(held.hold.next))?.providerTurnId ?? latestTurnId);
+              const activeTurn = Array.from((yield* Ref.get(activeTurns)).values()).find(
+                (candidate) => candidate.providerTurnId === providerTurnId,
+              );
+              if (activeTurn === undefined) {
+                return yield* toProtocolError(
+                  `Provider turn ${turnInput.providerTurnId} is not active and cannot be steered.`,
+                );
+              }
+              yield* turnStartGuard.awaitSteerable(activeTurn);
+              yield* applyLiveTier(threadId, turnInput.modelSelection);
+              const codexInput = yield* toCodexInput(turnInput);
+              yield* sendCodexSteerContext(
+                additionalContextByThread,
+                threadId,
+                turnInput.appContext ?? [],
+                (notes) =>
+                  client.request("turn/steer", {
+                    expectedTurnId: activeTurn.nativeTurnId,
+                    input: [...notes, ...codexInput],
+                    threadId,
+                  }),
+              );
+            },
+            (effect, turnInput) =>
+              effect.pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderAdapter.ProviderAdapterSteerRunError({
+                      driver: CODEX_PROVIDER,
+                      providerThreadId: turnInput.providerThread.id,
+                      providerTurnId: turnInput.providerTurnId,
+                      cause,
+                    }),
+                ),
+              ),
+          ),
+          applyThreadTitle: Effect.fn("CodexAdapterV2.applyThreadTitle")(function* ({
+            providerThread,
+            title,
+          }) {
+            const nativeThreadId = providerThread.nativeThreadRef?.nativeId;
+            if (nativeThreadId != null) yield* applyThreadName(nativeThreadId, title);
+          }),
+          applyModelSelection: Effect.fn("CodexAdapterV2.applyModelSelection")(function* ({
+            providerThread,
+            modelSelection,
+          }) {
+            const threadId = providerThread.nativeThreadRef?.nativeId;
+            if (threadId != null) yield* applyLiveTier(threadId, modelSelection);
+          }),
+          unloadThread: Effect.fn("CodexAdapterV2.unloadThread")(
+            function* (unloadInput) {
+              const nativeThreadId = yield* getNativeThreadId(unloadInput.providerThread);
+              yield* clearMemoryDelivery(nativeThreadId);
+              yield* Ref.update(additionalContextByThread, (current) => {
+                const next = new Map(current);
+                next.delete(nativeThreadId);
+                return next;
+              });
+              sessionApprovals.delete(nativeThreadId);
+              yield* contextRestores.clear(nativeThreadId);
+              if (unloadInput.archive === true) {
+                yield* client.request("thread/archive", { threadId: nativeThreadId });
+              } else yield* threadClosings.unsubscribe(client, nativeThreadId);
+              credentialsByThread.delete(nativeThreadId);
+              foreignConfigThreads.delete(nativeThreadId);
+              restartNotices.delete(nativeThreadId);
+              threadStatuses.forget(nativeThreadId);
+              stoppedQueuedTurns.unloadThread(nativeThreadId);
+              managedCuaByThread.delete(nativeThreadId);
+              appliedSubagentsByThread.delete(nativeThreadId);
+              const interrupting = yield* Ref.get(interruptingNativeTurns);
+              const completedAt = yield* DateTime.now;
+              for (const context of (yield* Ref.get(activeTurns)).values()) {
+                if (
+                  context.providerThread.id !== unloadInput.providerThread.id ||
+                  !interrupting.has(context.nativeTurnId)
+                )
+                  continue;
+                yield* finalizeCodexTurn({
+                  context,
+                  nativeTurnId: context.nativeTurnId,
+                  status: "interrupted",
+                  completedAt,
+                });
+              }
+            },
+            (effect, unloadInput) =>
+              effect.pipe(
+                Effect.mapError((cause) =>
+                  cause._tag === "ProviderAdapterProtocolError"
+                    ? cause
+                    : new ProviderAdapter.ProviderAdapterProtocolError({
+                        driver: CODEX_PROVIDER,
+                        detail: `Failed to unload Codex thread for provider thread ${unloadInput.providerThread.id}`,
+                        cause: normalizeCodexCause(cause),
+                      }),
+                ),
+              ),
+          ),
+          interruptTurn: Effect.fn("CodexAdapterV2.interruptTurn")(
+            function* (requestedInput) {
+              const nativeThreadId = requestedInput.providerThread.nativeThreadRef?.nativeId;
+              if (nativeThreadId)
+                yield* clearMemoryDelivery(
+                  nativeThreadId,
+                  requestedInput.providerThread.appThreadId ?? undefined,
+                );
+              if (
+                yield* Survivor.stopWaitingSurvivor({
+                  waiting: survivorHooks.waiting,
+                  client,
+                  requested: requestedInput,
+                })
+              )
+                return;
+              const retryHold = nativeThreadId == null ? undefined : retryHolds.get(nativeThreadId);
+              if (
+                nativeThreadId != null &&
+                retryHold?.context.providerTurnId ===
+                  latestGoalTurnId(requestedInput.providerTurnId)
+              ) {
+                const cancelled = yield* turnTerminalizationPermit.withPermits(1)(
+                  Effect.sync(() => {
+                    if (retryHold.starting || retryHolds.get(nativeThreadId) !== retryHold)
+                      return false;
+                    retryHolds.delete(nativeThreadId);
+                    return true;
+                  }),
+                );
+                if (cancelled) {
+                  yield* finalizeCodexTurn({
+                    context: retryHold.context,
+                    nativeTurnId: retryHold.context.nativeTurnId,
+                    status: "interrupted",
+                    completedAt: yield* DateTime.now,
+                  });
+                  yield* Deferred.succeed(retryHold.next, undefined);
+                  return;
+                }
+                yield* Deferred.await(retryHold.next);
+              }
+              const { turnInput, goalTurns } = yield* resolveGoalStopTarget(requestedInput);
+              const [activeTurnContexts, settledTurnContexts] =
+                yield* turnTerminalizationPermit.withPermits(1)(
+                  Effect.gen(function* () {
+                    return [
+                      Array.from((yield* Ref.get(activeTurns)).values()),
+                      Array.from((yield* Ref.get(settledTurns)).values()),
+                    ] as const;
+                  }),
+                );
+              const activeTurn =
+                activeTurnContexts.find(
+                  (candidate) => candidate.providerTurnId === turnInput.providerTurnId,
+                ) ??
+                (turnInput.requestRuntimeRestart === true
+                  ? settledTurnContexts.find(
+                      (candidate) => candidate.providerThread.id === turnInput.providerThread.id,
+                    )
+                  : undefined);
+              const stoppedRoots = [
+                ...(activeTurn === undefined ? [] : [activeTurn]),
+                ...goalTurns,
+              ];
+              const lineageRoots = Array.from(
+                new Set([...stoppedRoots, ...queueBlockers(stoppedRoots, activeTurnContexts)]),
+              );
+              const inLineage = (context: ActiveCodexTurnContext) =>
+                lineageRoots.some(
+                  (root) => context === root || isDescendantCodexTurn(context, root),
+                );
+              const interruptTargetContexts = [
+                ...(activeTurn === undefined ? [] : [activeTurn]),
+                ...activeTurnContexts.filter(
+                  (candidate) => candidate !== activeTurn && inLineage(candidate),
+                ),
+                ...settledTurnContexts.filter(
+                  (candidate) =>
+                    candidate !== activeTurn &&
+                    ((turnInput.requestRuntimeRestart === true &&
+                      candidate.providerThread.id === turnInput.providerThread.id) ||
+                      inLineage(candidate)),
+                ),
+              ];
+              if (interruptTargetContexts.length === 0) {
+                if (turnInput.requestRuntimeRestart === true) return;
+                return yield* toProtocolError(
+                  `Provider turn ${turnInput.providerTurnId} is not active and cannot be interrupted.`,
+                );
+              }
+              const interruptTargets: Array<{
+                readonly context: ActiveCodexTurnContext;
+                readonly completion: Deferred.Deferred<void, never>;
+              }> = [];
+              const trackedInterruptNativeTurnIds = new Set<string>();
+              let joinedPendingStop = false;
+              const trackInterruptTarget = Effect.fnUntraced(function* (
+                context: ActiveCodexTurnContext,
+              ) {
+                const fresh = yield* Deferred.make<void>();
+                const completion = yield* Ref.modify(turnWaiters, (current) => {
+                  const pending = current.get(context.nativeTurnId);
+                  return pending === undefined
+                    ? [fresh, new Map(current).set(context.nativeTurnId, fresh)]
+                    : [pending, current];
+                });
+                joinedPendingStop ||= completion !== fresh;
+                yield* Ref.update(interruptingNativeTurns, (current) =>
+                  new Set(current).add(context.nativeTurnId),
+                );
+                interruptTargets.push({ context, completion });
+                trackedInterruptNativeTurnIds.add(context.nativeTurnId);
+              });
+              for (const context of interruptTargetContexts) {
+                yield* trackInterruptTarget(context);
+              }
+              const registeredActiveTurns = yield* Ref.get(activeTurns);
+              for (const target of interruptTargets) {
+                if (registeredActiveTurns.get(target.context.nativeTurnId) !== target.context) {
+                  yield* Deferred.succeed(target.completion, undefined);
+                }
+              }
+              const cleanupInterruptState = Effect.gen(function* () {
+                yield* Ref.update(turnWaiters, (current) => {
+                  const updated = new Map(current);
+                  for (const target of interruptTargets) {
+                    updated.delete(target.context.nativeTurnId);
+                  }
+                  return updated;
+                });
+                yield* Ref.update(interruptingNativeTurns, (current) => {
+                  const updated = new Set(current);
+                  for (const target of interruptTargets) {
+                    updated.delete(target.context.nativeTurnId);
+                  }
+                  return updated;
+                });
+                const stillActive = yield* Ref.get(activeTurns);
+                yield* Ref.update(runningCommandItemsByTurn, (current) => {
+                  const updated = new Map(current);
+                  for (const target of interruptTargets) {
+                    if (settledTurnContexts.includes(target.context)) continue;
+                    if (stillActive.get(target.context.nativeTurnId) === target.context) continue;
+                    updated.delete(target.context.nativeTurnId);
+                  }
+                  return updated;
+                });
+              });
+
+              const finalizeRemainingInterruptLineage = Effect.gen(function* () {
+                while (true) {
+                  const newlyDiscovered: Array<ActiveCodexTurnContext> = [];
+                  const activeLineage = yield* turnTerminalizationPermit.withPermits(1)(
+                    Effect.gen(function* () {
+                      const lineage = Array.from((yield* Ref.get(activeTurns)).values()).filter(
+                        inLineage,
+                      );
+                      for (const context of lineage) {
+                        if (trackedInterruptNativeTurnIds.has(context.nativeTurnId)) {
+                          continue;
+                        }
+                        yield* trackInterruptTarget(context);
+                        newlyDiscovered.push(context);
+                      }
+                      return lineage;
+                    }),
+                  );
+                  if (activeLineage.length === 0) {
+                    return;
+                  }
+                  if (newlyDiscovered.length > 0) {
+                    const completed = yield* Effect.forEach(
+                      newlyDiscovered,
+                      (context) =>
+                        Effect.flatMap(getNativeThreadId(context.providerThread), (threadId) =>
+                          client.request("turn/interrupt", {
+                            threadId,
+                            turnId: context.nativeTurnId,
+                          }),
+                        ).pipe(
+                          Effect.catch((cause) =>
+                            Effect.logWarning(
+                              "orchestration-v2.codex-remaining-lineage-interrupt-failed",
+                              {
+                                nativeTurnId: context.nativeTurnId,
+                                providerSessionId: input.providerSessionId,
+                                cause,
+                              },
+                            ),
+                          ),
+                        ),
+                      { concurrency: "unbounded", discard: true },
+                    ).pipe(Effect.timeoutOption("10 seconds"));
+                    if (Option.isNone(completed)) {
+                      yield* Effect.logWarning(
+                        "orchestration-v2.codex-remaining-lineage-interrupt-timeout",
+                        {
+                          nativeTurnIds: newlyDiscovered.map((context) => context.nativeTurnId),
+                          providerSessionId: input.providerSessionId,
+                        },
+                      );
+                    }
+                  }
+                  const completedAt = yield* DateTime.now;
+                  for (const context of activeLineage) {
+                    forcedNativeTurns.add(context.nativeTurnId);
+                    const forced = yield* finalizeCodexTurn({
+                      context,
+                      nativeTurnId: context.nativeTurnId,
+                      status: "interrupted",
+                      completedAt,
+                    });
+                    if (!forced) forcedNativeTurns.delete(context.nativeTurnId);
+                  }
+                }
+              });
+
+              const interruptLateDescendants = Effect.gen(function* () {
+                const activeLineage = yield* turnTerminalizationPermit.withPermits(1)(
+                  Effect.gen(function* () {
+                    const lineage = Array.from((yield* Ref.get(activeTurns)).values()).filter(
+                      (context) =>
+                        !lineageRoots.includes(context) &&
+                        inLineage(context) &&
+                        !trackedInterruptNativeTurnIds.has(context.nativeTurnId),
+                    );
+                    for (const context of lineage) {
+                      yield* trackInterruptTarget(context);
+                    }
+                    return lineage;
+                  }),
+                );
+                const completed = yield* Effect.forEach(
+                  activeLineage,
+                  (context) =>
+                    Effect.flatMap(getNativeThreadId(context.providerThread), (threadId) =>
+                      client.request("turn/interrupt", {
+                        threadId,
+                        turnId: context.nativeTurnId,
+                      }),
+                    ),
+                  { concurrency: "unbounded", discard: true },
+                ).pipe(Effect.timeoutOption("10 seconds"));
+                if (Option.isNone(completed)) {
+                  yield* Effect.logWarning(
+                    "orchestration-v2.codex-late-descendant-interrupt-timeout",
+                    {
+                      nativeTurnIds: activeLineage.map((context) => context.nativeTurnId),
+                      providerSessionId: input.providerSessionId,
+                    },
+                  );
+                }
+              });
+
+              const containedTerminalKeys = new Set<string>();
+              const attemptedTerminalKeys = new Set<string>();
+              const collectTrackedTerminals = Effect.fn("CodexAdapterV2.collectTrackedTerminals")(
+                function* (targets: typeof interruptTargets) {
+                  const trackedTerminals = new Map<
+                    string,
+                    { readonly nativeThreadId: string; readonly processId: string }
+                  >();
+                  const runningItems = yield* Ref.get(runningCommandItemsByTurn);
+                  for (const target of targets) {
+                    const nativeThreadId = yield* getNativeThreadId(target.context.providerThread);
+                    const items = runningItems.get(target.context.nativeTurnId);
+                    for (const item of items?.values() ?? []) {
+                      if (item.processId !== undefined) {
+                        trackedTerminals.set(`${nativeThreadId}:${item.processId}`, {
+                          nativeThreadId,
+                          processId: item.processId,
+                        });
+                      }
+                    }
+                  }
+                  return trackedTerminals;
+                },
+              );
+              const terminateTrackedTerminals = Effect.fn(
+                "CodexAdapterV2.terminateTrackedTerminals",
+              )(function* (targets: typeof interruptTargets) {
+                const trackedTerminals = yield* collectTrackedTerminals(targets);
+                const pendingTerminals = Array.from(trackedTerminals.entries())
+                  .filter(([key]) => !containedTerminalKeys.has(key))
+                  .sort(
+                    ([leftKey], [rightKey]) =>
+                      Number(attemptedTerminalKeys.has(leftKey)) -
+                      Number(attemptedTerminalKeys.has(rightKey)),
+                  );
+                return yield* Effect.forEach(
+                  pendingTerminals,
+                  ([key, { nativeThreadId, processId }]) =>
+                    Effect.gen(function* () {
+                      attemptedTerminalKeys.add(key);
+                      yield* terminateBackgroundTerminal(nativeThreadId, processId);
+                      containedTerminalKeys.add(key);
+                    }).pipe(
+                      Effect.as({ success: true as const }),
+                      Effect.catch((error) => Effect.succeed({ success: false as const, error })),
+                    ),
+                );
+              });
+              const settleInterruptedLineage = Effect.gen(function* () {
+                yield* interruptLateDescendants;
+                yield* finalizeRemainingInterruptLineage;
+
+                const terminationResults = yield* terminateTrackedTerminals(interruptTargets);
+                const failedTermination = terminationResults.find((result) => !result.success);
+                if (failedTermination !== undefined && !failedTermination.success) {
+                  return yield* failedTermination.error;
+                }
+                yield* turnTerminalizationPermit.withPermits(1)(
+                  Effect.gen(function* () {
+                    const completedAt = yield* DateTime.now;
+                    for (const target of interruptTargets) {
+                      const context = target.context;
+                      if ((yield* Ref.get(settledTurns)).get(context.nativeTurnId) !== context)
+                        continue;
+                      yield* terminalizeRunningCommandItems(
+                        context,
+                        context.nativeTurnId,
+                        "interrupted",
+                        completedAt,
+                      );
+                      yield* terminalizeRunningDynamicTools(
+                        context,
+                        context.nativeTurnId,
+                        "interrupted",
+                        completedAt,
+                        true,
+                      );
+                      yield* terminalizeMcpAppCaptures(context, context.nativeTurnId);
+                      yield* Ref.update(runningCommandItemsByTurn, (current) => {
+                        const updated = new Map(current);
+                        updated.delete(context.nativeTurnId);
+                        return updated;
+                      });
+                      yield* clearImageWork(context);
+                      yield* releaseSettledTurnIfIdle(context.nativeTurnId);
+                    }
+                  }),
+                );
+              });
+              const deferToActiveRoots = Effect.gen(function* () {
+                const registered = yield* Ref.get(activeTurns);
+                const roots = interruptTargets.filter(
+                  ({ context }) =>
+                    lineageRoots.includes(context) &&
+                    registered.get(context.nativeTurnId) === context,
+                );
+                if (roots.length === 0) return false;
+                for (const { context } of roots) {
+                  yield* Effect.logWarning("orchestration-v2.codex-interrupt-timeout", {
+                    providerSessionId: input.providerSessionId,
+                    providerThreadId: context.providerThread.id,
+                    providerTurnId: context.providerTurnId,
+                    nativeTurnId: context.nativeTurnId,
+                  });
+                }
+                yield* Effect.forEach(roots, (target) => Deferred.await(target.completion), {
+                  concurrency: "unbounded",
+                  discard: true,
+                }).pipe(
+                  Effect.andThen(settleInterruptedLineage),
+                  Effect.catchCause((cause) =>
+                    Cause.hasInterruptsOnly(cause)
+                      ? Effect.void
+                      : Effect.logWarning("orchestration-v2.codex-late-stop-settle-failed", {
+                          providerSessionId: input.providerSessionId,
+                          cause,
+                        }),
+                  ),
+                  Effect.ensuring(cleanupInterruptState),
+                  Effect.forkIn(scope),
+                );
+                return true;
+              });
+
+              const unconfirmed = yield* Effect.gen(function* () {
+                yield* interruptStopTargets({
+                  targets: interruptTargets.map(({ context }) => context),
+                  activeTurns: Ref.get(activeTurns),
+                  request: (context) =>
+                    Effect.flatMap(getNativeThreadId(context.providerThread), (threadId) =>
+                      client.request("turn/interrupt", { threadId, turnId: context.nativeTurnId }),
+                    ),
+                  stopped: stoppedQueuedTurns,
+                  withPermit: turnTerminalizationPermit.withPermits(1),
+                  settle: (context) =>
+                    Effect.flatMap(DateTime.now, (completedAt) =>
+                      finalizeCodexTurn({
+                        context,
+                        nativeTurnId: context.nativeTurnId,
+                        status: "interrupted",
+                        completedAt,
+                      }),
+                    ),
+                  full: toProtocolError(
+                    "Too many queued Codex turns are still waiting to be stopped; Stop could not be delivered.",
+                  ),
+                });
+                const [, completed] = yield* Effect.all(
+                  [
+                    terminateTrackedTerminals(interruptTargets),
+                    Effect.forEach(
+                      interruptTargets,
+                      (target) => Deferred.await(target.completion),
+                      { concurrency: "unbounded", discard: true },
+                    ).pipe(Effect.timeoutOption(CODEX_STOP_CONFIRM_TIMEOUT_MS)),
+                  ],
+                  { concurrency: "unbounded" },
+                );
+                if (Option.isSome(completed) || !(yield* deferToActiveRoots)) {
+                  yield* settleInterruptedLineage;
+                  return false;
+                }
+                return true;
+              }).pipe(
+                Effect.onExit((exit) => {
+                  if (Exit.isSuccess(exit)) return exit.value ? Effect.void : cleanupInterruptState;
+                  const abandon = CodexSubagents.failedStop(
+                    interruptTargets,
+                    forcedNativeTurns,
+                  ).pipe(
+                    Effect.flatMap((failed) =>
+                      CodexSubagents.endStopped(
+                        subagentThreads,
+                        activeTurns,
+                        requestedInput.providerThread.id,
+                        endSweptSubagent,
+                        failed,
+                      ),
+                    ),
+                    Effect.ensuring(cleanupInterruptState),
+                  );
+                  return Cause.hasInterruptsOnly(exit.cause) || joinedPendingStop
+                    ? Effect.flatMap(deferToActiveRoots, (deferred) =>
+                        deferred ? Effect.void : abandon,
+                      )
+                    : abandon;
+                }),
+              );
+              if (unconfirmed) {
+                return yield* new ProviderAdapter.ProviderAdapterInterruptTimeoutError({
+                  driver: CODEX_PROVIDER,
+                  providerThreadId: turnInput.providerThread.id,
+                  providerTurnId: turnInput.providerTurnId,
+                  timeoutMs: CODEX_STOP_CONFIRM_TIMEOUT_MS,
+                });
+              }
+            },
+            (effect, requestedInput) =>
+              effect.pipe(
+                Effect.andThen(
+                  CodexSubagents.endStopped(
+                    subagentThreads,
+                    activeTurns,
+                    requestedInput.providerThread.id,
+                    endSweptSubagent,
+                  ),
+                ),
+                Effect.mapError((cause) =>
+                  Survivor.mapSurvivorInterruptError({
+                    driver: CODEX_PROVIDER,
+                    providerThreadId: requestedInput.providerThread.id,
+                    providerTurnId: requestedInput.providerTurnId,
+                    cause,
+                  }),
+                ),
+              ),
+          ),
+          respondToRuntimeRequest: Effect.fn("CodexAdapterV2.respondToRuntimeRequest")(
+            function* (requestInput) {
+              const pending = (yield* Ref.get(pendingRuntimeRequests)).get(
+                String(requestInput.requestId),
+              );
+              if (pending === undefined) {
+                return yield* new ProviderAdapter.ProviderAdapterRuntimeRequestResponseError({
+                  driver: CODEX_PROVIDER,
+                  requestId: requestInput.requestId,
+                  cause: toProtocolError(
+                    `No pending Codex runtime request ${requestInput.requestId}.`,
+                  ),
+                });
+              }
+              if (pending.type === "user_input") {
+                if (requestInput.answers === undefined) {
+                  return yield* new ProviderAdapter.ProviderAdapterRuntimeRequestResponseError({
+                    driver: CODEX_PROVIDER,
+                    requestId: requestInput.requestId,
+                    cause: toProtocolError(
+                      `Codex user input request ${requestInput.requestId} requires answers.`,
+                    ),
+                  });
+                }
+                yield* Deferred.succeed(pending.answers, requestInput.answers);
+                return;
+              }
+              if (requestInput.decision === undefined) {
+                return yield* new ProviderAdapter.ProviderAdapterRuntimeRequestResponseError({
+                  driver: CODEX_PROVIDER,
+                  requestId: requestInput.requestId,
+                  cause: toProtocolError(
+                    `Codex ${pending.requestKind} request ${requestInput.requestId} requires an approval decision.`,
+                  ),
+                });
+              }
+              yield* Deferred.succeed(pending.decision, requestInput.decision);
+            },
+            (effect, requestInput) =>
+              effect.pipe(
+                Effect.mapError((cause) =>
+                  isProviderAdapterRuntimeRequestResponseError(cause)
+                    ? cause
+                    : new ProviderAdapter.ProviderAdapterRuntimeRequestResponseError({
+                        driver: CODEX_PROVIDER,
+                        requestId: requestInput.requestId,
+                        cause,
+                      }),
+                ),
+              ),
+          ),
+          uploadFeedback: Effect.fn("CodexAdapterV2.uploadFeedback")(
+            function* (feedbackInput) {
+              const threadId = yield* getNativeThreadId(feedbackInput.providerThread);
+              const response = yield* ensureInitialized.pipe(
+                Effect.andThen(
+                  client.request("feedback/upload", {
+                    classification: "bug",
+                    includeLogs: true,
+                    ...(feedbackInput.reason ? { reason: feedbackInput.reason } : {}),
+                    threadId,
+                  }),
+                ),
+              );
+              return { feedbackId: response.threadId };
+            },
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapter.ProviderAdapterProtocolError({
+                  driver: CODEX_PROVIDER,
+                  detail: "Failed to upload Codex thread feedback.",
+                  payload: cause,
+                }),
+            ),
+          ),
+          mcpApps,
+          readThreadSnapshot: Effect.fn("CodexAdapterV2.readThreadSnapshot")(
+            function* (threadInput) {
+              const threadId = yield* getNativeThreadId(threadInput.providerThread);
+              const response = yield* ensureInitialized.pipe(
+                Effect.andThen(client.request("thread/read", { threadId, includeTurns: true })),
+              );
+              return {
+                providerThread: {
+                  ...threadInput.providerThread,
+                  nativeThreadRef: {
+                    driver: CODEX_PROVIDER,
+                    nativeId: response.thread.id,
+                    strength: "strong" as const,
+                  },
+                  nativeConversationHeadRef: threadInput.providerThread.nativeConversationHeadRef,
+                  updatedAt: codexTimestamp(response.thread.updatedAt),
+                },
+                messages: [],
+                runtimeRequests: [],
+                providerPayload: response.thread,
+              };
+            },
+            (effect, threadInput) =>
+              effect.pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderAdapter.ProviderAdapterReadThreadSnapshotError({
+                      driver: CODEX_PROVIDER,
+                      providerThreadId: threadInput.providerThread.id,
+                      cause,
+                    }),
+                ),
+              ),
+          ),
+          rollbackThread: Effect.fn("CodexAdapterV2.rollbackThread")(
+            function* (threadInput) {
+              const threadId = yield* getNativeThreadId(threadInput.providerThread);
+              const { numTurns, nativeConversationHeadRef, keptNativeTurnId, nativeTurnIds } =
+                yield* resolveCodexRollbackPlan(threadInput, threadId);
+              if (numTurns === 0) {
+                return {
+                  providerThread: {
+                    ...threadInput.providerThread,
+                    nativeConversationHeadRef,
+                    status: "idle" as const,
+                  },
+                  messages: [],
+                  runtimeRequests: [],
+                };
+              }
+              const {
+                historyMode,
+                loaded,
+                cwd: savedCwd,
+              } = yield* ensureInitialized.pipe(
+                Effect.andThen(Meta.readCodexThreadHistoryMetadata(client.raw, threadId)),
+              );
+              if (historyMode !== "paginated") {
+                return yield* new ProviderAdapter.ProviderAdapterRollbackThreadError({
+                  driver: CODEX_PROVIDER,
+                  providerThreadId: threadInput.providerThread.id,
+                  cause: `Cannot roll back Codex thread ${threadId}: the thread uses legacy history, which Codex 0.156 cannot revert.`,
+                });
+              }
+              if (!loaded) {
+                const loadMcp = yield* readMcpSession(threadInput.providerThread.appThreadId);
+                const loadRuntime = yield* threadRuntimeParams({
+                  mcpSession: loadMcp,
+                  appThreadId: threadInput.providerThread.appThreadId,
+                  includeStdio: true,
+                  nativeThreadId: threadId,
+                  stdioCwd: savedCwd,
+                });
+                yield* resumeNativeThread(threadId, {
+                  excludeTurns: true,
+                  ...loadRuntime.params,
+                });
+                recordLoaded(threadId, loadRuntime, loadMcp);
+              }
+              const response = yield* ensureInitialized.pipe(
+                Effect.andThen(
+                  keptNativeTurnId === null
+                    ? revertCodexThreadFromKnownTurns(client, threadId, nativeTurnIds)
+                    : revertCodexThreadAfterTurn(client, threadId, keptNativeTurnId, numTurns),
+                ),
+              );
+              turnTokenUsageByThread.delete(threadId);
+              return {
+                providerThread: {
+                  ...threadInput.providerThread,
+                  nativeThreadRef: {
+                    driver: CODEX_PROVIDER,
+                    nativeId: response.thread.id,
+                    strength: "strong" as const,
+                  },
+                  nativeConversationHeadRef,
+                  status: "idle" as const,
+                  updatedAt: codexTimestamp(response.thread.updatedAt),
+                },
+                messages: [],
+                runtimeRequests: [],
+                providerPayload: response.thread,
+              };
+            },
+            (effect, threadInput) =>
+              effect.pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderAdapter.ProviderAdapterRollbackThreadError({
+                      driver: CODEX_PROVIDER,
+                      providerThreadId: threadInput.providerThread.id,
+                      cause: normalizeCodexCause(cause),
+                    }),
+                ),
+              ),
+          ),
+          forkThread: Effect.fn("CodexAdapterV2.forkThread")(
+            function* (threadInput) {
+              const threadId = yield* getNativeThreadId(threadInput.sourceProviderThread);
+              const boundary = yield* resolveCodexForkBoundary(threadInput);
+              const forkMcp = yield* mcpSessions.read(threadInput.targetThreadId);
+              const forkRuntime = yield* threadRuntimeParams({
+                mcpSession: forkMcp,
+                appThreadId: threadInput.targetThreadId,
+                includeStdio: true,
+                modelSelection: threadInput.modelSelection,
+                runtimePolicy: threadInput.runtimePolicy,
+              });
+              const response = yield* ensureInitialized.pipe(
+                Effect.andThen(
+                  forkCodexThread(client, {
+                    threadId,
+                    ...(boundary.lastTurnId === undefined
+                      ? {}
+                      : { lastTurnId: boundary.lastTurnId }),
+                    ...forkRuntime.params,
+                  }),
+                ),
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderAdapter.ProviderAdapterForkThreadError({
+                      driver: CODEX_PROVIDER,
+                      providerThreadId: threadInput.sourceProviderThread.id,
+                      cause: normalizeCodexCause(cause),
+                    }),
+                ),
+              );
+              let forkedThread = response.thread;
+              threadStatuses.record(response.thread.id, response.thread.status.type);
+              recordLoaded(response.thread.id, forkRuntime, forkMcp);
+              if (boundary.rollbackTurnCount > 0) {
+                const { historyMode } = yield* ensureInitialized.pipe(
+                  Effect.andThen(
+                    Meta.readCodexThreadHistoryMetadata(client.raw, response.thread.id),
+                  ),
+                );
+                if (historyMode !== "paginated") {
+                  return yield* new ProviderAdapter.ProviderAdapterForkThreadError({
+                    driver: CODEX_PROVIDER,
+                    providerThreadId: threadInput.sourceProviderThread.id,
+                    cause: `Cannot fork Codex thread ${threadId} at provider turn ${threadInput.providerTurnId}: the source turn has no native Codex turn reference, and the forked thread uses legacy history which Codex 0.156 cannot revert.`,
+                  });
+                }
+                forkedThread = (yield* ensureInitialized.pipe(
+                  Effect.andThen(
+                    revertCodexThread(client, response.thread.id, boundary.rollbackTurnCount),
+                  ),
+                  Effect.mapError(
+                    (cause) =>
+                      new ProviderAdapter.ProviderAdapterForkThreadError({
+                        driver: CODEX_PROVIDER,
+                        providerThreadId: threadInput.sourceProviderThread.id,
+                        cause: normalizeCodexCause(cause),
+                      }),
+                  ),
+                )).thread;
+              }
+              return providerThreadFromCodexThread({
+                appThreadId: threadInput.targetThreadId,
+                idAllocator,
+                ownerNodeId: threadInput.ownerNodeId ?? null,
+                providerSessionId: input.providerSessionId,
+                providerInstanceId: adapterOptions.instanceId,
+                thread: forkedThread,
+                forkedFrom: {
+                  providerThreadId: threadInput.sourceProviderThread.id,
+                  ...(threadInput.providerTurnId === undefined
+                    ? {}
+                    : { providerTurnId: threadInput.providerTurnId }),
+                },
+              });
+            },
+            (effect, threadInput) =>
+              effect.pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderAdapter.ProviderAdapterForkThreadError({
+                      driver: CODEX_PROVIDER,
+                      providerThreadId: threadInput.sourceProviderThread.id,
+                      cause: normalizeCodexCause(cause),
+                    }),
+                ),
+              ),
+          ),
+        };
+        if (survivorHooks.hasGoalThreads) yield* ensureInitialized;
+        yield* survivorHooks.resumeGoalThreads;
+        return runtime;
+      },
+      (effect, input) =>
+        effect.pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderAdapter.ProviderAdapterOpenSessionError({
+                driver: CODEX_PROVIDER,
+                providerSessionId: input.providerSessionId,
+                cause,
+              }),
+          ),
+        ),
+    ),
+  });
+});

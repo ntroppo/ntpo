@@ -1,0 +1,74 @@
+{
+  "name": "@ntpo/ssh",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./auth": {
+      "types": "./src/auth.ts",
+      "import": "./src/auth.ts"
+    },
+    "./command": {
+      "types": "./src/command.ts",
+      "import": "./src/command.ts"
+    },
+    "./config": {
+      "types": "./src/config.ts",
+      "import": "./src/config.ts"
+    },
+    "./errors": {
+      "types": "./src/errors.ts",
+      "import": "./src/errors.ts"
+    },
+    "./hostKey": {
+      "types": "./src/hostKey.ts",
+      "import": "./src/hostKey.ts"
+    },
+    "./hostAccess": {
+      "types": "./src/hostAccess.ts",
+      "import": "./src/hostAccess.ts"
+    },
+    "./tunnel": {
+      "types": "./src/tunnel.ts",
+      "import": "./src/tunnel.ts"
+    },
+    "./probeOptions": {
+      "types": "./src/probeOptions.ts",
+      "import": "./src/probeOptions.ts"
+    },
+    "./penRoute": {
+      "types": "./src/penRoute.ts",
+      "import": "./src/penRoute.ts"
+    },
+    "./penConfigFile": {
+      "types": "./src/penConfigFile.ts",
+      "import": "./src/penConfigFile.ts"
+    },
+    "./penAlias": {
+      "types": "./src/penAlias.ts",
+      "import": "./src/penAlias.ts"
+    },
+    "./preparationAdmission": {
+      "types": "./src/preparationAdmission.ts",
+      "import": "./src/preparationAdmission.ts"
+    },
+    "./preflight": {
+      "types": "./src/preflight.ts",
+      "import": "./src/preflight.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vp test run --config ../../vite.config.ts --dir . --testTimeout 180000"
+  },
+  "dependencies": {
+    "@ntpo/contracts": "workspace:*",
+    "@ntpo/shared": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

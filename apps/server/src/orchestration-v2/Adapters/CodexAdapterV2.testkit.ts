@@ -1,0 +1,436 @@
+import { withThreadNames, withThreadSetupReads } from "./CodexReplay.testkit.ts";
+import * as MemoryDerivedCache from "../../memory/MemoryDerivedCache.ts";
+import * as OtelEnvironment from "@ntpo/shared/otelEnvironment";
+import { DEFAULT_SIGNAL_EXPORT } from "@ntpo/shared/observability";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  MessageId,
+  type ModelSelection,
+  NodeId,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2ProviderThread,
+  ProjectId,
+  type ProviderReplayTranscript,
+  type RunAttemptId,
+  RunId,
+  type ThreadId,
+} from "@ntpo/contracts";
+import type * as DateTime from "effect/DateTime";
+import * as CodexClient from "effect-codex-app-server/client";
+import type * as CodexError from "effect-codex-app-server/errors";
+import * as CodexReplay from "effect-codex-app-server/replay";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
+import type * as Scope from "effect/Scope";
+import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
+
+import * as ServerConfig from "../../config.ts";
+import * as IdAllocator from "@ntpo/provider-core/server/IdAllocator";
+import * as ProviderAdapter from "@ntpo/provider-core/server/ProviderAdapter";
+import { ProviderAdapterDriverCreateError } from "@ntpo/provider-core/server/adapterDriver";
+import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
+import type { OrchestratorV2ProviderReplayHarness } from "../testkit/ProviderReplayHarness.ts";
+import type { ProviderReplayGate } from "@ntpo/provider-testing/replayGate";
+import * as CodexAdapterV2 from "./CodexAdapterV2.ts";
+
+export class CodexReplayTranscriptDecodeError extends Schema.TaggedError<CodexReplayTranscriptDecodeError>()(
+  "CodexReplayTranscriptDecodeError",
+  {
+    driver: Schema.optional(Schema.String),
+    protocol: Schema.optional(Schema.String),
+    scenario: Schema.optional(Schema.String),
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return `Failed to decode Codex app-server replay transcript for scenario ${this.scenario ?? "<unknown>"}.`;
+  }
+}
+
+export const CodexOrchestratorReplayHarnessError = Schema.Union([
+  CodexReplayTranscriptDecodeError,
+  CodexReplay.CodexAppServerReplayError,
+  ProviderAdapterDriverCreateError,
+]);
+export type CodexOrchestratorReplayHarnessError = typeof CodexOrchestratorReplayHarnessError.Type;
+
+export function withCodexReplayChildMetadata(
+  client: CodexClient.CodexAppServerClient["Service"],
+  transcript: CodexReplay.CodexAppServerReplayTranscript,
+  readMetadata: (
+    threadId: string,
+    method: "thread/read" | "thread/resume",
+  ) => Effect.Effect<unknown, CodexError.CodexAppServerError> = (threadId) =>
+    Effect.succeed({ thread: { id: threadId }, model: null }),
+): CodexClient.CodexAppServerClient["Service"] {
+  const childThreadIds = new Set(
+    transcript.entries.flatMap((entry) => {
+      if (entry.type !== "emit_inbound" || !Predicate.isObject(entry.frame)) return [];
+      const params = entry.frame.params;
+      if (!Predicate.isObject(params) || !Predicate.isObject(params.item)) return [];
+      const item = params.item;
+      if (item.type === "subAgentActivity" && typeof item.agentThreadId === "string") {
+        return [item.agentThreadId];
+      }
+      return item.type === "collabAgentToolCall" && Array.isArray(item.receiverThreadIds)
+        ? item.receiverThreadIds.filter(Predicate.isString)
+        : [];
+    }),
+  );
+  return {
+    ...client,
+    raw: {
+      ...client.raw,
+      request: (method, params) =>
+        (method === "thread/read" || method === "thread/resume") &&
+        Predicate.isObject(params) &&
+        (method === "thread/read" ? params.includeTurns === false : params.excludeTurns === true) &&
+        typeof params.threadId === "string" &&
+        childThreadIds.has(params.threadId)
+          ? readMetadata(params.threadId, method)
+          : client.raw.request(method, params),
+    },
+  };
+}
+
+function metadataFromTranscript(transcript: ProviderReplayTranscript): {
+  readonly provider?: string;
+  readonly protocol?: string;
+  readonly scenario?: string;
+} {
+  return {
+    provider: transcript.provider,
+    protocol: transcript.protocol,
+    scenario: transcript.scenario,
+  };
+}
+
+export function makeReplayServerConfig(
+  scenario: string,
+): Effect.Effect<
+  ServerConfig.ServerConfig["Service"],
+  PlatformError.PlatformError,
+  FileSystem.FileSystem | Path.Path | Scope.Scope
+> {
+  return Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({
+      prefix: `ntpo-orchestration-v2-codex-${scenario}-`,
+    });
+    const stateDir = path.join(baseDir, "userdata");
+    const logsDir = path.join(stateDir, "logs");
+    const providerLogsDir = path.join(logsDir, "provider");
+    const terminalLogsDir = path.join(logsDir, "terminals");
+    const attachmentsDir = path.join(stateDir, "attachments");
+    const environmentThemesDir = path.join(stateDir, "themes");
+    const worktreesDir = path.join(baseDir, "worktrees");
+    const providerStatusCacheDir = path.join(baseDir, "caches");
+
+    for (const directory of [
+      stateDir,
+      logsDir,
+      providerLogsDir,
+      terminalLogsDir,
+      attachmentsDir,
+      environmentThemesDir,
+      worktreesDir,
+      providerStatusCacheDir,
+    ]) {
+      yield* fs.makeDirectory(directory, { recursive: true });
+    }
+
+    return {
+      logLevel: "Error",
+      traceMinLevel: "Info",
+      traceTimingEnabled: true,
+      traceBatchWindowMs: 200,
+      traceMaxBytes: 10 * 1024 * 1024,
+      traceMaxFiles: 10,
+      otelEnvironment: OtelEnvironment.none,
+      otlpTracesUrl: undefined,
+      otlpMetricsUrl: undefined,
+      otlpLogsUrl: undefined,
+      otlpTracesExport: DEFAULT_SIGNAL_EXPORT,
+      otlpMetricsExport: DEFAULT_SIGNAL_EXPORT,
+      otlpLogsExport: DEFAULT_SIGNAL_EXPORT,
+      mode: "web",
+      port: 0,
+      host: undefined,
+      cwd: process.cwd(),
+      baseDir,
+      staticDir: undefined,
+      devUrl: undefined,
+      devAllowedOrigins: [],
+      noBrowser: false,
+      startupPresentation: "browser",
+      tailscaleServeEnabled: false,
+      tailscaleServePort: 443,
+      desktopBootstrapToken: undefined,
+      autoBootstrapProjectFromCwd: false,
+      logWebSocketEvents: false,
+      stateDir,
+      globalSkillsDir: path.join(baseDir, "skills"),
+      dbPath: path.join(stateDir, "state.sqlite"),
+      keybindingsConfigPath: path.join(stateDir, "keybindings.json"),
+      settingsPath: path.join(stateDir, "settings.json"),
+      providerStatusCacheDir,
+      worktreesDir,
+      attachmentsDir,
+      browserArtifactsDir: path.join(stateDir, "browser-artifacts"),
+      notesDir: path.join(baseDir, "notes"),
+      environmentThemesDir,
+      logsDir,
+      serverLogPath: path.join(logsDir, "server.log"),
+      serverTracePath: path.join(logsDir, "server.trace.ndjson"),
+      providerLogsDir,
+      providerEventLogPath: path.join(providerLogsDir, "events.log"),
+      terminalLogsDir,
+      anonymousIdPath: path.join(stateDir, "anonymous-id"),
+      environmentIdPath: path.join(stateDir, "environment-id"),
+      serverRuntimeStatePath: path.join(stateDir, "server-runtime.json"),
+      secretsDir: path.join(stateDir, "secrets"),
+    };
+  });
+}
+
+export function layer(input: {
+  readonly transcript: CodexReplay.CodexAppServerReplayTranscript;
+  readonly driver?: CodexReplay.CodexAppServerReplayDriver;
+}) {
+  const layerReplay =
+    input.driver === undefined
+      ? CodexReplay.layerReplay(input.transcript)
+      : CodexReplay.layerReplayWithDriver(input.driver);
+  return layerWithClientFactory({
+    scenario: input.transcript.scenario,
+    clientFactory: {
+      open: (openInput) =>
+        Effect.gen(function* () {
+          const context = yield* Layer.build(layerReplay).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapter.ProviderAdapterOpenSessionError({
+                  driver: CodexAdapterV2.CODEX_DRIVER_KIND,
+                  providerSessionId: openInput.providerSessionId,
+                  cause,
+                }),
+            ),
+          );
+          return yield* Effect.service(CodexClient.CodexAppServerClient).pipe(
+            Effect.map((client) => withCodexReplayChildMetadata(client, input.transcript)),
+            Effect.provide(context),
+          );
+        }),
+    },
+  });
+}
+
+/** The real Codex adapter registry over a caller-owned app-server client factory. */
+export function layerWithClientFactory(input: {
+  readonly scenario: string;
+  readonly clientFactory: CodexAdapterV2.CodexAppServerClientFactoryShape;
+}) {
+  const layerReplayClientFactory = Layer.succeed(
+    CodexAdapterV2.CodexAppServerClientFactory,
+    input.clientFactory,
+  );
+  const layerServerConfig = Layer.effect(
+    ServerConfig.ServerConfig,
+    makeReplayServerConfig(input.scenario).pipe(Effect.orDie),
+  ).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+  const layerRegistry = ProviderAdapterRegistry.layerFromDrivers({
+    drivers: [CodexAdapterV2.CodexAdapterV2Driver],
+    configMap: {
+      [CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID]: {
+        driver: CodexAdapterV2.CODEX_DRIVER_KIND,
+      },
+    },
+  }).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        MemoryDerivedCache.layer,
+        layerReplayClientFactory,
+        layerServerConfig,
+        NodeServices.layer,
+        NodeCrypto.layer,
+        IdAllocator.layer,
+      ),
+    ),
+  );
+
+  return layerRegistry;
+}
+
+const decodeCodexAppServerReplayTranscript = Schema.decodeUnknownEffect(
+  CodexReplay.CodexAppServerReplayTranscript,
+);
+
+/** Names Codex receives through thread/name/set, one per thread in the order its first turn starts. */
+export function withReplayTitles<T extends ProviderReplayTranscript>(
+  transcript: T,
+  titles: ReadonlyArray<string>,
+): T {
+  return { ...transcript, metadata: { ...transcript.metadata, ntpoReplayTitles: titles } };
+}
+
+export const CodexOrchestratorReplayHarness: OrchestratorV2ProviderReplayHarness<
+  CodexReplay.CodexAppServerReplayTranscript,
+  CodexOrchestratorReplayHarnessError
+> = {
+  driver: CodexAdapterV2.CODEX_DRIVER_KIND,
+  decodeTranscript: (transcript) =>
+    decodeCodexAppServerReplayTranscript(transcript).pipe(
+      Effect.mapError(
+        (cause) =>
+          new CodexReplayTranscriptDecodeError({
+            ...metadataFromTranscript(transcript),
+            cause,
+          }),
+      ),
+    ),
+  makeProviderAdapterRegistryLayer: (
+    transcript,
+    options: { readonly replayGate?: ProviderReplayGate } = {},
+  ) => {
+    return Layer.effectContext(
+      Effect.gen(function* () {
+        const replayGate = options.replayGate;
+        if (replayGate !== undefined) {
+          yield* Effect.addFinalizer(() => Effect.sync(() => replayGate.releaseAll()));
+        }
+        const titles = transcript.metadata?.ntpoReplayTitles;
+        const threadTitles =
+          Array.isArray(titles) && titles.every((title) => typeof title === "string")
+            ? titles
+            : [`Replay fixture: ${transcript.scenario}`];
+        const driver = yield* CodexReplay.makeReplayDriver(
+          withThreadSetupReads(withThreadNames(transcript, threadTitles)),
+          replayGate === undefined
+            ? {}
+            : {
+                beforeEmitInbound: (entry) =>
+                  Effect.promise((signal) => replayGate.beforeEmit(entry.label, signal)),
+              },
+        );
+        return yield* Layer.build(layer({ transcript, driver }));
+      }),
+    );
+  },
+};
+
+export const CODEX_TEST_MODEL_SELECTION = {
+  instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
+  model: "gpt-5.4",
+} satisfies ModelSelection;
+/** The thread config Codex receives on thread/start, resume, and fork, spelled out. */
+export const CODEX_EXPECTED_THREAD_CONFIG = {
+  "tools.update_plan.enabled": true,
+  mcp_optional_startup_grace_ms: 10_000,
+  "features.concurrent_reasoning_summaries": true,
+} as const;
+export const CODEX_TEST_RUNTIME_POLICY = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+  runtimeMode: "full-access",
+  interactionMode: "default",
+  cwd: "/workspace",
+});
+
+/** A thread goal with every field the adapter reads, as Codex reports it. */
+export function makeCodexThreadGoal(input: {
+  readonly threadId: string;
+  readonly status: "active" | "paused";
+  readonly objective?: string;
+}) {
+  return {
+    threadId: input.threadId,
+    objective: input.objective ?? "test",
+    status: input.status,
+    tokensUsed: 0,
+    timeUsedSeconds: 0,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+}
+
+/** The goal the adapter last published on a provider thread, which is what the UI reads. */
+export function lastPublishedGoal(events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>) {
+  for (const event of [...events].reverse())
+    if (event.type === "provider_thread.updated") return event.providerThread.goal;
+  return undefined;
+}
+
+function makeCodexTestAppThread(input: {
+  readonly threadId: ThreadId;
+  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly now: DateTime.Utc;
+}): OrchestrationV2AppThread {
+  return {
+    createdBy: "user",
+    creationSource: "web",
+    id: input.threadId,
+    projectId: ProjectId.make(`project-${input.threadId}`),
+    title: "Codex continuation test",
+    providerInstanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
+    modelSelection: CODEX_TEST_MODEL_SELECTION,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    activeProviderThreadId: input.providerThread.id,
+    lineage: {
+      parentThreadId: null,
+      relationshipToParent: null,
+      rootThreadId: input.threadId,
+    },
+    forkedFrom: null,
+    createdAt: input.now,
+    updatedAt: input.now,
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    lastVisitedAt: null,
+    deletedAt: null,
+  };
+}
+
+export function makeCodexTestTurnInput(input: {
+  readonly threadId: ThreadId;
+  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly now: DateTime.Utc;
+  readonly attemptId: RunAttemptId;
+  readonly text: string;
+}): ProviderAdapter.ProviderAdapterV2TurnInput {
+  return {
+    appThread: makeCodexTestAppThread(input),
+    threadId: input.threadId,
+    runId: RunId.make(`run-${input.attemptId}`),
+    runOrdinal: 1,
+    providerTurnOrdinal: 1,
+    attemptId: input.attemptId,
+    rootNodeId: NodeId.make(`node-${input.attemptId}`),
+    providerThread: input.providerThread,
+    message: {
+      createdBy: "user",
+      creationSource: "web",
+      messageId: MessageId.make(`message-${input.attemptId}`),
+      text: input.text,
+      attachments: [],
+    },
+    modelSelection: CODEX_TEST_MODEL_SELECTION,
+    runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+  };
+}
+
+export function withReplayRequestId(
+  entry: CodexReplay.CodexAppServerReplayEntry,
+  id: number,
+): CodexReplay.CodexAppServerReplayEntry {
+  return entry.type !== "runtime_exit" && Predicate.isObject(entry.frame)
+    ? { ...entry, frame: { ...entry.frame, id } }
+    : entry;
+}

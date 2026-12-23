@@ -1,0 +1,119 @@
+import type { EnvironmentId, ProjectId } from "@ntpo/contracts";
+
+import type { ClosedView, ClosedViewEntry } from "./closedViewStore";
+
+import {
+  selectThreadRightPanelState,
+  type RightPanelSurface,
+  type ThreadRightPanelState,
+  useRightPanelStore,
+} from "./rightPanelStore";
+
+export interface ReopenOwnerState {
+  environmentKnown: boolean;
+  catalogReady: boolean;
+  ownerExists: boolean;
+  shellLive: boolean;
+  panel: ThreadRightPanelState;
+}
+
+export function planNextReopen(
+  entries: readonly ClosedViewEntry[],
+  ownerState: (entry: ClosedViewEntry) => ReopenOwnerState,
+): { drop: ClosedViewEntry[]; restore: ClosedViewEntry | null } {
+  const drop: ClosedViewEntry[] = [];
+  for (const entry of entries) {
+    if (entry.kind === "browser" || entry.surface.kind === "preview") {
+      drop.push(entry);
+      continue;
+    }
+    const owner = ownerState(entry);
+    if (!owner.environmentKnown) {
+      if (!owner.catalogReady) break;
+      drop.push(entry);
+      continue;
+    }
+    if (!owner.ownerExists) {
+      if (owner.shellLive) continue;
+      break;
+    }
+    const alreadyOpen =
+      owner.panel.isOpen && owner.panel.surfaces.some((s) => s.id === entry.surface.id);
+    if (alreadyOpen) {
+      drop.push(entry);
+      continue;
+    }
+    return { drop, restore: entry };
+  }
+  return { drop, restore: null };
+}
+
+export function pullRequestsSearchForRestore<S extends object>(
+  preferences: S,
+  selected: RightPanelSurface | null,
+) {
+  if (selected?.kind !== "pull-request") return preferences;
+  return {
+    ...preferences,
+    repository: selected.repository,
+    number: selected.number,
+    selectedProjectId: selected.projectId as ProjectId,
+    ...(selected.host === undefined ? {} : { selectedHost: selected.host }),
+    ...(selected.environmentId === undefined
+      ? {}
+      : { selectedEnvironmentId: selected.environmentId as EnvironmentId }),
+  };
+}
+
+export async function reopenClosedView(
+  view: ClosedView,
+  options: {
+    workspaceAvailable: boolean;
+  },
+): Promise<boolean> {
+  const panels = useRightPanelStore.getState();
+  const ref = view.threadRef;
+
+  if (view.kind === "browser") return false;
+  const surface = view.surface;
+  if (
+    !options.workspaceAvailable &&
+    (surface.kind === "files" || (surface.kind === "file" && !surface.attachment))
+  )
+    return false;
+  switch (surface.kind) {
+    case "preview":
+      return false;
+    case "file":
+      if (surface.attachment) panels.openAttachment(ref, surface.attachment);
+      else {
+        panels.openFile(ref, surface.relativePath, surface.revealLine ?? undefined);
+        if (typeof surface.folderTrail === "string") {
+          panels.navigateFolder(ref, surface.id, surface.relativePath, surface.folderTrail);
+        }
+      }
+      break;
+    case "files": {
+      const rootAlreadyExists = selectThreadRightPanelState(panels.byThreadKey, ref).surfaces.some(
+        (current) => current.kind === "files",
+      );
+      panels.open(ref, "files");
+      if (!rootAlreadyExists && typeof surface.folderTrail === "string") {
+        panels.navigateFolder(ref, surface.id, "", surface.folderTrail);
+      }
+      break;
+    }
+    case "device":
+      if (surface.target) {
+        panels.openDevice(ref, surface.target);
+        if (surface.title) panels.renameDevice(ref, surface.id, surface.title);
+      } else panels.open(ref, "device");
+      break;
+    case "pull-request":
+      panels.openPullRequest(ref, surface);
+      break;
+    default:
+      panels.open(ref, surface.kind);
+  }
+  return true;
+}

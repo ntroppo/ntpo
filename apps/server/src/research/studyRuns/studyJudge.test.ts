@@ -1,0 +1,303 @@
+import { assert, it } from "@effect/vitest";
+import * as NodeVM from "node:vm";
+import { sha256Hex } from "@ntpo/shared/researchDirectionContext";
+import { judgeHere, judgeProgram, type JudgeInput } from "./studyJudge.ts";
+
+const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
+
+const input = (locale: "ko" | "en", hasFollowUp: boolean): JudgeInput => ({
+  epoch: 3,
+  metricKey: "median_ms",
+  facts: {
+    locale,
+    runId: "run_a",
+    attemptId: "attempt_a",
+    hypothesis: "A smaller loop runs faster",
+    metric: "median_ms",
+    metricUnit: "ms",
+    metricDirection: "lower_is_better",
+    conditionLabel: "smaller",
+    purpose: "exploration",
+    recipeDigest: "f".repeat(64),
+    reserved: 900,
+    budgetUnit: "cpu_ms",
+    hasFollowUp,
+    targetLabel: "SSH loopback",
+    placementReason: "Many experiments → SSH loopback",
+  },
+  runTargetId: "ssh-loopback",
+  conditionCommand: "echo median_ms=9",
+  available: 4000,
+  otherTarget: { id: "local-machine", label: "Local" },
+});
+
+const statuses = {
+  completed: [
+    "present",
+    "alive 1",
+    "judged",
+    "exit 1 0 10 40",
+    "out 1 " + b64("median_ms=12\n"),
+    "exit 2 0 11 80",
+    "out 2 " + b64("median_ms=9\n"),
+    "exit 3 0 9 120",
+    "out 3 " + b64("median_ms=7\n"),
+    "end",
+  ],
+  failedCondition: [
+    "present",
+    "alive 1",
+    "judged",
+    "exit 1 0 10 40",
+    "out 1 " + b64("median_ms=12\n"),
+    "exit 2 3 11 80",
+    "err 2 " + b64("boom\n"),
+    "skipped condition-metric-missing",
+    "end",
+  ],
+  overrun: [
+    "present",
+    "alive 1",
+    "judged",
+    "overrun 2",
+    "exit 1 0 10 1500",
+    "out 1 " + b64("median_ms=12\n"),
+    "end",
+  ],
+  stoppedDuringRepetitions: [
+    "present",
+    "alive 0",
+    "cancel",
+    "judged",
+    "partialcpu 2 85",
+    "exit 1 0 10 40",
+    "samples 2 " + b64("median_ms=9\n"),
+    "end",
+  ],
+  multiSampleJson: [
+    "present",
+    "alive 1",
+    "judged",
+    "exit 1 0 10 40",
+    "samples 1 " +
+      b64(
+        '{"metrics":{"median_ms":{"value":12,"unit":"ms"}}}\n{"metrics":{"median_ms":{"value":14,"unit":"ms"}}}\n',
+      ),
+    "exit 2 0 11 80",
+    "samples 2 " +
+      b64(
+        '{"metrics":{"median_ms":{"value":8,"unit":"ms"}}}\n{"metrics":{"median_ms":{"value":10,"unit":"ms"}}}\n',
+      ),
+    "end",
+  ],
+  unitMismatch: [
+    "present",
+    "alive 1",
+    "judged",
+    "exit 1 0 10 40",
+    "metrics 1 " + b64('{"metrics":{"median_ms":{"value":12,"unit":"ms"}}}'),
+    "exit 2 0 11 80",
+    "metrics 2 " + b64('{"metrics":{"median_ms":{"value":9,"unit":"s"}}}'),
+    "end",
+  ],
+};
+
+const runShipped = (program: string, judgeInput: JudgeInput, statusText: string) => {
+  const files: Record<string, string> = {
+    "/w/judge-input.json": JSON.stringify(judgeInput),
+    "/w/final-status": statusText,
+  };
+  let written = "";
+  let exitCode: number | null = null;
+  const context = NodeVM.createContext({
+    Buffer,
+    Date: { now: () => 1_700_000_000_000 },
+    process: {
+      argv: ["node", "/w/judge.cjs", "/w/judge-input.json", "/w/final-status"],
+      exit: (code: number) => {
+        exitCode = code;
+      },
+      stdout: { write: (text: string) => (written += text) },
+    },
+    require: (id: string) => {
+      if (id === "node:fs") return { readFileSync: (file: string) => files[file] };
+      if (id === "node:crypto")
+        return {
+          createHash: () => {
+            let text = "";
+            const hash = {
+              update: (chunk: string) => {
+                text += chunk;
+                return hash;
+              },
+              digest: () => sha256Hex(text),
+            };
+            return hash;
+          },
+        };
+      throw new Error("unexpected module " + id);
+    },
+  });
+  NodeVM.runInContext(program, context);
+  return { written, exitCode };
+};
+
+it("ships a self-contained judge whose verdict equals the in-process judgment", () => {
+  const program = judgeProgram();
+  for (const locale of ["ko", "en"] as const) {
+    for (const [name, lines] of Object.entries(statuses)) {
+      const judgeInput = input(locale, name !== "overrun");
+      const text = lines.join("\n") + "\n";
+      const shipped = runShipped(program, judgeInput, text);
+      assert.isNull(shipped.exitCode, name);
+      const here = judgeHere(judgeInput, text, 1_700_000_000_000);
+      assert.deepStrictEqual(JSON.parse(shipped.written), JSON.parse(JSON.stringify(here)), name);
+    }
+  }
+});
+
+it("keeps results provisional and replication optional after repeated measurements", () => {
+  const text = statuses.multiSampleJson.join("\n") + "\n";
+  for (const locale of ["ko", "en"] as const) {
+    const base = input(locale, false);
+    const ko = locale === "ko";
+    for (const purpose of ["exploration", "replication"] as const) {
+      const request = { ...base, facts: { ...base.facts, samples: 2, purpose } };
+      const verdict = judgeHere(request, text, 1_700_000_000_000)!;
+      assert.equal(verdict.material.execution, "completed");
+      assert.equal(
+        verdict.material.replication,
+        purpose === "replication" ? "requested" : "not_requested",
+      );
+      const repeat = verdict.decision.options.find((option) => option.purpose === "replication")!;
+      const finish = verdict.decision.options.find(
+        (option) => option.conditionLabel === "wrap-up",
+      )!;
+      assert.include(
+        verdict.material.interpretation,
+        ko ? "재현 확인 전까지 잠정적" : "provisional until replicated",
+      );
+      assert.include(
+        finish.uncertainty,
+        ko ? "추가로 확인하지 않고" : "without another replication check",
+      );
+      assert.include(
+        repeat.rationale,
+        ko ? "같은 조건에서 결과가 재현되는지" : "under the same conditions",
+      );
+      assert.include(repeat.rationale, ko ? "직접 선택할 때만" : "only if you choose it");
+      assert.notMatch(
+        [verdict.material.interpretation, finish.uncertainty, repeat.rationale].join(" "),
+        /1회 측정|single measurement/i,
+      );
+      assert.deepStrictEqual(
+        JSON.parse(runShipped(judgeProgram(), request, text).written),
+        JSON.parse(JSON.stringify(verdict)),
+      );
+    }
+  }
+});
+
+it("holds the assessment when the difference is within 1.96 standard errors, in the local and shipped judge", () => {
+  const repeated = (baseline: string, condition: string) =>
+    [
+      "present",
+      "alive 1",
+      "judged",
+      "exit 1 0 10 40",
+      "samples 1 " + b64(baseline),
+      "exit 2 0 11 80",
+      "samples 2 " + b64(condition),
+      "end",
+    ].join("\n") + "\n";
+  const base = input("en", false);
+  const request = { ...base, facts: { ...base.facts, samples: 3 } };
+  const cases = [
+    // Means 12 vs 11, SE ≈ 1.63: a one-unit gain is noise.
+    [
+      "median_ms=10\nmedian_ms=12\nmedian_ms=14\n",
+      "median_ms=9\nmedian_ms=11\nmedian_ms=13\n",
+      "inconclusive",
+    ],
+    // Means 10 vs 5 with tight spread: clearly supported.
+    [
+      "median_ms=9.9\nmedian_ms=10\nmedian_ms=10.1\n",
+      "median_ms=4.9\nmedian_ms=5\nmedian_ms=5.1\n",
+      "supported",
+    ],
+    // A tight regression stays contradicted.
+    [
+      "median_ms=4.9\nmedian_ms=5\nmedian_ms=5.1\n",
+      "median_ms=9.9\nmedian_ms=10\nmedian_ms=10.1\n",
+      "contradicted",
+    ],
+  ] as const;
+  for (const [baseline, condition, expected] of cases) {
+    const text = repeated(baseline, condition);
+    const here = judgeHere(request, text, 1_700_000_000_000)!;
+    assert.equal(here.evaluation.assessment, expected, baseline);
+    if (expected === "inconclusive")
+      assert.include(
+        here.material.limitation,
+        "within sample variance (less than 1.96 × ±SE 1.63)",
+      );
+    else assert.notInclude(here.material.limitation, "within sample variance");
+    assert.deepStrictEqual(
+      JSON.parse(runShipped(judgeProgram(), request, text).written),
+      JSON.parse(JSON.stringify(here)),
+    );
+  }
+  // One sample per command has no variance, so any difference keeps its direction.
+  const single = judgeHere(input("en", false), statuses.completed.join("\n") + "\n", 1)!;
+  assert.equal(single.evaluation.assessment, "supported");
+});
+
+it("judges a finished chain as final and keeps failed and missing checks distinct", () => {
+  const text = statuses.failedCondition.join("\n") + "\n";
+  const verdict = judgeHere(input("ko", true), text, 1);
+  assert.equal(verdict?.status.alive, false);
+  assert.equal(verdict?.evaluation.outcome, "failed");
+  assert.equal(verdict?.evaluation.assessment, "unassessed");
+  assert.deepStrictEqual(
+    verdict?.evaluation.checks.map((c) => c.name + ":" + c.status),
+    [
+      "execution_evidence:failed",
+      "baseline_present:passed",
+      "metric_present:missing",
+      "units_comparable:missing",
+      "within_budget:passed",
+      "follow_up_metric:missing",
+    ],
+  );
+  assert.equal(verdict?.decision.kind, "next_step");
+});
+
+it("refuses to judge a missing run folder", () => {
+  assert.isNull(judgeHere(input("en", false), "absent\n", 1));
+  const shipped = runShipped(judgeProgram(), input("en", false), "absent\n");
+  assert.equal(shipped.exitCode, 2);
+});
+
+it("refuses incomplete or mixed-unit repetitions in the local and shipped judge", () => {
+  const base = input("en", false);
+  const request = { ...base, facts: { ...base.facts, samples: 2 } };
+  for (const batch of [
+    "median_ms=20 s\nmedian_ms=10 ms\n",
+    "median_ms=10 ms\n",
+    "median_ms=12 ms\n{}\n",
+    "median_ms=10 ms\n\n",
+  ]) {
+    const lines = statuses.multiSampleJson.map((line) =>
+      line.startsWith("samples 1 ") ? "samples 1 " + b64(batch) : line,
+    );
+    lines.splice(4, 0, "out 1 " + b64("median_ms=10 ms\n"));
+    const text = lines.join("\n") + "\n";
+    const here = judgeHere(request, text, 1_700_000_000_000);
+    assert.isNull(here?.evaluation.baseline, batch);
+    assert.equal(here?.evaluation.assessment, "unassessed");
+    assert.deepStrictEqual(
+      JSON.parse(runShipped(judgeProgram(), request, text).written),
+      JSON.parse(JSON.stringify(here)),
+    );
+  }
+});

@@ -1,0 +1,69 @@
+/* Page miniatures scale as one document in both grid and compact list views. */
+[data-cover="report-cover"] {
+  container-type: inline-size;
+  aspect-ratio: 1.86;
+  --figure-ink: #7dbbff;
+}
+[data-cover="report-cover"] [data-cover="sheet"] {
+  position: absolute;
+  inset: 13% 7% auto;
+  min-height: 100%;
+  background: #142b54;
+  color: #edf5ff;
+}
+[data-cover="report-cover"][data-paper="1"] [data-cover="sheet"] {
+  background: #f2efe9;
+  color: #222328;
+  --figure-ink: #287862;
+}
+[data-cover="report-cover"][data-paper="2"] [data-cover="sheet"] {
+  background: #d8e4ef;
+  color: #122443;
+  --figure-ink: #2c629e;
+}
+[data-cover="report-cover"][data-paper="3"] [data-cover="sheet"] {
+  background: #ece9e2;
+  color: #232325;
+  --figure-ink: #ad572f;
+}
+[data-cover="report-cover"][data-paper="4"] [data-cover="sheet"] {
+  background: #1e409c;
+  color: #eff4ff;
+  --figure-ink: #aad3ff;
+}
+[data-cover="report-cover"] [data-cover="running-head"] {
+  padding: 1.5cqw 4cqw;
+  font-size: 2.9cqw;
+  background-color: color-mix(in srgb, currentColor 8%, transparent);
+}
+[data-cover="report-cover"] [data-cover="sheet-body"] {
+  padding: 3cqw 4cqw;
+}
+[data-cover="report-cover"] [data-cover="headline"] {
+  font-size: 4.65cqw;
+  line-height: 1.25;
+}
+[data-cover="report-cover"] [data-cover="series"] {
+  margin-top: 2cqw;
+  gap: 1.2cqw;
+  font-size: 3.1cqw;
+  line-height: 1.2;
+}
+[data-cover="report-cover"] [data-cover="measure"] {
+  grid-template-columns: 26% 1fr 24%;
+  gap: 2cqw;
+}
+[data-cover="report-cover"] [data-cover="track"] {
+  height: 1.7cqw;
+}
+[data-cover="report-cover"] [data-cover="bar"] {
+  background: var(--figure-ink);
+}
+[data-cover="report-cover"] [data-cover="preview-contents"] {
+  margin-top: 3cqw;
+  gap: 1.2cqw;
+  font-size: 3.4cqw;
+}
+[data-cover="report-cover"] [data-cover="heading"] {
+  padding-top: 1.3cqw;
+}

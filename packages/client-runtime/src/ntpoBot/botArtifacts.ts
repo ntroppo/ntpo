@@ -1,0 +1,347 @@
+import {
+  CHANNEL_BOT_ARTIFACT_CHUNK_BYTES,
+  CHANNEL_BOT_ARTIFACT_MAX_BYTES,
+  type ChannelReadBotArtifactInput,
+  type ChannelReadBotArtifactResult,
+  type ChannelTaskStatus,
+} from "@ntpo/contracts";
+import * as Base64 from "effect/encoding/Base64";
+import * as Result from "effect/Result";
+
+import { ntpoBotDayLabel, ntpoBotLocalDate } from "./labels.ts";
+
+export type BotArtifactRead =
+  | {
+      readonly status: "ok";
+      readonly mimeType: string;
+      readonly size: number;
+      readonly bytes: Uint8Array<ArrayBuffer>;
+    }
+  | { readonly status: "too_large"; readonly size: number; readonly maxBytes: number }
+  | { readonly status: "busy" }
+  | { readonly status: "changed" }
+  | { readonly status: "invalid" };
+
+const MAX_CHUNK_BASE64 = 4 * Math.ceil(CHANNEL_BOT_ARTIFACT_CHUNK_BYTES / 3);
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+type Attempt = BotArtifactRead | { readonly status: "restart" };
+
+async function readOnce(
+  relativePath: string,
+  readChunk: (input: ChannelReadBotArtifactInput) => Promise<ChannelReadBotArtifactResult>,
+  signal: AbortSignal | undefined,
+): Promise<Attempt> {
+  let buffer: Uint8Array<ArrayBuffer> | null = null;
+  let version = "";
+  let filled = 0;
+  for (;;) {
+    if (signal?.aborted) return { status: "changed" };
+    const answer = await readChunk(
+      filled === 0 && buffer === null
+        ? { relativePath }
+        : { relativePath, offset: filled, version },
+    );
+    if (answer.status === "too_large")
+      return { status: "too_large", size: answer.size, maxBytes: answer.maxBytes };
+    if (answer.status === "busy") return { status: "busy" };
+    if (answer.status === "changed") return { status: "restart" };
+    if (buffer === null) {
+      if (answer.offset !== 0 || answer.size > CHANNEL_BOT_ARTIFACT_MAX_BYTES)
+        return { status: "invalid" };
+      buffer = new Uint8Array(answer.size);
+      version = answer.version;
+    } else if (
+      answer.version !== version ||
+      answer.offset !== filled ||
+      answer.size !== buffer.length
+    ) {
+      return { status: "restart" };
+    }
+    const encoded = answer.bytesBase64;
+    if (encoded.length > MAX_CHUNK_BASE64 || encoded.length % 4 !== 0 || !BASE64.test(encoded))
+      return { status: "invalid" };
+    const decoded = Base64.decode(encoded);
+    if (Result.isFailure(decoded)) return { status: "invalid" };
+    const bytes = decoded.success;
+    const end = filled + bytes.length;
+    if (bytes.length > CHANNEL_BOT_ARTIFACT_CHUNK_BYTES || end > buffer.length)
+      return { status: "invalid" };
+    if (answer.done !== (end === buffer.length)) return { status: "invalid" };
+    if (!answer.done && bytes.length === 0) return { status: "invalid" };
+    buffer.set(bytes, filled);
+    filled = end;
+    if (answer.done)
+      return { status: "ok", mimeType: answer.mimeType, size: buffer.length, bytes: buffer };
+  }
+}
+
+export async function readWholeBotArtifact(
+  relativePath: string,
+  readChunk: (input: ChannelReadBotArtifactInput) => Promise<ChannelReadBotArtifactResult>,
+  signal?: AbortSignal,
+): Promise<BotArtifactRead> {
+  const first = await readOnce(relativePath, readChunk, signal);
+  if (first.status !== "restart") return first;
+  const second = await readOnce(relativePath, readChunk, signal);
+  return second.status === "restart" ? { status: "changed" } : second;
+}
+
+export const botArtifactName = (relativePath: string) =>
+  relativePath.split("/").at(-1) ?? relativePath;
+
+const INLINE_CODE = /`([^`\n]+)`/g;
+
+const FENCE_OPEN = /^( {0,3})(`{3,}(?=[^`]*$)|~{3,})/;
+const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
+const CONTAINER_START = /^ {0,3}(?:>|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$))/;
+const HTML_START = /^ {0,3}</;
+
+function outsideFences(text: string): string {
+  const kept: Array<string> = [];
+  let fence: { readonly char: string; readonly length: number } | null = null;
+  let containerSeen = false;
+  const lines = text.split(/\r?\n/);
+
+  const readAsIs = (index: number) => [...kept, lines.slice(index).join("\n")].join("\n");
+  for (const [index, line] of lines.entries()) {
+    if (fence !== null) {
+      const close = FENCE_CLOSE.exec(line)?.[1];
+      if (close !== undefined && close[0] === fence.char && close.length >= fence.length)
+        fence = null;
+      kept.push("");
+      continue;
+    }
+    const opening = FENCE_OPEN.exec(line);
+    const open = opening?.[2];
+    if (HTML_START.test(line) || (open !== undefined && opening?.[1] !== "" && containerSeen))
+      return readAsIs(index);
+    if (open === undefined) {
+      if (CONTAINER_START.test(line)) containerSeen = true;
+      kept.push(line);
+    } else {
+      fence = { char: open[0] ?? "`", length: open.length };
+      kept.push("");
+    }
+  }
+  return kept.join("\n");
+}
+
+const WINDOWS_ABSOLUTE = /^(?:[A-Za-z]:[\\/]|[\\/]{2})/;
+
+const listableName = (name: string) =>
+  name !== "" && !name.startsWith(".") && !/[:\\]/.test(name) && name === name.trim();
+
+function normalizedAbsolute(path: string, windows: boolean): string | null {
+  if (windows ? !WINDOWS_ABSOLUTE.test(path) : !path.startsWith("/")) return null;
+  const parts = path.split(windows ? /[\\/]/ : "/");
+
+  const head = !windows
+    ? []
+    : /^[A-Za-z]:$/.test(parts[0] ?? "")
+      ? [parts.shift() ?? ""]
+      : ["", ""];
+  const kept: Array<string> = [];
+  for (const part of parts) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") return null;
+    kept.push(part);
+  }
+  const joined = [...head, ...kept].join("/");
+
+  return windows ? joined.toLowerCase() : joined;
+}
+
+export function ntpoBotReplyFiles<File extends { readonly relativePath: string }>(
+  text: string,
+  files: ReadonlyArray<File>,
+  root?: string,
+): ReadonlyArray<File> {
+  const windows = root !== undefined && (root.includes("\\") || /^[A-Za-z]:/.test(root));
+  const folder = root === undefined ? null : normalizedAbsolute(root, windows);
+  const named: Array<File> = [];
+  for (const match of outsideFences(text).matchAll(INLINE_CODE)) {
+    const code = (match[1] ?? "").trim();
+    const absolute = folder === null ? null : normalizedAbsolute(code, windows);
+    const file = files.find((candidate) =>
+      absolute === null
+        ? code === candidate.relativePath
+        : absolute ===
+          (windows
+            ? `${folder}/${candidate.relativePath.toLowerCase()}`
+            : `${folder}/${candidate.relativePath}`),
+    );
+    if (file !== undefined && !named.includes(file)) named.push(file);
+  }
+  return named;
+}
+
+export function ntpoBotReplyMayNameFile(text: string): boolean {
+  for (const match of outsideFences(text).matchAll(INLINE_CODE)) {
+    const code = (match[1] ?? "").trim();
+    if (code.startsWith("/") || WINDOWS_ABSOLUTE.test(code)) {
+      if (listableName(code.split(/[\\/]/).at(-1) ?? "")) return true;
+    } else if (code.length <= 512 && code.split("/").every(listableName)) return true;
+  }
+  return false;
+}
+
+const TEXT_TYPES = new Set(["application/json", "text/csv"]);
+
+const TEXT_NAMES =
+  /\.(txt|log|csv|tsv|json|jsonl|ya?ml|toml|ini|cfg|conf|xml|html?|css|scss|less|js|jsx|mjs|cjs|ts|tsx|py|rb|go|rs|java|kt|swift|c|h|cc|cpp|hpp|cs|php|sh|bash|zsh|sql|graphql|vue|svelte|lua|diff|patch)$/i;
+
+export const BOT_ARTIFACT_MAX_SHOWN_TEXT_BYTES = 1024 * 1024;
+
+export function botArtifactViewKind(
+  mimeType: string,
+  relativePath: string,
+  size = 0,
+): "markdown" | "text" | "image" | "download" {
+  const type = mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  if (type.startsWith("image/")) return "image";
+  if (size > BOT_ARTIFACT_MAX_SHOWN_TEXT_BYTES) return "download";
+  if (type === "text/markdown" || /\.(md|markdown)$/i.test(relativePath)) return "markdown";
+  if (type.startsWith("text/") || TEXT_TYPES.has(type)) return "text";
+
+  if (type === "" && TEXT_NAMES.test(relativePath)) return "text";
+  return "download";
+}
+
+export function ntpoBotArtifactDays<File extends { readonly modifiedAt: string }>(
+  files: ReadonlyArray<File>,
+  nowMs: number,
+): ReadonlyArray<{
+  readonly key: string;
+  readonly label: string;
+  readonly files: ReadonlyArray<File>;
+}> {
+  const days = new Map<string, { key: string; label: string; files: File[] }>();
+  for (const file of files) {
+    const key = ntpoBotLocalDate(file.modifiedAt);
+    const day = days.get(key);
+    if (day !== undefined) day.files.push(file);
+    else
+      days.set(key, {
+        key,
+        label: ntpoBotDayLabel(file.modifiedAt, nowMs, { yearWhenOther: true }),
+        files: [file],
+      });
+  }
+  return [...days.values()];
+}
+
+export function botArtifactSizeLabel(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function botArtifactOpenMessage(
+  name: string,
+  result: Exclude<BotArtifactRead, { status: "ok" }>,
+  botName = "ntpo bot",
+): string {
+  switch (result.status) {
+    case "too_large":
+      return `${name} is larger than 20 MB, so ${botName} can't send it here.`;
+    case "busy":
+      return `${name} is taking too long to open. Try again in a moment.`;
+    case "changed":
+      return `${name} changed while it was opening. Try again.`;
+    case "invalid":
+      return `Couldn't open ${name}. Try again.`;
+  }
+}
+
+const tagOf = (error: unknown) =>
+  typeof error === "object" && error !== null && "_tag" in error ? error._tag : undefined;
+
+export function botArtifactsFailure(
+  error: unknown,
+  botName = "ntpo bot",
+): { message: string; retry: boolean } {
+  if (tagOf(error) === "EnvironmentAuthorizationError")
+    return { message: `This device can't read ${botName}'s files.`, retry: false };
+  if (
+    tagOf(error) === "ChannelGatewayError" &&
+    typeof error === "object" &&
+    error !== null &&
+    "reason" in error &&
+    error.reason === "not_home"
+  )
+    return { message: `${botName}'s files are on its home computer.`, retry: false };
+  return { message: `Couldn't load ${botName}'s files.`, retry: true };
+}
+
+export const BOT_RUNNING_TASK_STATUSES = [
+  "received",
+  "dispatching",
+  "running",
+  "waiting_input",
+] as const satisfies ReadonlyArray<ChannelTaskStatus>;
+
+interface BotComputerTask {
+  readonly taskId: string;
+  readonly title: string;
+  readonly status: ChannelTaskStatus;
+  readonly updatedAt: string;
+  readonly host?: string | undefined;
+  readonly worker?: { readonly host?: string | undefined } | undefined;
+}
+
+export interface BotComputer<Task extends BotComputerTask = BotComputerTask> {
+  readonly host: string | null;
+  readonly tasks: ReadonlyArray<Task>;
+}
+
+export function botComputers<Task extends BotComputerTask>(
+  tasks: ReadonlyArray<Task>,
+): ReadonlyArray<BotComputer<Task>> {
+  const running = new Set<string>(BOT_RUNNING_TASK_STATUSES);
+  const groups = new Map<string | null, Task[]>();
+  for (const task of tasks) {
+    if (!running.has(task.status)) continue;
+    const host = (task.worker === undefined ? task.host : task.worker.host) ?? null;
+    groups.set(host, [...(groups.get(host) ?? []), task]);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => (a === null ? -1 : b === null ? 1 : a.localeCompare(b)))
+    .map(([host, items]) => ({
+      host,
+      tasks: [...items].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    }));
+}
+
+const PREVIEW_TEXT_CHARS = 1200;
+
+export function botArtifactPreviewSlot(
+  relativePath: string,
+  size: number,
+): "image" | "text" | null {
+  if (/\.(png|jpe?g|gif|webp|svg|avif)$/i.test(relativePath))
+    return size <= CHANNEL_BOT_ARTIFACT_CHUNK_BYTES ? "image" : null;
+  if (/\.(md|markdown|txt|csv|json|log)$/i.test(relativePath)) return "text";
+  return null;
+}
+
+export function botArtifactCardReadsFirstChunk(relativePath: string, size: number): boolean {
+  return botArtifactPreviewSlot(relativePath, size) !== null;
+}
+
+export function botArtifactPreview(
+  answer: ChannelReadBotArtifactResult,
+):
+  | { readonly kind: "markdown" | "text"; readonly text: string }
+  | { readonly kind: "image"; readonly bytes: Uint8Array<ArrayBuffer>; readonly mimeType: string }
+  | null {
+  if (answer.status !== "chunk" || answer.offset !== 0) return null;
+  const kind = botArtifactViewKind(answer.mimeType, answer.relativePath, answer.size);
+  if (kind === "download" || (kind === "image" && !answer.done)) return null;
+  const decoded = Base64.decode(answer.bytesBase64);
+  if (Result.isFailure(decoded)) return null;
+  const bytes = new Uint8Array(decoded.success);
+  if (kind === "image") return { kind, bytes, mimeType: answer.mimeType };
+  const text = new TextDecoder().decode(bytes.subarray(0, PREVIEW_TEXT_CHARS * 4));
+  return { kind, text: text.slice(0, PREVIEW_TEXT_CHARS) };
+}

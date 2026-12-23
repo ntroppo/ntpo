@@ -1,0 +1,619 @@
+import { useGT, msg, useMessages } from "gt-react";
+import { useState, type ReactNode } from "react";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import {
+  isSecretSetting,
+  isSecretReference,
+  type EnvironmentId,
+  type ProviderSettingsFormAnnotation,
+  type ProviderSettingsFormControl,
+  type ProviderSettingsFormOption,
+  type ProviderSettingsFormSchemaAnnotation,
+} from "@ntpo/contracts";
+import { XIcon } from "~/components/solar";
+
+import { cn } from "../../lib/utils";
+import { Button } from "../ui/button";
+import { DraftInput } from "../ui/draft-input";
+import { Input } from "../ui/input";
+import { SecretInput } from "./SecretInput";
+import { SecretReferencePicker } from "./SecretReferencePicker";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Switch } from "../ui/switch";
+import { Textarea } from "../ui/textarea";
+import type { ProviderClientDefinition } from "@ntpo/provider-core/client";
+
+export type SettingsFormDefinition = Pick<ProviderClientDefinition, "settingsSchema"> & {
+  readonly driverKind?: ProviderClientDefinition["driverKind"];
+};
+import { SettingsRow } from "./settingsLayout";
+
+export interface ProviderSettingsFieldModel {
+  readonly key: string;
+  readonly control: ProviderSettingsFormControl;
+  readonly label: string;
+  readonly description?: string | undefined;
+  readonly placeholder?: string | undefined;
+  readonly clearWhenEmpty: "omit" | "persist";
+
+  readonly secret?: boolean | undefined;
+  readonly defaultBooleanValue?: boolean | undefined;
+
+  readonly accepts?: ((value: string) => boolean) | undefined;
+
+  readonly options?: ReadonlyArray<ProviderSettingsFormOption> | undefined;
+}
+
+function titleizeFieldKey(key: string): string {
+  return key
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[-_]+/g, " ")
+    .replace(/^./, (char) => char.toUpperCase());
+}
+
+function readFieldAnnotations(
+  fieldSchema: ProviderClientDefinition["settingsSchema"]["fields"][string],
+) {
+  return Schema.resolveAnnotationsKey(fieldSchema) ?? Schema.resolveAnnotations(fieldSchema);
+}
+
+function readFieldAnnotationString(
+  fieldSchema: ProviderClientDefinition["settingsSchema"]["fields"][string],
+  key: "title" | "description",
+): string | undefined {
+  const annotations = readFieldAnnotations(fieldSchema);
+  const value = annotations?.[key];
+  return typeof value === "string" ? value : undefined;
+}
+
+function readProviderSettingsFormAnnotation(
+  fieldSchema: ProviderClientDefinition["settingsSchema"]["fields"][string],
+): ProviderSettingsFormAnnotation {
+  const annotation = readFieldAnnotations(fieldSchema)?.providerSettingsForm;
+  return annotation ?? {};
+}
+
+function readProviderSettingsFormSchemaAnnotation(
+  definition: SettingsFormDefinition,
+): ProviderSettingsFormSchemaAnnotation {
+  return Schema.resolveAnnotations(definition.settingsSchema)?.providerSettingsFormSchema ?? {};
+}
+
+function readFieldBooleanDefault(
+  fieldSchema: ProviderClientDefinition["settingsSchema"]["fields"][string],
+): boolean | undefined {
+  const decodeDefault = Schema.decodeUnknownOption(fieldSchema as Schema.Decoder<unknown>);
+  const decoded = decodeDefault(undefined);
+  return Option.isSome(decoded) && typeof decoded.value === "boolean" ? decoded.value : undefined;
+}
+
+function fieldAcceptsString(
+  fieldSchema: ProviderClientDefinition["settingsSchema"]["fields"][string],
+): (value: string) => boolean {
+  const decode = Schema.decodeUnknownOption(fieldSchema as Schema.Decoder<unknown>);
+  return (value) => Option.isSome(decode(value));
+}
+
+export function deriveProviderSettingsFields(
+  definition: SettingsFormDefinition,
+): ReadonlyArray<ProviderSettingsFieldModel> {
+  const schemaAnnotation = readProviderSettingsFormSchemaAnnotation(definition);
+  const orderedKeys = new Map(
+    (schemaAnnotation.order ?? []).map((key, index) => [key, index] as const),
+  );
+  const orderFallbackOffset = orderedKeys.size;
+
+  return Object.keys(definition.settingsSchema.fields)
+    .map((key, index) => ({ key, index }))
+    .toSorted((left, right) => {
+      return (
+        (orderedKeys.get(left.key) ?? orderFallbackOffset + left.index) -
+        (orderedKeys.get(right.key) ?? orderFallbackOffset + right.index)
+      );
+    })
+    .flatMap(({ key }) => {
+      const fieldSchema = definition.settingsSchema.fields[key]!;
+      const formAnnotation = readProviderSettingsFormAnnotation(fieldSchema);
+      if (formAnnotation.hidden) return [];
+
+      const annotatedTitle = readFieldAnnotationString(fieldSchema, "title");
+      const annotatedDescription = readFieldAnnotationString(fieldSchema, "description");
+      return [
+        {
+          key,
+          control: formAnnotation.control ?? "text",
+          label: annotatedTitle ?? titleizeFieldKey(key),
+          ...(annotatedDescription !== undefined ? { description: annotatedDescription } : {}),
+          ...(formAnnotation.placeholder !== undefined
+            ? { placeholder: formAnnotation.placeholder }
+            : {}),
+          clearWhenEmpty: formAnnotation.clearWhenEmpty ?? "omit",
+          ...(isSecretSetting(fieldSchema) ? { secret: true } : {}),
+          ...(formAnnotation.control === "switch"
+            ? { defaultBooleanValue: readFieldBooleanDefault(fieldSchema) }
+            : {}),
+          accepts: fieldAcceptsString(fieldSchema),
+          ...(formAnnotation.control === "select" && formAnnotation.options
+            ? { options: formAnnotation.options }
+            : {}),
+        } satisfies ProviderSettingsFieldModel,
+      ];
+    });
+}
+
+function readProviderConfigString(config: unknown, key: string): string {
+  if (config === null || typeof config !== "object") return "";
+  const value = (config as Record<string, unknown>)[key];
+  return typeof value === "string" ? value : "";
+}
+
+function readProviderConfigBoolean(config: unknown, key: string, defaultValue = false): boolean {
+  if (config === null || typeof config !== "object") return defaultValue;
+  const value = (config as Record<string, unknown>)[key];
+  return typeof value === "boolean" ? value : defaultValue;
+}
+
+export function nextProviderConfigWithFieldValue(
+  config: unknown,
+  field: ProviderSettingsFieldModel,
+  value: string | boolean,
+): Record<string, unknown> | undefined {
+  const base: Record<string, unknown> =
+    config !== null && typeof config === "object" ? { ...(config as Record<string, unknown>) } : {};
+
+  if (typeof value === "boolean") {
+    const emptyBooleanValue = field.defaultBooleanValue ?? false;
+    if (field.clearWhenEmpty === "omit" && value === emptyBooleanValue) {
+      delete base[field.key];
+    } else {
+      base[field.key] = value;
+    }
+    return Object.keys(base).length > 0 ? base : undefined;
+  }
+
+  const trimmed = value.trim();
+  if (field.clearWhenEmpty === "omit" && trimmed.length === 0) {
+    delete base[field.key];
+  } else if (field.accepts?.(value) !== false) {
+    base[field.key] = value;
+  }
+  return Object.keys(base).length > 0 ? base : undefined;
+}
+
+interface ProviderSettingsFormProps {
+  readonly definition: SettingsFormDefinition;
+  readonly environmentId?: EnvironmentId | undefined;
+  readonly value: unknown;
+  readonly idPrefix: string;
+  readonly variant: "card" | "dialog" | "settings" | "instance-settings";
+  readonly onChange: (nextConfig: Record<string, unknown> | undefined) => void;
+}
+
+function ProviderSettingsSelect({
+  field,
+  value,
+  inputId,
+  size,
+  className,
+  onChange,
+}: {
+  readonly field: ProviderSettingsFieldModel;
+  readonly value: unknown;
+  readonly inputId: string;
+  readonly size: "sm" | "xs";
+  readonly className?: string | undefined;
+  readonly onChange: ProviderSettingsFormProps["onChange"];
+}) {
+  const options = field.options ?? [];
+  const fallback = options[0]?.value ?? "";
+  const current = readProviderConfigString(value, field.key) || fallback;
+  const label = options.find((option) => option.value === current)?.label ?? current;
+  return (
+    <Select
+      value={current}
+      onValueChange={(next) => {
+        if (typeof next !== "string") return;
+        onChange(nextProviderConfigWithFieldValue(value, field, next === fallback ? "" : next));
+      }}
+    >
+      <SelectTrigger id={inputId} size={size} className={className} aria-label={field.label}>
+        <SelectValue>{label}</SelectValue>
+      </SelectTrigger>
+      <SelectPopup align="start" alignItemWithTrigger={false}>
+        {options.map((option) => (
+          <SelectItem key={option.value} value={option.value}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
+}
+
+function ProviderSettingsTextInput({
+  field,
+  value,
+  inputId,
+  descriptionId,
+  onChange,
+}: {
+  readonly field: ProviderSettingsFieldModel;
+  readonly value: unknown;
+  readonly inputId: string;
+  readonly descriptionId: string | undefined;
+  readonly onChange: ProviderSettingsFormProps["onChange"];
+}) {
+  const gt = useGT();
+  const [rejected, setRejected] = useState<string | null>(null);
+  return (
+    <div className="flex w-full min-w-0 flex-col gap-1 @min-[32rem]/settings-row:w-56">
+      <DraftInput
+        id={inputId}
+        aria-describedby={descriptionId}
+        size="sm"
+        className="w-full max-w-full"
+        type={field.control === "password" ? "password" : undefined}
+        autoComplete={field.control === "password" ? "off" : undefined}
+        value={rejected ?? readProviderConfigString(value, field.key)}
+        placeholder={field.placeholder}
+        onCommit={(next) => {
+          const clears = field.clearWhenEmpty === "omit" && next.trim().length === 0;
+          if (!clears && field.accepts?.(next) === false) {
+            setRejected(next);
+            return;
+          }
+          setRejected(null);
+          onChange(nextProviderConfigWithFieldValue(value, field, next));
+        }}
+        aria-invalid={rejected !== null || undefined}
+        spellCheck={false}
+      />
+      {rejected !== null ? (
+        <p className="text-2xs text-destructive">{gt("Enter a valid value. It was not saved.")}</p>
+      ) : null}
+    </div>
+  );
+}
+
+function FieldFrame(props: {
+  readonly variant: ProviderSettingsFormProps["variant"];
+  readonly children: ReactNode;
+}) {
+  if (props.variant === "card") {
+    return <div>{props.children}</div>;
+  }
+  return <div className="grid gap-1.5">{props.children}</div>;
+}
+
+interface ProviderSettingsFieldRowProps {
+  readonly field: ProviderSettingsFieldModel;
+  readonly environmentId?: EnvironmentId | undefined;
+  readonly allowReference?: boolean;
+  readonly value: unknown;
+  readonly idPrefix: string;
+  readonly variant: ProviderSettingsFormProps["variant"];
+  readonly onChange: ProviderSettingsFormProps["onChange"];
+}
+
+function ProviderSettingsFieldRow({
+  field,
+  environmentId,
+  allowReference,
+  value,
+  idPrefix,
+  variant,
+  onChange,
+}: ProviderSettingsFieldRowProps) {
+  const gt = useGT();
+  const inputId = `${idPrefix}-${field.key}`;
+  const descriptionClassName =
+    variant === "dialog"
+      ? "text-2xs text-muted-foreground"
+      : "mt-1 block text-xs text-muted-foreground";
+  const label = <span className="text-xs font-medium text-foreground">{field.label}</span>;
+  const description = field.description ? (
+    <span className={descriptionClassName}>{field.description}</span>
+  ) : null;
+
+  if (variant === "settings") {
+    const descriptionId = field.description ? `${inputId}-description` : undefined;
+    const raw =
+      value !== null && typeof value === "object"
+        ? (value as Record<string, unknown>)[field.key]
+        : undefined;
+    const reference = isSecretReference(raw) ? raw : undefined;
+    const secretConfigured =
+      field.secret === true && readProviderConfigString(value, field.key).length > 0;
+    const control =
+      field.control === "switch" ? (
+        <Switch
+          checked={readProviderConfigBoolean(value, field.key, field.defaultBooleanValue)}
+          onCheckedChange={(checked) =>
+            onChange(nextProviderConfigWithFieldValue(value, field, Boolean(checked)))
+          }
+          aria-label={field.label}
+          aria-describedby={descriptionId}
+        />
+      ) : field.control === "select" ? (
+        <ProviderSettingsSelect
+          field={field}
+          value={value}
+          inputId={inputId}
+          size="sm"
+          className="w-full max-w-full @min-[32rem]/settings-row:w-56"
+          onChange={onChange}
+        />
+      ) : field.control === "textarea" ? (
+        <Textarea
+          id={inputId}
+          aria-describedby={descriptionId}
+          className="w-full max-w-full @min-[32rem]/settings-row:w-[min(24rem,50cqw)]"
+          value={readProviderConfigString(value, field.key)}
+          onChange={(event) =>
+            onChange(nextProviderConfigWithFieldValue(value, field, event.target.value))
+          }
+          placeholder={field.placeholder}
+          spellCheck={false}
+        />
+      ) : field.secret ? (
+        <div className="flex w-full min-w-0 items-center gap-2 @min-[32rem]/settings-row:w-56">
+          {!reference ? (
+            <SecretInput
+              id={inputId}
+              aria-describedby={descriptionId}
+              size="sm"
+              className="min-w-0 flex-1"
+              configured={secretConfigured}
+              placeholder={gt("Enter or re-enter secret")}
+              value=""
+              onCommit={(next) => onChange(nextProviderConfigWithFieldValue(value, field, next))}
+            />
+          ) : null}
+          {allowReference && environmentId ? (
+            <SecretReferencePicker
+              environmentId={environmentId}
+              value={reference}
+              onChange={(next) => {
+                const config = value !== null && typeof value === "object" ? { ...value } : {};
+                onChange({ ...config, [field.key]: next ?? "" });
+              }}
+            />
+          ) : null}
+          {secretConfigured ? (
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost-destructive"
+              onClick={() => onChange(nextProviderConfigWithFieldValue(value, field, ""))}
+              aria-label={gt("Clear {label}", { label: field.label })}
+            >
+              <XIcon className="size-3.5" />
+            </Button>
+          ) : null}
+        </div>
+      ) : (
+        <ProviderSettingsTextInput
+          field={field}
+          value={value}
+          inputId={inputId}
+          descriptionId={descriptionId}
+          onChange={onChange}
+        />
+      );
+
+    return (
+      <SettingsRow
+        title={
+          field.control === "switch" ? field.label : <label htmlFor={inputId}>{field.label}</label>
+        }
+        description={
+          field.description ? <span id={descriptionId}>{field.description}</span> : undefined
+        }
+        control={control}
+      />
+    );
+  }
+
+  if (field.control === "switch") {
+    return (
+      <FieldFrame variant={variant}>
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            {label}
+            {description}
+          </div>
+          <Switch
+            checked={readProviderConfigBoolean(value, field.key, field.defaultBooleanValue)}
+            onCheckedChange={(checked) =>
+              onChange(nextProviderConfigWithFieldValue(value, field, Boolean(checked)))
+            }
+            aria-label={field.label}
+          />
+        </div>
+      </FieldFrame>
+    );
+  }
+
+  if (field.control === "select") {
+    return (
+      <FieldFrame variant={variant}>
+        <label htmlFor={inputId} className={cn(variant === "card" && "block")}>
+          {label}
+          <ProviderSettingsSelect
+            field={field}
+            value={value}
+            inputId={inputId}
+            size="sm"
+            className={cn("w-full", variant === "card" && "mt-1.5")}
+            onChange={onChange}
+          />
+          {description}
+        </label>
+      </FieldFrame>
+    );
+  }
+
+  if (field.control === "textarea") {
+    return (
+      <FieldFrame variant={variant}>
+        <label htmlFor={inputId} className={cn(variant === "card" && "block")}>
+          {label}
+          <Textarea
+            id={inputId}
+            className={cn(variant === "card" && "mt-1.5")}
+            value={readProviderConfigString(value, field.key)}
+            onChange={(event) =>
+              onChange(nextProviderConfigWithFieldValue(value, field, event.target.value))
+            }
+            placeholder={field.placeholder}
+            spellCheck={false}
+          />
+          {description}
+        </label>
+      </FieldFrame>
+    );
+  }
+
+  const type = field.control === "password" ? "password" : undefined;
+  const BufferedInput = field.secret ? SecretInput : DraftInput;
+  const ControlledInput = field.secret ? SecretInput : Input;
+  return (
+    <FieldFrame variant={variant}>
+      <label htmlFor={inputId} className={cn(variant === "card" && "block")}>
+        {label}
+        {variant === "card" ? (
+          <BufferedInput
+            id={inputId}
+            size="sm"
+            className="mt-1.5"
+            type={field.secret ? undefined : type}
+            autoComplete={!field.secret && field.control === "password" ? "off" : undefined}
+            value={readProviderConfigString(value, field.key)}
+            onCommit={(next) => onChange(nextProviderConfigWithFieldValue(value, field, next))}
+            placeholder={field.placeholder}
+            spellCheck={false}
+          />
+        ) : (
+          <ControlledInput
+            id={inputId}
+            type={field.secret ? undefined : type}
+            autoComplete={!field.secret && field.control === "password" ? "off" : undefined}
+            value={readProviderConfigString(value, field.key)}
+            onChange={(event) =>
+              onChange(nextProviderConfigWithFieldValue(value, field, event.target.value))
+            }
+            placeholder={field.placeholder}
+            spellCheck={false}
+          />
+        )}
+        {description}
+      </label>
+    </FieldFrame>
+  );
+}
+
+const BUILT_IN_FIELD_MESSAGES = new Set<string>([
+  msg("Binary path"),
+  msg("Path to the Codex binary used by this instance."),
+  msg("CODEX_HOME path"),
+  msg("Custom Codex home and config directory."),
+  msg("Shadow home path"),
+  msg("Account-specific Codex home. Keeps auth.json separate while sharing state from CODEX_HOME."),
+  msg("Launch arguments"),
+  msg("Additional CLI arguments passed to codex app-server on session start."),
+  msg("Path to the Claude binary used by this instance."),
+  msg("CLAUDE_CONFIG_DIR path"),
+  msg("Custom Claude home and config directory. Keeps .claude.json and .claude separate."),
+  msg("Additional CLI arguments passed on session start."),
+  msg("Auto-compact after"),
+  msg("Compact after 100,000 to 1,000,000 tokens. Leave empty to use Claude's default."),
+  msg("Compact idle threads"),
+  msg(
+    "When to compact an idle thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Overrides the default in General settings.",
+  ),
+  msg("Claude login instance"),
+  msg("ID of the local Claude instance whose binary and claude.ai login this cloud provider uses."),
+  msg("Sign-in method"),
+  msg("Google accounts use your subscription; API keys and Agent Platform bill usage."),
+  msg("API key"),
+  msg("Gemini or Vertex AI express key. Stored separately on the host."),
+  msg("GCP project"),
+  msg("Required for Gemini Enterprise. Agent Platform uses it when no API key is set."),
+  msg("GCP location"),
+  msg("Region for Gemini Enterprise or Agent Platform."),
+  msg("e.g. 300000"),
+  msg("e.g. --chrome"),
+  msg("Use default"),
+  msg("When you return"),
+  msg("Before the cache expires (beta)"),
+  msg("Never"),
+  msg("Provider settings"),
+  msg("Cursor account source"),
+  msg("Instance ID of the Cursor provider whose sign-in this cloud provider uses."),
+  msg("Path to the Grok CLI binary."),
+  msg("Path to the OpenCode binary."),
+  msg("Server URL"),
+  msg("Leave blank to let ntpo spawn the server when needed."),
+  msg("Server password"),
+  msg("Stored separately on the host."),
+  msg("Optional"),
+  msg("Google account"),
+  msg("Gemini API key"),
+  msg("Custom ACP executable. Leave empty to select automatically."),
+  msg("Automatic"),
+  msg("Path to the Pi coding agent binary."),
+  msg("Additional CLI arguments passed to pi --mode rpc on session start."),
+]);
+
+export function ProviderSettingsForm({
+  definition,
+  environmentId,
+  value,
+  idPrefix,
+  variant: formVariant,
+  onChange,
+}: ProviderSettingsFormProps) {
+  const m = useMessages();
+  const fieldText = (text: string) => (BUILT_IN_FIELD_MESSAGES.has(text) ? m(text) : text);
+  const variant = formVariant === "instance-settings" ? "settings" : formVariant;
+
+  const fields = deriveProviderSettingsFields(definition);
+
+  if (fields.length === 0) {
+    return null;
+  }
+
+  return (
+    <>
+      {fields.map((field) => (
+        <ProviderSettingsFieldRow
+          key={field.key}
+          field={{
+            ...field,
+            label: fieldText(field.label),
+            ...(field.description ? { description: fieldText(field.description) } : {}),
+            ...(field.placeholder ? { placeholder: fieldText(field.placeholder) } : {}),
+            ...(field.options
+              ? {
+                  options: field.options.map((option) => ({
+                    ...option,
+                    label: fieldText(option.label),
+                  })),
+                }
+              : {}),
+          }}
+          environmentId={environmentId}
+          allowReference={
+            (definition.driverKind === "antigravity" && field.key === "apiKey") ||
+            (definition.driverKind === "opencode" && field.key === "serverPassword")
+          }
+          value={value}
+          idPrefix={idPrefix}
+          variant={variant}
+          onChange={onChange}
+        />
+      ))}
+    </>
+  );
+}

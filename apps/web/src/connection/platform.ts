@@ -1,0 +1,1243 @@
+import {
+  ClientCapabilities,
+  PlatformConnectionSource,
+  Persistence,
+} from "@ntpo/client-runtime/platform";
+import {
+  BearerConnectionCredential,
+  BearerConnectionProfile,
+  BearerConnectionRegistration,
+  BearerConnectionTarget,
+  ConnectionBlockedError,
+  type ConnectionAttemptError,
+  ConnectionTransientError,
+  Connectivity,
+  mapRemoteEnvironmentError,
+  type PlatformConnectionRegistration,
+  PrimaryConnectionRegistration,
+  PrimaryConnectionTarget,
+  sshPreparationFailure,
+  withSshConnectionTiming,
+  sshTargetKey,
+  Wakeups,
+} from "@ntpo/client-runtime/connection";
+import { bootstrapRemoteBearerSession } from "@ntpo/client-runtime/authorization";
+import { fetchRemoteEnvironmentDescriptor } from "@ntpo/client-runtime/environment";
+import { managedRelayAccountChanges, managedRelaySessionAtom } from "@ntpo/client-runtime/relay";
+import { EnvironmentRpcRequestObserver } from "@ntpo/client-runtime/rpc";
+import type { SshRuntimeOwnerGateway } from "@ntpo/client-runtime/state/sshRuntime";
+import { squashAtomCommandFailure } from "@ntpo/client-runtime/state/runtime";
+import {
+  AuthStandardClientScopes,
+  SshHostResult,
+  type SshRuntimeUpdateMode,
+  type CloudMachineAlias,
+  type DesktopBridge,
+  type DesktopEnvironmentBootstrap,
+  type DesktopSshEnvironmentTarget,
+  type DesktopSshPreparationProgress,
+  type DesktopSshAttemptContext,
+  type EnvironmentId,
+  type ExecutionEnvironmentDescriptor,
+  isCloudMachineAlias,
+  isCloudMachineError,
+  PRIMARY_LOCAL_ENVIRONMENT_ID,
+} from "@ntpo/contracts";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
+import * as Schema from "effect/Schema";
+import { FetchHttpClient } from "effect/http";
+
+import { APP_VERSION } from "../branding";
+import { parseOAuthScope } from "@ntpo/shared/oauthScope";
+import { primaryEnvironmentAuth } from "../environments/primary/sessionEnded";
+import * as PrimaryEnvironmentHttpLayer from "../environments/primary/httpLayer";
+import {
+  readPrimaryEnvironmentTarget,
+  type PrimaryEnvironmentTarget,
+} from "../environments/primary/target";
+import { clearComposerDraftsEnvironment } from "../composerDraftStore";
+import { disposeNtpoBotEnvironment } from "../components/ntpoBot/ntpoBotEnvironmentLifecycle";
+import { isHostedStaticApp } from "../hostedPairing";
+import { isLocalEnvironmentDisabled } from "../localEnvironment";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { acknowledgeRpcRequest, trackRpcRequestSent } from "../rpc/requestLatencyState";
+import { desktopWakeups, documentVisibilityWakeups } from "./desktopWakeups";
+import {
+  issuePenBearer,
+  penMembersGateway,
+  penPreparationFailure,
+  sshRuntimePendingError,
+} from "./platformPen";
+import {
+  desktopLocalConnectionId,
+  readDesktopPrimaryBootstrap,
+  readDesktopSecondaryBootstrapsResult,
+  type DesktopSecondaryBootstrapsRead,
+} from "./desktopLocal";
+import * as ConnectionStorage from "./storage";
+import { clientPresentationMetadata } from "./clientMetadata";
+import { desktopSshPairingGrantStore } from "./sshPairingGrantStore";
+
+let nextObservedRpcRequestId = 0;
+
+function currentNetworkStatus(): "unknown" | "offline" | "online" {
+  if (typeof navigator === "undefined") {
+    return "unknown";
+  }
+  return navigator.onLine ? "online" : "offline";
+}
+
+const layerConnectivity = Connectivity.layer({
+  status: Effect.sync(currentNetworkStatus),
+  changes: Stream.callback((queue) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const online = () => Queue.offerUnsafe(queue, "online");
+        const offline = () => Queue.offerUnsafe(queue, "offline");
+        window.addEventListener("online", online);
+        window.addEventListener("offline", offline);
+        return { online, offline };
+      }),
+      ({ online, offline }) =>
+        Effect.sync(() => {
+          window.removeEventListener("online", online);
+          window.removeEventListener("offline", offline);
+        }),
+    ).pipe(Effect.asVoid),
+  ),
+});
+
+export interface NetworkInformationLike extends EventTarget {
+  readonly type?: string;
+}
+
+function activeNetworkPathType(type: string | undefined): string | undefined {
+  return type === undefined || type === "none" || type === "unknown" ? undefined : type;
+}
+
+export function networkPathChangesFrom(
+  readConnection: () => NetworkInformationLike | undefined,
+): Stream.Stream<"network-changed"> {
+  return Stream.callback<"network-changed">((queue) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const connection = readConnection();
+        if (connection === undefined) return undefined;
+        let previous = activeNetworkPathType(connection.type);
+        let disconnected = false;
+        const listener = () => {
+          const type = activeNetworkPathType(connection.type);
+          if (type === undefined) {
+            if (previous !== undefined) {
+              disconnected = true;
+            }
+            return;
+          }
+          const changed = previous !== undefined && (type !== previous || disconnected);
+          previous = type;
+          disconnected = false;
+          if (changed) {
+            Queue.offerUnsafe(queue, "network-changed");
+          }
+        };
+        connection.addEventListener("change", listener);
+        return { connection, listener };
+      }),
+      (subscription) =>
+        Effect.sync(() =>
+          subscription?.connection.removeEventListener("change", subscription.listener),
+        ),
+    ).pipe(Effect.asVoid),
+  );
+}
+
+const networkPathChanges = networkPathChangesFrom(() =>
+  typeof navigator === "undefined"
+    ? undefined
+    : (navigator as Navigator & { readonly connection?: NetworkInformationLike }).connection,
+);
+
+const visibilityOrDesktopWakeups = Stream.suspend(() => {
+  const onSystemWake =
+    typeof window === "undefined" ? undefined : window.desktopBridge?.onSystemWake;
+  if (onSystemWake !== undefined) {
+    return desktopWakeups({
+      onSystemWake,
+      window,
+      ...(typeof document === "undefined" ? {} : { document }),
+      nowMs: () => Date.now(),
+    });
+  }
+  return typeof document === "undefined" ? Stream.empty : documentVisibilityWakeups(document);
+});
+
+const layerWakeups = Wakeups.layer({
+  changes: Stream.mergeAll(
+    [
+      visibilityOrDesktopWakeups,
+      managedRelayAccountChanges(appAtomRegistry).pipe(
+        Stream.map(() => "credentials-changed" as const),
+      ),
+      networkPathChanges,
+    ],
+    { concurrency: "unbounded" },
+  ),
+});
+
+function clientMetadata() {
+  return clientPresentationMetadata({
+    appVersion: APP_VERSION,
+    hosted: isHostedStaticApp(),
+    identity: {
+      userAgent: navigator.userAgent,
+      platform: navigator.platform,
+      maxTouchPoints: navigator.maxTouchPoints,
+    },
+    desktopBridge: window.desktopBridge,
+  });
+}
+
+export type CloudMachinePreflight = (alias: string) => Effect.Effect<void, ConnectionBlockedError>;
+
+const readyCloudMachineThroughPrimary: CloudMachinePreflight = Effect.fn(
+  "web.connectionPlatform.ssh.readyCloudMachine",
+)(function* (alias) {
+  const [{ serverEnvironment }, { primaryEnvironmentIdAtom }] = yield* Effect.promise(() =>
+    Promise.all([import("../state/server"), import("../state/primaryEnvironment")]),
+  );
+  const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
+  if (environmentId === null)
+    return yield* new ConnectionBlockedError({
+      reason: "configuration",
+      detail: "Connect to this computer's ntpo server before opening a cloud machine.",
+    });
+  const result = yield* Effect.promise(() =>
+    serverEnvironment.ensureCloudMachineReady.run(appAtomRegistry, {
+      environmentId,
+      input: { alias: alias as CloudMachineAlias },
+    }),
+  );
+  if (result._tag === "Success") return;
+  const error = squashAtomCommandFailure(result);
+  return yield* new ConnectionBlockedError({
+    reason: "configuration",
+    detail: !isCloudMachineError(error)
+      ? "Could not prepare this cloud machine."
+      : error.reason === "not_found"
+        ? "This cloud machine belongs to another ntpo server. Open it from that server."
+        : error.message,
+  });
+});
+
+const preflightCloudMachine = (alias: string, ready: CloudMachinePreflight) =>
+  isCloudMachineAlias(alias) ? ready(alias) : Effect.void;
+
+export type SshPairingGrants = Map<string, ReadonlyArray<string>>;
+const sshPairingGrants: SshPairingGrants = new Map();
+
+type PairingGrantServer = Pick<
+  ExecutionEnvironmentDescriptor,
+  "environmentId" | "serverVersion" | "instanceId"
+>;
+
+const pairingGrantKey = (server: PairingGrantServer, target: DesktopSshEnvironmentTarget) =>
+  server.instanceId === undefined
+    ? undefined
+    : JSON.stringify([
+        server.environmentId,
+        server.instanceId,
+        server.serverVersion,
+        target.alias,
+        target.hostname,
+        target.username,
+        target.port,
+
+        AuthStandardClientScopes,
+      ]);
+
+function requiredSshTokenScopes(
+  grants: SshPairingGrants,
+  server: PairingGrantServer,
+  target: DesktopSshEnvironmentTarget,
+) {
+  const key = pairingGrantKey(server, target);
+  const granted = key === undefined ? undefined : grants.get(key);
+  const required =
+    granted === undefined
+      ? []
+      : AuthStandardClientScopes.filter((scope) => granted.includes(scope));
+
+  return required.length === 0 ? AuthStandardClientScopes : required;
+}
+
+function isExplicitSshCredentialRejection(error: ConnectionAttemptError): boolean {
+  return (
+    error._tag === "ConnectionBlockedError" &&
+    (/\[ssh_http:(?:401|403)\]/u.test(error.detail) ||
+      error.detail === "The environment credential is invalid." ||
+      error.detail === "The environment credential does not grant the required access.")
+  );
+}
+
+interface DesktopSshPreparationOptions {
+  readonly keyOnly?: boolean;
+  readonly installation?: "existing-only";
+  readonly penNodeId?: string;
+  readonly onHostAnswered?: Effect.Effect<void>;
+  readonly onPreparationProgress?: (progress: DesktopSshPreparationProgress) => Effect.Effect<void>;
+  readonly attemptContext?: DesktopSshAttemptContext;
+  readonly preparedAttachmentId?: string;
+}
+
+const ensureDesktopSshRuntime = Effect.fn("web.connectionPlatform.ssh.ensure")(function* (
+  bridge: DesktopBridge,
+  target: DesktopSshEnvironmentTarget,
+  issuePairingToken: boolean,
+  options?: DesktopSshPreparationOptions,
+) {
+  type Report =
+    | { readonly type: "answered" }
+    | { readonly type: "phase"; readonly progress: DesktopSshPreparationProgress }
+    | { readonly type: "done" };
+  const reports = yield* Queue.bounded<Report>(64);
+  let active = true;
+  let answered = false;
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      active = false;
+    }),
+  );
+  const consumer = yield* Effect.gen(function* () {
+    while (true) {
+      const report = yield* Queue.take(reports);
+      if (report.type === "done") return;
+      yield* Effect.suspend(() =>
+        report.type === "answered"
+          ? (options?.onHostAnswered ?? Effect.void)
+          : (options?.onPreparationProgress?.(report.progress) ?? Effect.void),
+      ).pipe(Effect.ignoreCause);
+    }
+  }).pipe(Effect.forkScoped);
+  const result = yield* Effect.tryPromise({
+    try: () =>
+      bridge.ensureSshEnvironment(target, {
+        issuePairingToken,
+        ...(options?.installation === undefined ? {} : { installation: options.installation }),
+        ...(options?.penNodeId === undefined ? {} : { penNodeId: options.penNodeId }),
+        ...(options?.keyOnly === undefined ? {} : { keyOnly: options.keyOnly }),
+        ...(target.alias.startsWith("ntpo-") ? { keyOnly: true } : {}),
+        ...(bridge.supportsSshEnvironmentProgress === true
+          ? {
+              onHostAnswered: () => {
+                if (!active || answered) return;
+                answered = true;
+                Queue.offerUnsafe(reports, { type: "answered" });
+              },
+            }
+          : {}),
+        ...(bridge.supportsSshPreparationPhases === true
+          ? {
+              caller: issuePairingToken ? ("provision" as const) : ("saved-connection" as const),
+              ...(options?.attemptContext === undefined
+                ? {}
+                : { attemptContext: options.attemptContext }),
+              ...(options?.preparedAttachmentId === undefined
+                ? {}
+                : { preparedAttachmentId: options.preparedAttachmentId }),
+              onPreparationProgress: (progress: DesktopSshPreparationProgress) => {
+                if (active) Queue.offerUnsafe(reports, { type: "phase", progress });
+              },
+            }
+          : {}),
+      }),
+    catch: penPreparationFailure,
+  }).pipe(withSshConnectionTiming("ensure"), Effect.exit);
+  active = false;
+  yield* Queue.offer(reports, { type: "done" });
+  yield* Fiber.join(consumer);
+  return yield* result;
+}, Effect.scoped);
+
+export const provisionDesktopSshEnvironment = Effect.fn(
+  "web.connectionPlatform.ssh.provisionDesktop",
+)(function* (
+  bridge: DesktopBridge,
+  target: DesktopSshEnvironmentTarget,
+  expectedEnvironmentId?: EnvironmentId,
+  options?: DesktopSshPreparationOptions,
+  readyCloudMachine: CloudMachinePreflight = readyCloudMachineThroughPrimary,
+  grants: SshPairingGrants = sshPairingGrants,
+) {
+  yield* preflightCloudMachine(target.alias, readyCloudMachine);
+  const penNodeId = options?.penNodeId;
+
+  const bootstrap = yield* ensureDesktopSshRuntime(
+    bridge,
+    target,
+    penNodeId === undefined,
+    options,
+  );
+  if ("type" in bootstrap) return yield* sshRuntimePendingError(bootstrap.pending);
+  const pairingToken = bootstrap.pairingToken;
+  const descriptor = yield* Effect.tryPromise({
+    try: () => bridge.fetchSshEnvironmentDescriptor(bootstrap.httpBaseUrl),
+    catch: sshPreparationFailure,
+  }).pipe(withSshConnectionTiming("descriptor"));
+  if (expectedEnvironmentId !== undefined && descriptor.environmentId !== expectedEnvironmentId) {
+    return yield* new ConnectionBlockedError({
+      reason: "configuration",
+      detail: `That host reaches ${descriptor.label}, a different machine. Add it as its own environment instead.`,
+    });
+  }
+  if (penNodeId !== undefined)
+    return {
+      environmentId: descriptor.environmentId,
+      label: descriptor.label,
+      bootstrap,
+      bearerToken: yield* issuePenBearer(bridge, bootstrap.target, penNodeId),
+      verifiedEndpoint: { httpBaseUrl: bootstrap.httpBaseUrl, descriptor },
+    };
+  if (pairingToken === null)
+    return yield* new ConnectionBlockedError({
+      reason: "authentication",
+      detail: "The SSH environment did not issue a pairing credential.",
+    });
+  const access = yield* Effect.tryPromise({
+    try: () => bridge.bootstrapSshBearerSession(bootstrap.httpBaseUrl, pairingToken),
+    catch: (cause) => {
+      const error = sshPreparationFailure(cause);
+
+      if (
+        error._tag !== "ConnectionTransientError" ||
+        descriptor.serverVersion === APP_VERSION ||
+        !error.detail.includes("[ssh_http:500]")
+      ) {
+        return error;
+      }
+      return new ConnectionBlockedError({
+        reason: "configuration",
+        detail: `${descriptor.label} runs ntpo ${descriptor.serverVersion}, but this desktop is ${APP_VERSION}, and that server could not accept its pairing. Restart the ntpo server on ${descriptor.label} so it runs ${APP_VERSION}, then retry.`,
+      });
+    },
+  }).pipe(withSshConnectionTiming("pairing"));
+
+  const grantKey = pairingGrantKey(descriptor, bootstrap.target);
+  const granted = grantKey === undefined ? null : parseOAuthScope(access.scope);
+  if (grantKey !== undefined && granted !== null) grants.set(grantKey, granted);
+  const sshPairingGrant =
+    grantKey !== undefined && granted !== null && desktopSshPairingGrantStore(bridge) !== undefined
+      ? {
+          key: grantKey,
+          scopes: AuthStandardClientScopes.filter((scope) => granted.includes(scope)),
+        }
+      : undefined;
+  return {
+    environmentId: descriptor.environmentId,
+    label: descriptor.label,
+    bootstrap,
+    bearerToken: access.access_token,
+    verifiedEndpoint: { httpBaseUrl: bootstrap.httpBaseUrl, descriptor },
+    ...(sshPairingGrant === undefined ? {} : { sshPairingGrant }),
+  };
+});
+
+export const prepareDesktopSshEnvironment = Effect.fn("web.connectionPlatform.ssh.prepareDesktop")(
+  function* (
+    bridge: DesktopBridge,
+    input: Omit<
+      Parameters<ClientCapabilities.SshEnvironmentGateway["Service"]["prepare"]>[0],
+      "connectionId"
+    > & { readonly connectionId?: string },
+    readyCloudMachine: CloudMachinePreflight = readyCloudMachineThroughPrimary,
+    grants: SshPairingGrants = sshPairingGrants,
+  ) {
+    yield* preflightCloudMachine(input.target.alias, readyCloudMachine);
+    const progressOptions: DesktopSshPreparationOptions = {
+      ...(input.installation === undefined ? {} : { installation: input.installation }),
+      ...(input.penNodeId === undefined ? {} : { penNodeId: input.penNodeId }),
+      ...(input.onHostAnswered === undefined ? {} : { onHostAnswered: input.onHostAnswered }),
+      ...(input.onPreparationProgress === undefined
+        ? {}
+        : { onPreparationProgress: input.onPreparationProgress }),
+      ...(input.attemptContext === undefined ? {} : { attemptContext: input.attemptContext }),
+    };
+    let preparedAttachmentId: string | undefined;
+    const bearerToken = input.bearerToken;
+    if (bearerToken !== undefined) {
+      const bootstrap = yield* ensureDesktopSshRuntime(
+        bridge,
+        input.target,
+        false,
+        progressOptions,
+      );
+      if ("type" in bootstrap) return yield* sshRuntimePendingError(bootstrap.pending);
+      if (bridge.supportsSshPreparationPhases === true)
+        preparedAttachmentId = bootstrap.attachmentId;
+
+      const descriptor = yield* Effect.tryPromise({
+        try: () => bridge.fetchSshEnvironmentDescriptor(bootstrap.httpBaseUrl),
+        catch: sshPreparationFailure,
+      }).pipe(withSshConnectionTiming("descriptor"));
+      if (descriptor.environmentId !== input.expectedEnvironmentId) {
+        return yield* new ConnectionBlockedError({
+          reason: "configuration",
+          detail: `That host reaches ${descriptor.label}, a different machine. Add it as its own environment instead.`,
+        });
+      }
+      const prepared = {
+        bootstrap,
+        bearerToken,
+        verifiedEndpoint: { httpBaseUrl: bootstrap.httpBaseUrl, descriptor },
+      };
+
+      const endpointVerified = yield* Deferred.make<
+        ExecutionEnvironmentDescriptor,
+        ConnectionAttemptError
+      >();
+      const authorization =
+        input.authorize === undefined
+          ? undefined
+          : yield* input
+              .authorize(prepared, (descriptor) => Deferred.succeed(endpointVerified, descriptor))
+              .pipe(
+                Effect.tapCause((cause) => Deferred.failCause(endpointVerified, cause)),
+                Effect.result,
+                Effect.forkScoped,
+              );
+      const verified =
+        authorization === undefined
+          ? undefined
+          : yield* Deferred.await(endpointVerified).pipe(Effect.result);
+      const savedCredentialRejected =
+        verified?._tag === "Failure" && isExplicitSshCredentialRejection(verified.failure);
+      if (verified?._tag === "Failure" && !savedCredentialRejected) return yield* verified.failure;
+      const verifiedDescriptor = verified?._tag === "Success" ? verified.success : descriptor;
+      const grantKey = pairingGrantKey(verifiedDescriptor, bootstrap.target);
+      const secureStore = desktopSshPairingGrantStore(bridge);
+      const persisted =
+        secureStore === undefined
+          ? undefined
+          : yield* secureStore
+              .load(
+                input.connectionId ??
+                  `ssh:${descriptor.environmentId}:${sshTargetKey(bootstrap.target)}`,
+                bearerToken,
+                grantKey,
+              )
+              .pipe(
+                Effect.catch(() =>
+                  Effect.logWarning(
+                    "Could not load the secure SSH pairing grant; requiring all standard scopes.",
+                  ).pipe(Effect.as(undefined)),
+                ),
+              );
+
+      const effectiveGrants =
+        secureStore === undefined
+          ? grants
+          : new Map(
+              persisted?.grant === undefined ? [] : [[persisted.grant.key, persisted.grant.scopes]],
+            );
+      const invalidate = Effect.gen(function* () {
+        if (grantKey !== undefined) grants.delete(grantKey);
+        if (persisted !== undefined) yield* persisted.invalidate;
+      });
+      const session = savedCredentialRejected
+        ? { authenticated: false, permissions: [] as readonly string[] }
+        : yield* Effect.tryPromise({
+            try: () => bridge.fetchSshSessionState(bootstrap.httpBaseUrl, bearerToken),
+            catch: (cause) => ({
+              cause,
+              revoked: /\[ssh_http:(?:401|403)\]/u.test(
+                cause instanceof Error ? cause.message : String(cause),
+              ),
+            }),
+          }).pipe(
+            Effect.catch((error) =>
+              error.revoked
+                ? invalidate.pipe(
+                    Effect.as({
+                      authenticated: false as const,
+                      permissions: [] as readonly string[],
+                    }),
+                  )
+                : Effect.fail(sshPreparationFailure(error.cause)),
+            ),
+            withSshConnectionTiming("session"),
+          );
+      if (!session.authenticated) yield* invalidate;
+
+      const granted = session.permissions ?? ("scopes" in session ? session.scopes : []) ?? [];
+      if (
+        session.authenticated &&
+        requiredSshTokenScopes(effectiveGrants, verifiedDescriptor, bootstrap.target).every(
+          (scope) => granted.includes(scope),
+        )
+      ) {
+        const authorizationResult =
+          authorization === undefined ? undefined : yield* Fiber.join(authorization);
+        if (
+          authorizationResult?._tag === "Failure" &&
+          !isExplicitSshCredentialRejection(authorizationResult.failure)
+        ) {
+          return yield* authorizationResult.failure;
+        }
+        if (authorizationResult?._tag !== "Failure") {
+          const authorized: ClientCapabilities.PreparedSshEnvironment = {
+            ...prepared,
+            ...(persisted?.grant === undefined ? {} : { sshPairingGrant: persisted.grant }),
+            verifiedEndpoint: {
+              httpBaseUrl: bootstrap.httpBaseUrl,
+              descriptor: verifiedDescriptor,
+            },
+            ...(authorizationResult?._tag === "Success"
+              ? { authorization: authorizationResult.success }
+              : {}),
+          };
+          return authorized;
+        }
+      }
+      yield* invalidate;
+      if (authorization !== undefined) yield* Fiber.interrupt(authorization);
+    }
+
+    const provisioned = yield* provisionDesktopSshEnvironment(
+      bridge,
+      input.target,
+      input.expectedEnvironmentId,
+      {
+        ...progressOptions,
+        ...(preparedAttachmentId === undefined ? {} : { preparedAttachmentId }),
+      },
+      () => Effect.void,
+      grants,
+    );
+    const prepared: ClientCapabilities.PreparedSshEnvironment = {
+      bootstrap: provisioned.bootstrap,
+      bearerToken: provisioned.bearerToken,
+      verifiedEndpoint: provisioned.verifiedEndpoint,
+      ...(provisioned.sshPairingGrant === undefined
+        ? {}
+        : { sshPairingGrant: provisioned.sshPairingGrant }),
+    };
+    return prepared;
+  },
+  Effect.scoped,
+);
+
+export function desktopOwnsSshHostConfig(
+  bridge: Pick<DesktopBridge, "getLocalEnvironmentBootstraps"> | undefined,
+  primaryHttpBaseUrl: string | null,
+) {
+  if (bridge === undefined || primaryHttpBaseUrl === null) return false;
+  try {
+    const primary = readDesktopPrimaryBootstrap(bridge);
+    return (
+      primary !== null &&
+      !primary.runningDistro &&
+      typeof primary.bootstrapToken === "string" &&
+      primary.bootstrapToken.length > 0 &&
+      primary.httpBaseUrl === primaryHttpBaseUrl
+    );
+  } catch {
+    return false;
+  }
+}
+
+const decodeSshHostResult = Schema.decodeUnknownEffect(SshHostResult);
+
+export const readDesktopSshRuntime = Effect.fn("web.connectionPlatform.ssh.runtime")(function* (
+  bridge: Pick<DesktopBridge, "getSshHostStatus" | "updateSshRuntime"> | undefined,
+  target: DesktopSshEnvironmentTarget,
+  mode?: SshRuntimeUpdateMode,
+) {
+  if (
+    bridge === undefined ||
+    (mode === undefined
+      ? typeof bridge.getSshHostStatus !== "function"
+      : typeof bridge.updateSshRuntime !== "function")
+  ) {
+    return {
+      kind: "error",
+      code: "unsupported",
+      message: "SSH runtime updates need the desktop app that owns this SSH connection.",
+    } satisfies SshHostResult;
+  }
+  return yield* Effect.tryPromise({
+    try: () =>
+      mode === undefined ? bridge.getSshHostStatus(target) : bridge.updateSshRuntime(target, mode),
+    catch: sshPreparationFailure,
+  }).pipe(
+    Effect.flatMap(decodeSshHostResult),
+    Effect.catch(() =>
+      Effect.succeed({
+        kind: "error",
+        code: "operation_failed",
+        message: `Could not read or update ntpo on ${target.alias || target.hostname}. Try again.`,
+        fix: { actor: "human", instruction: "Try again" },
+      } satisfies SshHostResult),
+    ),
+  );
+});
+
+export const desktopSshRuntimeGateway: SshRuntimeOwnerGateway = {
+  status: (target) =>
+    readDesktopSshRuntime(typeof window === "undefined" ? undefined : window.desktopBridge, target),
+  update: (target, mode) =>
+    readDesktopSshRuntime(
+      typeof window === "undefined" ? undefined : window.desktopBridge,
+      target,
+      mode,
+    ),
+};
+
+const layerCapabilities = Layer.effectContext(
+  Effect.sync(() => {
+    const presentation = ClientCapabilities.ClientPresentation.of({
+      metadata: clientMetadata(),
+    });
+    const cloudSession = ClientCapabilities.CloudSession.of({
+      identity: Effect.sync(() =>
+        Option.fromNullishOr(appAtomRegistry.get(managedRelaySessionAtom)),
+      ),
+      clerkToken: Effect.gen(function* () {
+        const session = appAtomRegistry.get(managedRelaySessionAtom);
+        if (session === null) {
+          return yield* new ConnectionBlockedError({
+            reason: "authentication",
+            detail: "Sign in to ntpo Connect to connect this environment.",
+          });
+        }
+        const token = yield* session.readClerkToken().pipe(
+          Effect.mapError(
+            (error) =>
+              new ConnectionTransientError({
+                reason: "network",
+                detail: error.message,
+              }),
+          ),
+        );
+        if (token === null) {
+          return yield* new ConnectionBlockedError({
+            reason: "authentication",
+            detail: "The ntpo Connect session is unavailable.",
+          });
+        }
+        return token;
+      }),
+    });
+    const identity = ClientCapabilities.RelayDeviceIdentity.of({
+      deviceId: Effect.succeedNone,
+    });
+    const primaryAuth = ClientCapabilities.PrimaryEnvironmentAuth.of(primaryEnvironmentAuth);
+    const ssh = ClientCapabilities.SshEnvironmentGateway.of({
+      provision: Effect.fn("web.connectionPlatform.ssh.provision")(
+        function* (target, expectedEnvironmentId, options) {
+          const bridge = window.desktopBridge;
+          if (bridge === undefined) {
+            return yield* new ConnectionBlockedError({
+              reason: "unsupported",
+              detail: "SSH environments are only available in the desktop app.",
+            });
+          }
+          return yield* provisionDesktopSshEnvironment(
+            bridge,
+            target,
+            expectedEnvironmentId,
+            options,
+          );
+        },
+      ),
+      prepare: Effect.fn("web.connectionPlatform.ssh.prepare")(function* (input) {
+        const bridge = window.desktopBridge;
+        if (bridge === undefined) {
+          return yield* new ConnectionBlockedError({
+            reason: "unsupported",
+            detail: "SSH environments are only available in the desktop app.",
+          });
+        }
+        return yield* prepareDesktopSshEnvironment(bridge, input);
+      }),
+      disconnect: Effect.fn("web.connectionPlatform.ssh.disconnect")(function* (target) {
+        const bridge = window.desktopBridge;
+        if (bridge === undefined) {
+          return;
+        }
+        yield* Effect.tryPromise({
+          try: () => bridge.disconnectSshEnvironment(target),
+          catch: (cause) =>
+            new ConnectionTransientError({
+              reason: "remote-unavailable",
+              detail: `Could not disconnect the SSH environment: ${String(cause)}`,
+            }),
+        });
+      }),
+    });
+
+    return Context.make(ClientCapabilities.CloudSession, cloudSession).pipe(
+      Context.add(ClientCapabilities.PrimaryEnvironmentAuth, primaryAuth),
+      Context.add(ClientCapabilities.PrimaryConnectionEndpoint, {
+        endpoint: Effect.gen(function* () {
+          const target = yield* Effect.try({
+            try: readPrimaryEnvironmentTarget,
+            catch: () =>
+              new ConnectionBlockedError({
+                reason: "configuration",
+                detail: "Could not resolve the primary hub endpoint.",
+              }),
+          });
+          if (target === null)
+            return yield* new ConnectionBlockedError({
+              reason: "configuration",
+              detail: "The primary hub endpoint is unavailable.",
+            });
+          return {
+            httpBaseUrl: target.target.httpBaseUrl,
+            bearerToken: yield* primaryAuth.bearerToken,
+          };
+        }),
+      }),
+      Context.add(ClientCapabilities.RelayDeviceIdentity, identity),
+      Context.add(ClientCapabilities.ClientPresentation, presentation),
+      Context.add(ClientCapabilities.SshEnvironmentGateway, ssh),
+      Context.add(ClientCapabilities.PenMembersGateway, penMembersGateway(window.desktopBridge)),
+    );
+  }),
+);
+
+const loadPrimaryConnectionRegistration = Effect.fn(
+  "web.connectionPlatform.loadPrimaryConnectionRegistration",
+)(function* (resolved: PrimaryEnvironmentTarget) {
+  const descriptor = yield* fetchRemoteEnvironmentDescriptor({
+    httpBaseUrl: resolved.target.httpBaseUrl,
+  }).pipe(
+    Effect.provide(PrimaryEnvironmentHttpLayer.layer),
+    Effect.mapError(mapRemoteEnvironmentError),
+  );
+  return new PrimaryConnectionRegistration({
+    target: new PrimaryConnectionTarget({
+      environmentId: descriptor.environmentId,
+      label: descriptor.label,
+      httpBaseUrl: resolved.target.httpBaseUrl,
+      wsBaseUrl: resolved.target.wsBaseUrl,
+    }),
+  });
+});
+
+const loadSecondaryConnectionRegistration = Effect.fn(
+  "web.connectionPlatform.loadSecondaryConnectionRegistration",
+)(function* (entry: DesktopEnvironmentBootstrap) {
+  const bootstrapToken = entry.bootstrapToken;
+  if (
+    entry.httpBaseUrl === null ||
+    entry.wsBaseUrl === null ||
+    (bootstrapToken === undefined && entry.accessToken === undefined)
+  ) {
+    return yield* new ConnectionTransientError({
+      reason: "endpoint-unavailable",
+      detail: `Desktop-local backend ${entry.id} is not ready yet.`,
+    });
+  }
+  const httpBaseUrl = entry.httpBaseUrl;
+  const wsBaseUrl = entry.wsBaseUrl;
+  const descriptor = yield* fetchRemoteEnvironmentDescriptor({ httpBaseUrl }).pipe(
+    Effect.mapError(mapRemoteEnvironmentError),
+  );
+  const issuedAtEpochMs = yield* Clock.currentTimeMillis;
+
+  const access =
+    bootstrapToken === undefined
+      ? {
+          access_token: entry.accessToken ?? "",
+          expires_in: secondsUntil(entry.accessTokenExpiresAt, issuedAtEpochMs),
+        }
+      : yield* bootstrapRemoteBearerSession({
+          httpBaseUrl,
+          credential: bootstrapToken,
+          scopes: AuthStandardClientScopes,
+          clientMetadata: clientMetadata(),
+        }).pipe(Effect.mapError(mapRemoteEnvironmentError));
+
+  const connectionId = desktopLocalConnectionId(entry.id);
+  const label = entry.label || descriptor.label;
+  return {
+    registration: new BearerConnectionRegistration({
+      target: new BearerConnectionTarget({
+        environmentId: descriptor.environmentId,
+        label,
+        connectionId,
+      }),
+      profile: new BearerConnectionProfile({
+        connectionId,
+        environmentId: descriptor.environmentId,
+        label,
+        httpBaseUrl,
+        wsBaseUrl,
+      }),
+      credential: new BearerConnectionCredential({ token: access.access_token }),
+    }),
+    expiresAtEpochMs: secondaryBearerExpiresAtEpochMs(issuedAtEpochMs, access.expires_in),
+    refreshAtEpochMs: secondaryBearerRefreshAtEpochMs(issuedAtEpochMs, access.expires_in),
+  };
+});
+
+const PLATFORM_POLL_INTERVAL = "3 seconds";
+const SECONDARY_BEARER_REFRESH_SKEW_MS = 5_000;
+
+export function secondsUntil(expiresAt: string | undefined, nowEpochMs: number): number {
+  const expiresAtEpochMs = expiresAt === undefined ? Number.NaN : Date.parse(expiresAt);
+  return Number.isFinite(expiresAtEpochMs)
+    ? Math.max(0, Math.floor((expiresAtEpochMs - nowEpochMs) / 1_000))
+    : 0;
+}
+
+function secondaryBearerExpiresAtEpochMs(
+  issuedAtEpochMs: number,
+  expiresInSeconds: number,
+): number {
+  return issuedAtEpochMs + Math.max(0, expiresInSeconds * 1_000);
+}
+
+export function secondaryBearerRefreshAtEpochMs(
+  issuedAtEpochMs: number,
+  expiresInSeconds: number,
+): number {
+  return Math.max(
+    issuedAtEpochMs,
+    secondaryBearerExpiresAtEpochMs(issuedAtEpochMs, expiresInSeconds) -
+      SECONDARY_BEARER_REFRESH_SKEW_MS,
+  );
+}
+
+interface CachedPlatformRegistration {
+  readonly signature: string;
+  readonly registration: PlatformConnectionRegistration;
+  readonly expiresAtEpochMs?: number;
+  readonly refreshAtEpochMs?: number;
+
+  readonly bootstrapToken?: string;
+}
+
+export type PrimaryEnvironmentTargetRead =
+  | {
+      readonly _tag: "Success";
+      readonly target: PrimaryEnvironmentTarget | null;
+    }
+  | {
+      readonly _tag: "Failure";
+      readonly cause: unknown;
+    };
+
+function readPrimaryEnvironmentTargetResult(
+  readTarget: () => PrimaryEnvironmentTarget | null = readPrimaryEnvironmentTarget,
+): PrimaryEnvironmentTargetRead {
+  try {
+    return { _tag: "Success", target: readTarget() };
+  } catch (cause) {
+    return { _tag: "Failure", cause };
+  }
+}
+
+export function primaryRegistrationToRetainAfterTopologyRead(
+  previous: ReadonlyMap<string, CachedPlatformRegistration>,
+  topologyRead: PrimaryEnvironmentTargetRead,
+): CachedPlatformRegistration | undefined {
+  return topologyRead._tag === "Failure" ? previous.get(PRIMARY_LOCAL_ENVIRONMENT_ID) : undefined;
+}
+
+export function canReuseCachedPlatformRegistration(
+  cached: CachedPlatformRegistration,
+  signature: string,
+  nowEpochMs: number,
+): boolean {
+  return (
+    cached.signature === signature &&
+    (cached.refreshAtEpochMs === undefined || nowEpochMs < cached.refreshAtEpochMs)
+  );
+}
+
+export function canRetainCachedPlatformRegistrationAfterRefreshFailure(
+  cached: CachedPlatformRegistration,
+  signature: string,
+  nowEpochMs: number,
+): boolean {
+  return (
+    cached.signature === signature &&
+    cached.expiresAtEpochMs !== undefined &&
+    nowEpochMs < cached.expiresAtEpochMs
+  );
+}
+
+const REJECTED_BOOTSTRAP_RETRY_INITIAL_MS = 60_000;
+const REJECTED_BOOTSTRAP_RETRY_MAX_MS = 30 * 60_000;
+
+export interface RejectedSecondaryBootstrap {
+  readonly signature: string;
+  readonly retryAtEpochMs: number;
+  readonly delayMs: number;
+}
+
+export function isRejectedSecondaryBootstrap(
+  rejected: RejectedSecondaryBootstrap | undefined,
+  signature: string,
+  nowEpochMs: number,
+): rejected is RejectedSecondaryBootstrap {
+  return (
+    rejected !== undefined &&
+    rejected.signature === signature &&
+    nowEpochMs < rejected.retryAtEpochMs
+  );
+}
+
+export function nextRejectedSecondaryBootstrap(
+  previous: RejectedSecondaryBootstrap | undefined,
+  signature: string,
+  nowEpochMs: number,
+): RejectedSecondaryBootstrap {
+  const delayMs =
+    previous?.signature === signature
+      ? Math.min(previous.delayMs * 2, REJECTED_BOOTSTRAP_RETRY_MAX_MS)
+      : REJECTED_BOOTSTRAP_RETRY_INITIAL_MS;
+  return { signature, retryAtEpochMs: nowEpochMs + delayMs, delayMs };
+}
+
+export function isRejectedBootstrapCredentialError(error: ConnectionAttemptError): boolean {
+  return error._tag === "ConnectionBlockedError" && error.reason === "authentication";
+}
+
+export function secondaryRegistrationsToRetainAfterTopologyRead(
+  previous: ReadonlyMap<string, CachedPlatformRegistration>,
+  topologyRead: DesktopSecondaryBootstrapsRead,
+  nowEpochMs: number,
+): ReadonlyMap<string, CachedPlatformRegistration> {
+  if (topologyRead._tag === "Success") {
+    return new Map();
+  }
+  return new Map(
+    [...previous].filter(
+      ([, cached]) => cached.expiresAtEpochMs !== undefined && nowEpochMs < cached.expiresAtEpochMs,
+    ),
+  );
+}
+
+const layerPlatformConnectionSource = Layer.effect(
+  PlatformConnectionSource.PlatformConnectionSource,
+  Effect.gen(function* () {
+    if (isHostedStaticApp() || isLocalEnvironmentDisabled()) {
+      return PlatformConnectionSource.PlatformConnectionSource.of({
+        registrations: Stream.empty,
+      });
+    }
+    const cacheRef = yield* Ref.make(new Map<string, CachedPlatformRegistration>());
+    const rejectedRef = yield* Ref.make(new Map<string, RejectedSecondaryBootstrap>());
+
+    const buildPlatformRegistrations = Effect.gen(function* () {
+      const previous = yield* Ref.get(cacheRef);
+      const nowEpochMs = yield* Clock.currentTimeMillis;
+      const next = new Map<string, CachedPlatformRegistration>();
+      const registrations: Array<PlatformConnectionRegistration> = [];
+
+      const primaryTopologyRead = readPrimaryEnvironmentTargetResult();
+      const retainedPrimary = primaryRegistrationToRetainAfterTopologyRead(
+        previous,
+        primaryTopologyRead,
+      );
+      if (retainedPrimary !== undefined) {
+        next.set(PRIMARY_LOCAL_ENVIRONMENT_ID, retainedPrimary);
+        registrations.push(retainedPrimary.registration);
+      }
+
+      if (primaryTopologyRead._tag === "Failure") {
+        yield* Effect.logWarning("Could not read the primary environment topology.", {
+          cause: primaryTopologyRead.cause,
+        });
+      } else if (primaryTopologyRead.target !== null) {
+        const primaryTarget = primaryTopologyRead.target;
+        const signature = `primary|${primaryTarget.target.httpBaseUrl}|${primaryTarget.target.wsBaseUrl}`;
+        const cached = previous.get(PRIMARY_LOCAL_ENVIRONMENT_ID);
+        if (
+          cached !== undefined &&
+          canReuseCachedPlatformRegistration(cached, signature, nowEpochMs)
+        ) {
+          next.set(PRIMARY_LOCAL_ENVIRONMENT_ID, cached);
+          registrations.push(cached.registration);
+        } else {
+          const built = yield* loadPrimaryConnectionRegistration(primaryTarget).pipe(
+            Effect.tapError((error) =>
+              Effect.logWarning("Could not discover the primary environment.", { error }),
+            ),
+            Effect.option,
+          );
+          if (Option.isSome(built)) {
+            const cacheEntry = { signature, registration: built.value };
+            next.set(PRIMARY_LOCAL_ENVIRONMENT_ID, cacheEntry);
+            registrations.push(built.value);
+          }
+        }
+      }
+
+      const topologyRead = readDesktopSecondaryBootstrapsResult();
+      for (const [id, cached] of secondaryRegistrationsToRetainAfterTopologyRead(
+        previous,
+        topologyRead,
+        nowEpochMs,
+      )) {
+        next.set(id, cached);
+        registrations.push(cached.registration);
+      }
+
+      if (topologyRead._tag === "Failure") {
+        yield* Effect.logWarning("Could not read the desktop-local backend topology.", {
+          cause: topologyRead.cause,
+        });
+      } else {
+        const rejected = yield* Ref.get(rejectedRef);
+        const nextRejected = new Map<string, RejectedSecondaryBootstrap>();
+        for (const bootstrap of topologyRead.bootstraps) {
+          const endpointSignature = `${bootstrap.httpBaseUrl}|${bootstrap.wsBaseUrl}`;
+          const credential = bootstrap.bootstrapToken ?? bootstrap.accessToken;
+          const signature = `${endpointSignature}|${credential ?? ""}`;
+          const cached = previous.get(bootstrap.id);
+
+          if (
+            cached !== undefined &&
+            cached.bootstrapToken === credential &&
+            canReuseCachedPlatformRegistration(cached, endpointSignature, nowEpochMs)
+          ) {
+            next.set(bootstrap.id, cached);
+            registrations.push(cached.registration);
+            continue;
+          }
+          const previouslyRejected = rejected.get(bootstrap.id);
+          if (isRejectedSecondaryBootstrap(previouslyRejected, signature, nowEpochMs)) {
+            nextRejected.set(bootstrap.id, previouslyRejected);
+            if (
+              cached !== undefined &&
+              canRetainCachedPlatformRegistrationAfterRefreshFailure(
+                cached,
+                endpointSignature,
+                nowEpochMs,
+              )
+            ) {
+              next.set(bootstrap.id, cached);
+              registrations.push(cached.registration);
+            }
+            continue;
+          }
+          const built = yield* loadSecondaryConnectionRegistration(bootstrap).pipe(
+            Effect.tapError((error) =>
+              Effect.logWarning("Could not connect a desktop-local backend.", {
+                id: bootstrap.id,
+                error,
+              }),
+            ),
+            Effect.tapError((error) =>
+              isRejectedBootstrapCredentialError(error)
+                ? Clock.currentTimeMillis.pipe(
+                    Effect.map((rejectedAtEpochMs) =>
+                      nextRejected.set(
+                        bootstrap.id,
+                        nextRejectedSecondaryBootstrap(
+                          previouslyRejected,
+                          signature,
+                          rejectedAtEpochMs,
+                        ),
+                      ),
+                    ),
+                  )
+                : Effect.void,
+            ),
+            Effect.option,
+          );
+          if (Option.isSome(built)) {
+            const cacheEntry = {
+              signature: endpointSignature,
+              ...(credential === undefined ? {} : { bootstrapToken: credential }),
+              ...built.value,
+            };
+            next.set(bootstrap.id, cacheEntry);
+            registrations.push(built.value.registration);
+          } else if (
+            cached !== undefined &&
+            canRetainCachedPlatformRegistrationAfterRefreshFailure(
+              cached,
+              endpointSignature,
+              nowEpochMs,
+            )
+          ) {
+            next.set(bootstrap.id, cached);
+            registrations.push(cached.registration);
+          }
+        }
+        yield* Ref.set(rejectedRef, nextRejected);
+      }
+
+      yield* Ref.set(cacheRef, next);
+      return registrations as ReadonlyArray<PlatformConnectionRegistration>;
+    }).pipe(Effect.provide(FetchHttpClient.layer));
+
+    return PlatformConnectionSource.PlatformConnectionSource.of({
+      registrations: Stream.tick(PLATFORM_POLL_INTERVAL).pipe(
+        Stream.mapEffect(() => buildPlatformRegistrations),
+      ),
+    });
+  }),
+);
+const layerEnvironmentOwnedDataCleanup = Layer.succeed(
+  Persistence.EnvironmentOwnedDataCleanup,
+  Persistence.EnvironmentOwnedDataCleanup.of({
+    clear: Effect.fn("Persistence.EnvironmentOwnedDataCleanup.clear")(function (environmentId) {
+      return Effect.sync(() => {
+        disposeNtpoBotEnvironment(environmentId);
+        clearComposerDraftsEnvironment(environmentId);
+      });
+    }),
+  }),
+);
+const layerRpcRequestObserver = Layer.succeed(
+  EnvironmentRpcRequestObserver,
+  EnvironmentRpcRequestObserver.of({
+    observe: Effect.fnUntraced(function* ({ environmentId, environmentLabel, method }) {
+      return yield* Effect.sync(() => {
+        nextObservedRpcRequestId += 1;
+        const requestId = `${environmentId}:${nextObservedRpcRequestId}`;
+        trackRpcRequestSent(requestId, method, `${method} · ${environmentLabel}`);
+        return Effect.sync(() => {
+          acknowledgeRpcRequest(requestId);
+        });
+      });
+    }),
+  }),
+);
+
+type ConnectionPlatformLayerSource =
+  | typeof ConnectionStorage.layer
+  | typeof layerConnectivity
+  | typeof layerWakeups
+  | typeof layerCapabilities
+  | typeof layerPlatformConnectionSource
+  | typeof layerEnvironmentOwnedDataCleanup
+  | typeof layerRpcRequestObserver;
+
+export const layer: Layer.Layer<
+  Layer.Success<ConnectionPlatformLayerSource>,
+  Layer.Error<ConnectionPlatformLayerSource>,
+  Layer.Services<ConnectionPlatformLayerSource>
+> = Layer.mergeAll(
+  ConnectionStorage.layer,
+  layerConnectivity,
+  layerWakeups,
+  layerCapabilities,
+  layerPlatformConnectionSource,
+  layerEnvironmentOwnedDataCleanup,
+  layerRpcRequestObserver,
+);

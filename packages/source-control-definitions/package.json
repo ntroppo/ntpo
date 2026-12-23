@@ -1,0 +1,24 @@
+{
+  "name": "@ntpo/source-control-definitions",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./registry": {
+      "types": "./src/registry.ts",
+      "import": "./src/registry.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ntpo/source-control-azure-devops": "workspace:*",
+    "@ntpo/source-control-bitbucket": "workspace:*",
+    "@ntpo/source-control-core": "workspace:*",
+    "@ntpo/source-control-cursor-origin": "workspace:*",
+    "@ntpo/source-control-forgejo": "workspace:*",
+    "@ntpo/source-control-gitcafe": "workspace:*",
+    "@ntpo/source-control-github": "workspace:*",
+    "@ntpo/source-control-gitlab": "workspace:*"
+  }
+}

@@ -1,0 +1,105 @@
+diff --git a/lib/windowsConoutConnection.js b/lib/windowsConoutConnection.js
+--- a/lib/windowsConoutConnection.js
++++ b/lib/windowsConoutConnection.js
+@@ -49,7 +49,7 @@
+  * shutting down the worker and sockets. The timer will be reset if a new data event comes in after
+  * the timer has started.
+  */
+-var FLUSH_DATA_INTERVAL = 1000;
++var FLUSH_DATA_INTERVAL = 100;
+ var ConoutConnection = /** @class */ (function () {
+     function ConoutConnection(_conoutPipeName, _useConptyDll) {
+         var _this = this;
+@@ -63,7 +63,11 @@
+             conoutPipeName: _conoutPipeName
+         };
+         var scriptPath = __dirname.replace('node_modules.asar', 'node_modules.asar.unpacked');
+-        this._worker = new worker_threads_1.Worker((0, path_1.join)(scriptPath, 'worker/conoutSocketWorker.js'), { workerData: workerData });
++        // Node's watch mode reports dependencies through worker messages.
++        // Keep the host's watch environment out of this protocol worker.
++        var workerEnv = Object.assign({}, process.env);
++        delete workerEnv.WATCH_REPORT_DEPENDENCIES;
++        this._worker = new worker_threads_1.Worker((0, path_1.join)(scriptPath, 'worker/conoutSocketWorker.js'), { workerData: workerData, env: workerEnv, execArgv: [] });
+         this._worker.on('message', function (message) {
+             switch (message) {
+                 case 1 /* ConoutWorkerMessage.READY */:
+@@ -111,7 +115,13 @@
+         if (this._drainTimeout) {
+             clearTimeout(this._drainTimeout);
+         }
+-        this._drainTimeout = setTimeout(function () { return _this._destroySocket(); }, FLUSH_DATA_INTERVAL);
++        this._drainDataSeq = (this._drainDataSeq || 0) + 1;
++        this._drainTimeout = setTimeout(function () {
++            var seq = _this._drainDataSeq;
++            setImmediate(function () {
++                if (_this._drainDataSeq === seq) _this._destroySocket();
++            });
++        }, FLUSH_DATA_INTERVAL);
+     };
+     ConoutConnection.prototype._destroySocket = function () {
+         return __awaiter(this, void 0, void 0, function () {
+diff --git a/lib/windowsPtyAgent.js b/lib/windowsPtyAgent.js
+--- a/lib/windowsPtyAgent.js
++++ b/lib/windowsPtyAgent.js
+@@ -20,7 +20,7 @@
+  * shutting down the socket. The timer will be reset if a new data event comes in after the timer
+  * has started.
+  */
+-var FLUSH_DATA_INTERVAL = 1000;
++var FLUSH_DATA_INTERVAL = 100;
+ var CONNECTION_TIMEOUT = 5000;
+ var defaultWindowsPtyAgentOptions = {
+     connectionTimeout: CONNECTION_TIMEOUT,
+@@ -227,15 +227,33 @@
+             return Promise.resolve([]);
+         }
+         return new Promise(function (resolve) {
+-            var agent = (0, child_process_1.fork)(path.join(__dirname, 'conpty_console_list_agent'), [_this._innerPid.toString()]);
++            // Node's watch mode sends its own messages over the helper's IPC channel.
++            var agentEnv = Object.assign({}, process.env);
++            delete agentEnv.WATCH_REPORT_DEPENDENCIES;
++            var settled = false;
++            var finish = function (list) {
++                if (settled) return;
++                settled = true;
++                clearTimeout(timeout);
++                resolve(list);
++            };
++            var agent = (0, child_process_1.fork)(path.join(__dirname, 'conpty_console_list_agent'), [_this._innerPid.toString()], { env: agentEnv, execArgv: [], windowsHide: true });
+             agent.on('message', function (message) {
+-                clearTimeout(timeout);
+-                resolve(message.consoleProcessList);
++                if (!message || !Array.isArray(message.consoleProcessList)) {
++                    return;
++                }
++                finish(message.consoleProcessList);
++            });
++            agent.on('error', function () {
++                finish([_this._innerPid]);
++            });
++            agent.on('close', function () {
++                finish([_this._innerPid]);
+             });
+             var timeout = setTimeout(function () {
+                 // Something went wrong, just send back the shell PID
+                 agent.kill();
+-                resolve([_this._innerPid]);
++                finish([_this._innerPid]);
+             }, 5000);
+         });
+     };
+@@ -268,7 +286,13 @@
+         if (this._closeTimeout) {
+             clearTimeout(this._closeTimeout);
+         }
+-        this._closeTimeout = setTimeout(function () { return _this._cleanUpProcess(); }, FLUSH_DATA_INTERVAL);
++        this._flushDataSeq = (this._flushDataSeq || 0) + 1;
++        this._closeTimeout = setTimeout(function () {
++            var seq = _this._flushDataSeq;
++            setImmediate(function () {
++                if (_this._flushDataSeq === seq) _this._cleanUpProcess();
++            });
++        }, FLUSH_DATA_INTERVAL);
+     };
+     WindowsPtyAgent.prototype._cleanUpProcess = function () {
+         if (this._useConptyDll) {

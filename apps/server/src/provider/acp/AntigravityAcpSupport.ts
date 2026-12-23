@@ -1,0 +1,606 @@
+import {
+  ANTIGRAVITY_DEFAULT_MODEL,
+  type AntigravityAuthMethod,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+  PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
+  type ProviderSendTurnInput,
+  type RuntimeMode,
+} from "@ntpo/contracts";
+import * as HostProcess from "@ntpo/shared/HostProcess";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Predicate from "effect/Predicate";
+import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as EffectAcpErrors from "effect-acp/errors";
+import type * as EffectAcpSchema from "effect-acp/compat";
+
+import {
+  makeAntigravityStderrHandler,
+  makeAntigravityStdoutTransform,
+} from "../antigravityAuthSupport.ts";
+import * as AcpSessionRuntime from "@ntpo/provider-acp/server/AcpSessionRuntime";
+import {
+  acpPermissionDisposition,
+  unknownRecord,
+  type AcpRuntimePolicy,
+} from "@ntpo/provider-acp/server/clientPolicy";
+import type { AcpSessionModeState } from "@ntpo/provider-acp/server/runtimeModel";
+import { NTPO_MCP_TOOL_NAMES } from "@ntpo/shared/ntpoMcpToolPresentation";
+import packageJson from "../../../package.json" with { type: "json" };
+import { normalizeAntigravitySessionUpdate } from "./AntigravityProtocol.ts";
+
+export interface AntigravityAcpRuntimeInput extends Omit<
+  AcpSessionRuntime.AcpSessionRuntimeOptions,
+  | "authMethodId"
+  | "authenticateEagerly"
+  | "cancelBehavior"
+  | "clientCapabilities"
+  | "clientInfo"
+  | "onStderr"
+  | "resumeMethod"
+  | "sessionMeta"
+  | "transformSessionUpdate"
+  | "transformStdout"
+> {
+  readonly processEnvironment?: NodeJS.ProcessEnv;
+  readonly sessionEnvironment?: NodeJS.ProcessEnv | undefined;
+  readonly sessionLaunch?: unknown;
+  readonly agentDeviceEnvironment?: Readonly<Record<string, string>>;
+  readonly childProcessSpawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
+  readonly onAuthorizationUrl?: (url: string) => Effect.Effect<void, EffectAcpErrors.AcpError>;
+  /** Serve `fs/read_text_file` for runtimes whose native reader is not qualified. */
+  readonly clientFileReads?: boolean;
+  /** The installed version, known before `initialize`; it picks the file reader. */
+  readonly runtimeVersion?: string | null;
+  /** Conversational sessions only; helpers and probes leave the system prompt untouched. */
+  readonly sessionSystemPromptAppend?: string;
+  readonly authMethod?: AntigravityAuthMethod;
+}
+
+function parseAntigravityVersion(version: string | null | undefined) {
+  const match = /^(?:v|agy_acp_server_)?(\d+)\.(\d+)\.(\d+)/.exec(version?.trim() ?? "");
+  return match === null ? undefined : [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+function compareVersions(left: ReadonlyArray<number>, right: ReadonlyArray<number>) {
+  for (let index = 0; index < 3; index++) {
+    const difference = (left[index] ?? 0) - (right[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
+}
+
+/**
+ * 1.4.2 through 1.4.5 create or overwrite skills/system/run-workflow/SKILL.md in the workspace
+ * unless `run_workflow` is disabled. Older builds offer the tool and leave the file alone.
+ */
+function antigravityWritesRunWorkflowSkill(version: string | null | undefined): boolean {
+  const parsed = parseAntigravityVersion(version);
+  return (
+    parsed !== undefined &&
+    compareVersions(parsed, [1, 4, 2]) >= 0 &&
+    compareVersions(parsed, [1, 4, 5]) <= 0
+  );
+}
+
+/**
+ * Releases ntpo qualified for native range reads and linked video. On 1.4.5 the client-read path
+ * sends a whole file to serve one line, and the native reader keeps diff edits.
+ */
+export function isQualifiedAntigravityRelease(version: string | null | undefined): boolean {
+  return version?.trim() === "1.4.5";
+}
+
+// `agy acp` 1.5.1 offers every model to every ACP client; older runtimes allowlist editors.
+export const OPEN_MODEL_ACCESS_RELEASE = [1, 5, 1] as const;
+// `agy acp` 1.5.0 steers a running turn with the next prompt; the 1.4 harness queues it.
+const PROMPT_STEERING_RELEASE = [1, 5, 0] as const;
+
+/**
+ * Appended to Antigravity's native system prompt on ntpo MCP sessions: calling `agy`'s native
+ * `schedule` tool leaves an `in_progress` timer alive and can hold `session/prompt` open after
+ * the reply finishes, blocking queued ntpo messages and remote reports.
+ */
+export const ANTIGRAVITY_NTPO_SYSTEM_PROMPT_APPEND =
+  'Do not call your native `schedule` tool for timers or recurring jobs: it holds your ACP turn open and blocks queued NTPO messages and remote reports. Use NTPO\'s `schedule.create` (`ntpo_call {path:"schedule.create", args:{...}}`) instead, then end your turn.';
+
+export const antigravitySteersWithPrompt = (
+  initializeResult: EffectAcpSchema.InitializeResponse,
+) => {
+  const parsed = parseAntigravityVersion(initializeResult.agentInfo?.version);
+  return parsed !== undefined && compareVersions(parsed, PROMPT_STEERING_RELEASE) >= 0;
+};
+
+/** Whether a runtime that reported its version serves ntpo, not only allowlisted editors. */
+export const antigravityServesNtpo = (version: string) => {
+  const parsed = parseAntigravityVersion(version);
+  return parsed === undefined || compareVersions(parsed, OPEN_MODEL_ACCESS_RELEASE) >= 0;
+};
+
+/**
+ * 1.4.5 appends `systemPrompt.append` to its system instructions on new, load and resume, and
+ * keeps none of it between processes, so every activation sends it again.
+ */
+const antigravityAppendsSystemPrompt = (initializeResult: EffectAcpSchema.InitializeResponse) => {
+  if (isQualifiedAntigravityRelease(initializeResult.agentInfo?.version)) return true;
+  const extension = initializeResult.agentCapabilities?._meta?.antigravity;
+  return (
+    Predicate.isObject(extension) &&
+    Predicate.isObject(extension.systemPrompt) &&
+    extension.systemPrompt.append === true
+  );
+};
+
+export function antigravitySessionMeta(
+  initializeResult: EffectAcpSchema.InitializeResponse,
+  systemPromptAppend?: string,
+): EffectAcpSchema.NewSessionRequest["_meta"] | undefined {
+  const antigravity = {
+    ...(antigravityWritesRunWorkflowSkill(initializeResult.agentInfo?.version)
+      ? { disabledTools: ["run_workflow"] }
+      : {}),
+    ...(systemPromptAppend !== undefined && antigravityAppendsSystemPrompt(initializeResult)
+      ? { systemPrompt: { append: systemPromptAppend } }
+      : {}),
+  };
+  return Object.keys(antigravity).length === 0 ? undefined : { antigravity };
+}
+
+export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(function* (
+  input: AntigravityAcpRuntimeInput,
+): Effect.fn.Return<
+  AcpSessionRuntime.AcpSessionRuntime["Service"],
+  EffectAcpErrors.AcpError,
+  SecureRandom.SecureRandom | Scope.Scope
+> {
+  const context = yield* Layer.build(
+    AcpSessionRuntime.layer({
+      ...input,
+      authMethodId: input.authMethod ?? "oauth-personal",
+      authenticateEagerly: true,
+      resumeMethod: "resume",
+      cancelBehavior: "wait-for-prompt",
+      cancelTimeout: input.cancelTimeout ?? "2 seconds",
+      clientInfo: { name: "ntpo", title: "NTPO", version: packageJson.version },
+      sessionMeta: (initializeResult) =>
+        antigravitySessionMeta(initializeResult, input.sessionSystemPromptAppend),
+      clientCapabilities: {
+        // Advertising writes swaps the agent's diff edits for whole-file client_edit_file.
+        fs: {
+          readTextFile:
+            input.clientFileReads === true && !isQualifiedAntigravityRelease(input.runtimeVersion),
+          writeTextFile: false,
+        },
+        terminal: false,
+      },
+      transformStdout: makeAntigravityStdoutTransform(
+        input.onAuthorizationUrl ? { onAuthorizationUrl: input.onAuthorizationUrl } : {},
+      ),
+      onStderr: makeAntigravityStderrHandler(
+        input.onAuthorizationUrl ? { onAuthorizationUrl: input.onAuthorizationUrl } : {},
+      ),
+      transformSessionUpdate: normalizeAntigravitySessionUpdate,
+    }).pipe(
+      Layer.provide(
+        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, input.childProcessSpawner),
+      ),
+    ),
+  );
+  return yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(Effect.provide(context));
+});
+
+export function antigravityPermissionMode(runtimeMode: RuntimeMode): string {
+  switch (runtimeMode) {
+    case "full-access":
+      return "yolo";
+    case "auto-accept-edits":
+      return "auto_edit";
+    case "auto":
+      return "auto";
+    case "approval-required":
+      return "default";
+  }
+}
+
+export function antigravitySessionMode(
+  modeId: string,
+  modeState: AcpSessionModeState | undefined,
+): string {
+  if (modeId === "auto")
+    return modeState?.availableModes.some((mode) => mode.id === "auto") === true
+      ? "auto"
+      : "default";
+  return modeId === "yolo" || modeId === "auto_edit" ? "default" : modeId;
+}
+
+const ANTIGRAVITY_NTPO_MCP_TITLE = /^Run mcp_ntpo_(?<tool>[A-Za-z0-9_]+)\??$/;
+
+// call_mcp_tool is the one call whose rawInput names a server and tool; in every other call
+// rawInput is the tool's own arguments.
+const ANTIGRAVITY_PROXIED_MCP_TITLE = /^MCP Tool (?<tool>[A-Za-z0-9_]+)\??$/;
+
+function isAntigravityNtpoMcpRequest(request: EffectAcpSchema.RequestPermissionRequest): boolean {
+  const title = request.toolCall.title?.trim() ?? "";
+  const rawInput = unknownRecord(request.toolCall.rawInput);
+  const proxiedTool = ANTIGRAVITY_PROXIED_MCP_TITLE.exec(title)?.groups?.tool;
+  if (proxiedTool !== undefined) {
+    return (
+      rawInput?.ServerName === "ntpo" &&
+      rawInput.ToolName === proxiedTool &&
+      NTPO_MCP_TOOL_NAMES.has(proxiedTool)
+    );
+  }
+  if (typeof rawInput?.CommandLine === "string") return false;
+  const tool = ANTIGRAVITY_NTPO_MCP_TITLE.exec(title)?.groups?.tool;
+  return tool !== undefined && NTPO_MCP_TOOL_NAMES.has(tool);
+}
+
+export function antigravityPermissionDisposition(
+  policy: AcpRuntimePolicy,
+  request: EffectAcpSchema.RequestPermissionRequest,
+) {
+  const disposition = acpPermissionDisposition(policy, request);
+  if (disposition === "deny") return "deny";
+  if (
+    (policy.runtimeMode === "auto" || policy.runtimeMode === "auto-accept-edits") &&
+    (policy.approvalPolicy === undefined || policy.approvalPolicy === "never") &&
+    isAntigravityNtpoMcpRequest(request)
+  )
+    return "allow";
+  return policy.runtimeMode === "auto" ? "ask" : disposition;
+}
+
+export function antigravityRuntimeModeForSessionMode(modeId: string): RuntimeMode | undefined {
+  switch (modeId) {
+    case "yolo":
+      return "full-access";
+    case "auto_edit":
+      return "auto-accept-edits";
+    case "auto":
+      return "auto";
+    case "default":
+      return "approval-required";
+    default:
+      return undefined;
+  }
+}
+
+export function antigravityModelOptions(
+  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
+) {
+  const model = configOptions.find((option) => option.id === "model");
+  if (model?.type !== "select") return [];
+  return model.options.flatMap((entry) => ("value" in entry ? [entry] : entry.options));
+}
+
+/** Runtime 1.4 reports thinking as its own option; 1.3 encoded it in the model ID. */
+export function antigravityThinkingConfig(
+  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption> | null | undefined,
+) {
+  const option = configOptions?.find((candidate) => candidate.category === "thought_level");
+  return option?.type === "select" ? option : undefined;
+}
+
+/**
+ * Runtime 1.4 lists `gemini-3.8-flash` where 1.3 listed `gemini-3.8-flash-high`. The agent
+ * still accepts the old IDs, so pass them through; the current model may have no thinking option.
+ */
+function legacyAntigravityFamily(
+  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
+  model: string,
+) {
+  return antigravityModelOptions(configOptions)
+    .map((option) => option.value)
+    .filter((family) => model.startsWith(`${family}-`))
+    .toSorted((left, right) => right.length - left.length)[0];
+}
+
+function resolveAntigravityModel(input: {
+  readonly configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>;
+  readonly model: string | null | undefined;
+  readonly defaultModel?: string | undefined;
+}): string | undefined {
+  const modelConfig = input.configOptions.find((option) => option.id === "model");
+  const current = modelConfig?.type === "select" ? modelConfig.currentValue : undefined;
+  if (input.model && input.model !== ANTIGRAVITY_DEFAULT_MODEL) return input.model;
+  const options = antigravityModelOptions(input.configOptions);
+  return input.defaultModel &&
+    (options.some((option) => option.value === input.defaultModel) ||
+      legacyAntigravityFamily(input.configOptions, input.defaultModel) !== undefined)
+    ? input.defaultModel
+    : current;
+}
+
+/** Never replace a saved selection with the default returned by a cold resume. */
+export const applyAntigravityAcpModelSelection = Effect.fn("applyAntigravityAcpModelSelection")(
+  function* <E>(input: {
+    readonly runtime: Pick<
+      AcpSessionRuntime.AcpSessionRuntime["Service"],
+      "getConfigOptions" | "setModel" | "setConfigOption"
+    >;
+    readonly model: string | null | undefined;
+    readonly defaultModel?: string | undefined;
+    readonly mapError: (cause: EffectAcpErrors.AcpError) => E;
+  }): Effect.fn.Return<string | undefined, E> {
+    const configOptions = yield* input.runtime.getConfigOptions;
+    const modelConfig = configOptions.find((option) => option.id === "model");
+    const current = modelConfig?.type === "select" ? modelConfig.currentValue : undefined;
+    const resolved = resolveAntigravityModel({
+      configOptions,
+      model: input.model,
+      defaultModel: input.defaultModel,
+    });
+    const explicit = Boolean(input.model) && input.model !== ANTIGRAVITY_DEFAULT_MODEL;
+    if (resolved === undefined || (!explicit && resolved === current)) return current;
+    const options = antigravityModelOptions(configOptions);
+    const legacyFamily = options.some((option) => option.value === resolved)
+      ? undefined
+      : legacyAntigravityFamily(configOptions, resolved);
+    if (legacyFamily !== undefined) {
+      yield* input.runtime
+        .setConfigOption("model", resolved, { allowUnlistedValue: true })
+        .pipe(Effect.mapError(input.mapError));
+      return legacyFamily;
+    }
+    if (!options.some((option) => option.value === resolved)) {
+      return yield* Effect.fail(
+        input.mapError(
+          EffectAcpErrors.AcpRequestError.invalidParams(
+            `Antigravity model '${resolved}' is unavailable for this Google account. Select an available model.`,
+          ),
+        ),
+      );
+    }
+    yield* input.runtime.setModel(resolved).pipe(Effect.mapError(input.mapError));
+    return resolved;
+  },
+);
+
+const IMAGE_MIME_TYPES = new Set(["image/bmp", "image/jpeg", "image/png", "image/webp"]);
+const AUDIO_MIME_TYPES = new Set([
+  "audio/aac",
+  "audio/flac",
+  "audio/mp3",
+  "audio/mpeg",
+  "audio/mp4",
+  "audio/m4a",
+  "audio/x-m4a",
+  "audio/ogg",
+  "audio/wav",
+  "audio/x-wav",
+  "audio/webm",
+]);
+const ANTIGRAVITY_MAX_AUDIO_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+// The agent inlines linked video bytes into one model request, so keep it under the inline limit.
+const ANTIGRAVITY_MAX_VIDEO_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+
+/**
+ * Only Gemini takes video. The evidence is the session's resolved model, so an account default
+ * counts once the agent reports it; opaque ids such as `agy-model` need a Gemini display name.
+ */
+function antigravityModelAcceptsVideo(
+  model: { readonly id: string; readonly name: string | undefined } | undefined,
+): boolean {
+  return model !== undefined && (/^gemini-/i.test(model.id) || /^gemini\b/i.test(model.name ?? ""));
+}
+const TEXT_MIME_TYPES = new Set([
+  "application/json",
+  "application/ld+json",
+  "application/javascript",
+  "application/typescript",
+  "application/xml",
+  "application/yaml",
+  "application/x-yaml",
+  "application/x-sh",
+]);
+const TEXT_FILE_EXTENSIONS = new Set([
+  ".txt",
+  ".md",
+  ".mdx",
+  ".json",
+  ".jsonl",
+  ".yaml",
+  ".yml",
+  ".toml",
+  ".xml",
+  ".csv",
+  ".tsv",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+  ".ts",
+  ".tsx",
+  ".html",
+  ".css",
+  ".scss",
+  ".less",
+  ".py",
+  ".rs",
+  ".go",
+  ".java",
+  ".kt",
+  ".swift",
+  ".c",
+  ".h",
+  ".cc",
+  ".cpp",
+  ".hpp",
+  ".cs",
+  ".rb",
+  ".php",
+  ".sh",
+  ".bash",
+  ".zsh",
+  ".sql",
+  ".graphql",
+  ".svelte",
+  ".vue",
+  ".log",
+  ".diff",
+  ".patch",
+  ".ini",
+  ".conf",
+]);
+const ANTIGRAVITY_MAX_TEXT_ATTACHMENT_BYTES = 1024 * 1024;
+const MAX_TOTAL_ATTACHMENT_BYTES = PROVIDER_SEND_TURN_MAX_FILE_BYTES;
+
+export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(function* (input: {
+  readonly input: ProviderSendTurnInput["input"];
+  readonly attachments: ProviderSendTurnInput["attachments"];
+  readonly resolveAttachmentPath: (
+    attachment: NonNullable<ProviderSendTurnInput["attachments"]>[number],
+  ) => string | null;
+  readonly promptCapabilities: EffectAcpSchema.AgentCapabilities["promptCapabilities"];
+  /** Linked video needs a runtime whose `resource_link` handling is qualified and a Gemini model. */
+  readonly agentVersion?: string | undefined;
+  readonly currentModel?: { readonly id: string; readonly name: string | undefined } | undefined;
+}): Effect.fn.Return<
+  ReadonlyArray<EffectAcpSchema.ContentBlock>,
+  EffectAcpErrors.AcpError,
+  FileSystem.FileSystem | Path.Path
+> {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  // The agent runs on this host.
+  const platform = yield* HostProcess.Platform;
+  const blocks: Array<EffectAcpSchema.ContentBlock> = [];
+  const text = input.input?.trim();
+  if (text) blocks.push({ type: "text", text });
+  let totalBytes = 0;
+
+  for (const attachment of input.attachments ?? []) {
+    const isPastedText =
+      attachment.type === "file" &&
+      "source" in attachment &&
+      attachment.source?._tag === "pasted-text";
+    // The text already carries the path; keep folded pastes lazy so agents can search without embedding the whole file.
+    const mimeType = attachment.mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+    const image = attachment.type === "image" && IMAGE_MIME_TYPES.has(mimeType);
+    const audio = attachment.type === "file" && AUDIO_MIME_TYPES.has(mimeType);
+    const pdf = attachment.type === "file" && mimeType === "application/pdf";
+    const video =
+      attachment.type === "file" &&
+      mimeType === "video/mp4" &&
+      isQualifiedAntigravityRelease(input.agentVersion) &&
+      // The agent turns a file URI into a path with unquote(urlparse(uri).path), which drops
+      // Windows drives and UNC hosts. Keep the saved path there until Google fixes it.
+      platform !== "win32" &&
+      antigravityModelAcceptsVideo(input.currentModel);
+    const textFile =
+      attachment.type === "file" &&
+      (mimeType.startsWith("text/") ||
+        TEXT_MIME_TYPES.has(mimeType) ||
+        TEXT_FILE_EXTENSIONS.has(path.extname(attachment.name).toLowerCase()));
+    const isPathOnly =
+      (attachment.type === "image" && (!image || input.promptCapabilities?.image !== true)) ||
+      (attachment.type === "file" &&
+        (isPastedText ||
+          (audio
+            ? input.promptCapabilities?.audio !== true
+            : pdf || textFile
+              ? input.promptCapabilities?.embeddedContext !== true
+              : !video)));
+    const attachmentPath = input.resolveAttachmentPath(attachment);
+    if (!attachmentPath) {
+      return yield* EffectAcpErrors.AcpRequestError.invalidParams(
+        `Invalid attachment '${attachment.name}'.`,
+      );
+    }
+    const info = yield* fileSystem
+      .stat(attachmentPath)
+      .pipe(
+        Effect.mapError(() =>
+          EffectAcpErrors.AcpRequestError.invalidParams(
+            `Could not read attachment '${attachment.name}'.`,
+          ),
+        ),
+      );
+    if (info.type !== "File") {
+      return yield* EffectAcpErrors.AcpRequestError.invalidParams(
+        `Could not read attachment '${attachment.name}'.`,
+      );
+    }
+    if (isPathOnly) continue;
+    const size = Number(info.size);
+    const limit = image
+      ? PROVIDER_SEND_TURN_MAX_IMAGE_BYTES
+      : audio
+        ? ANTIGRAVITY_MAX_AUDIO_ATTACHMENT_BYTES
+        : pdf
+          ? MAX_TOTAL_ATTACHMENT_BYTES
+          : video
+            ? ANTIGRAVITY_MAX_VIDEO_ATTACHMENT_BYTES
+            : ANTIGRAVITY_MAX_TEXT_ATTACHMENT_BYTES;
+    if (
+      attachment.type === "file" &&
+      (size > limit || totalBytes + size > MAX_TOTAL_ATTACHMENT_BYTES)
+    ) {
+      continue;
+    }
+    totalBytes += size;
+    if (size > limit || totalBytes > MAX_TOTAL_ATTACHMENT_BYTES) {
+      return yield* EffectAcpErrors.AcpRequestError.invalidParams(
+        `Image '${attachment.name}' is too large. Antigravity accepts images up to 10 MiB and 50 MiB of native attachments per message.`,
+      );
+    }
+    const uri = yield* path.toFileUrl(attachmentPath).pipe(
+      Effect.map((url) => url.href),
+      Effect.mapError(() =>
+        EffectAcpErrors.AcpRequestError.invalidParams(`Invalid attachment '${attachment.name}'.`),
+      ),
+    );
+    if (pdf || video) {
+      blocks.push({ type: "resource_link", uri, name: attachment.name, mimeType, size });
+      continue;
+    }
+    const bytes = yield* fileSystem.stream(attachmentPath, { bytesToRead: limit + 1 }).pipe(
+      Stream.runCollect,
+      Effect.map((chunks) => Buffer.concat(chunks)),
+      Effect.mapError(() =>
+        EffectAcpErrors.AcpRequestError.invalidParams(
+          `Could not read attachment '${attachment.name}'.`,
+        ),
+      ),
+    );
+    totalBytes += bytes.length - size;
+    if (bytes.length > limit || totalBytes > MAX_TOTAL_ATTACHMENT_BYTES) {
+      return yield* EffectAcpErrors.AcpRequestError.invalidParams(
+        `Attachment '${attachment.name}' changed while being read and is too large.`,
+      );
+    }
+    if (image) {
+      blocks.push({ type: "image", data: Buffer.from(bytes).toString("base64"), mimeType });
+    } else if (audio) {
+      blocks.push({ type: "audio", data: Buffer.from(bytes).toString("base64"), mimeType });
+    } else {
+      const encoding =
+        bytes[0] === 0xff && bytes[1] === 0xfe
+          ? "UTF-16LE"
+          : bytes[0] === 0xfe && bytes[1] === 0xff
+            ? "UTF-16BE"
+            : "UTF-8";
+      const decoded = Option.liftThrowable((data: Uint8Array) =>
+        new TextDecoder(encoding, { fatal: true }).decode(data),
+      )(bytes);
+      // Other encodings and binary data stay path-only so the agent reads them with its own tools.
+      if (Option.isNone(decoded) || decoded.value.includes("\0")) {
+        totalBytes -= bytes.length;
+        continue;
+      }
+      blocks.push({ type: "resource", resource: { uri, mimeType, text: decoded.value } });
+    }
+  }
+  if (blocks.length === 0) {
+    return yield* EffectAcpErrors.AcpRequestError.invalidParams(
+      "A turn requires text or supported attachments.",
+    );
+  }
+  return blocks;
+});

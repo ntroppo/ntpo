@@ -1,0 +1,256 @@
+import { composerFileLinksToPlainText } from "@ntpo/shared/composerInlineTokens";
+import { discardComposerDraft } from "../../lib/discardComposerDraft";
+import { assistantCitationsToPlainText } from "@ntpo/shared/assistantCitations";
+import { replaceComposerContextReferences } from "@ntpo/shared/composerContextReferences";
+import { SquarePenIcon, XIcon } from "~/components/solar";
+import {
+  memo,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
+import type { EnvironmentProject } from "@ntpo/client-runtime/state/shell";
+import { useShallow } from "zustand/react/shallow";
+import { cn } from "~/lib/utils";
+import { resolveSidebarRowAccessibility } from "../Sidebar.logic";
+import { useResearchLocale } from "~/research/i18n";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import {
+  composerDraftHasUserContent,
+  DraftId,
+  useComposerDraftStore,
+  type ComposerThreadDraftState,
+  type DraftSessionState,
+} from "../../composerDraftStore";
+import { useGlobalAgentStore } from "../../globalAgentStore";
+import { sidebarFolderName } from "../Sidebar.logic";
+
+const SidebarDraftRow = memo(function SidebarDraftRow(props: {
+  draftId: DraftId;
+  composer: ComposerThreadDraftState;
+  project: EnvironmentProject | null;
+  projectDisplayName: string | null;
+  isActive: boolean;
+  onNavigate: (draftId: DraftId) => void;
+  onDiscard: (draftId: DraftId) => void;
+  onContextMenu: (draftId: DraftId, position: { x: number; y: number }) => void;
+}) {
+  const { composer, draftId, onContextMenu, onDiscard, onNavigate } = props;
+  const ko = useResearchLocale() === "ko";
+  const folder = props.project?.isScratch
+    ? ko
+      ? "프로젝트 없음"
+      : "Without project"
+    : (props.projectDisplayName ?? sidebarFolderName(props.project?.workspaceRoot));
+  const promptPreview =
+    assistantCitationsToPlainText(
+      composerFileLinksToPlainText(
+        replaceComposerContextReferences(composer.prompt, (occurrence) => occurrence.label),
+      ),
+    )
+      .trim()
+      .split("\n", 1)[0] ?? "";
+  // images mirrors persistedAttachments once rehydration finishes; before
+  // that only the persisted list is populated, hence max not sum.
+  const attachmentCount =
+    Math.max(composer.images.length, composer.persistedAttachments.length) +
+    composer.files.length +
+    composer.terminalContexts.length +
+    composer.previewAnnotations.length +
+    composer.reviewComments.length;
+  const preview =
+    promptPreview.length > 0
+      ? promptPreview
+      : `${attachmentCount} attachment${attachmentCount === 1 ? "" : "s"}`;
+  const accessibility = resolveSidebarRowAccessibility({
+    title: preview,
+    statusLabel: "Unsent draft",
+    projectDisplayName: props.projectDisplayName,
+    isActive: props.isActive,
+  });
+  const handleActivate = () => onNavigate(draftId);
+  const handleKeyDown = (event: ReactKeyboardEvent) => {
+    // Keys targeting the nested discard button belong to the button:
+    // preventDefault here would swallow Space's synthesized click and
+    // navigate instead of discarding.
+    if ((event.target as HTMLElement).closest("button")) return;
+    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      event.preventDefault();
+      const rect = event.currentTarget.getBoundingClientRect();
+      onContextMenu(draftId, { x: rect.left, y: rect.bottom });
+    } else if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onNavigate(draftId);
+    }
+  };
+  const handleContextMenu = (event: ReactMouseEvent) => {
+    event.preventDefault();
+    onContextMenu(draftId, { x: event.clientX, y: event.clientY });
+  };
+  const handleDiscard = (event: ReactMouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onDiscard(draftId);
+  };
+  return (
+    <li className="list-none py-0.5">
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <div
+              role="button"
+              tabIndex={0}
+              data-sidebar-row={`draft:${draftId}`}
+              aria-label={accessibility.label}
+              aria-current={accessibility.current}
+              data-testid="sidebar-draft-row"
+              className={cn(
+                "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left text-sidebar-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                props.isActive ? "bg-sidebar-row-active" : "hover:bg-sidebar-row-hover",
+              )}
+              onClick={handleActivate}
+              onContextMenu={handleContextMenu}
+              onKeyDown={handleKeyDown}
+            >
+              <div className="flex h-8 min-w-0 items-center gap-2 px-(--sidebar-row-content-inset) group-hover/sidebar-row:pr-8 group-focus-within/sidebar-row:pr-8 pointer-coarse:pr-8">
+                <SquarePenIcon
+                  aria-hidden
+                  className="size-3.5 shrink-0 text-sidebar-muted-foreground"
+                />
+                <span className="min-w-0 flex-1 truncate text-sm font-normal text-sidebar-foreground">
+                  {preview}
+                </span>
+                <span className="absolute right-2 top-1 flex h-6 shrink-0 items-center justify-end">
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <button
+                          type="button"
+                          aria-label={ko ? "초안 버리기" : "Discard draft"}
+                          onClick={handleDiscard}
+                          className="pointer-events-none inline-flex cursor-pointer items-center rounded-md bg-transparent px-1 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 group-hover/sidebar-row:pointer-events-auto group-hover/sidebar-row:opacity-100"
+                        >
+                          <XIcon className="size-3" />
+                        </button>
+                      }
+                    />
+                    <TooltipPopup side="top">{ko ? "초안 버리기" : "Discard draft"}</TooltipPopup>
+                  </Tooltip>
+                </span>
+              </div>
+            </div>
+          }
+        />
+        <TooltipPopup side="right">
+          <span className="line-clamp-3 text-sm wrap-anywhere">{preview}</span>
+          <span className="mt-1 block text-xs text-muted-foreground">
+            {[ko ? "초안" : "Draft", folder].filter(Boolean).join(" · ")}
+          </span>
+        </TooltipPopup>
+      </Tooltip>
+    </li>
+  );
+});
+
+interface SidebarDraftRowData {
+  draftId: DraftId;
+  session: DraftSessionState;
+  composer: ComposerThreadDraftState;
+}
+
+export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
+  projectByKey: ReadonlyMap<string, EnvironmentProject>;
+  projectDisplayNameByKey: ReadonlyMap<string, string>;
+  scopedProjectKeys: ReadonlySet<string> | null;
+  routeDraftId: string | null;
+  onNavigateToDraft: (draftId: DraftId) => void;
+  onDraftContextMenu: (draftId: DraftId, position: { x: number; y: number }) => void;
+}) {
+  const ko = useResearchLocale() === "ko";
+  const draftThreadsByThreadKey = useComposerDraftStore((store) => store.draftThreadsByThreadKey);
+  const draftsByThreadKey = useComposerDraftStore(
+    useShallow((store) =>
+      Object.fromEntries(
+        Object.keys(store.draftThreadsByThreadKey).map(
+          (key) => [key, store.draftsByThreadKey[key]] as const,
+        ),
+      ),
+    ),
+  );
+  const [frozenActive, setFrozenActive] = useState<{
+    routeDraftId: string | null;
+    row: SidebarDraftRowData | null;
+  }>({ routeDraftId: null, row: null });
+  if (frozenActive.routeDraftId !== props.routeDraftId) {
+    let row: SidebarDraftRowData | null = null;
+    if (props.routeDraftId !== null) {
+      const draftId = DraftId.make(props.routeDraftId);
+      const session = draftThreadsByThreadKey[draftId];
+      const composer = draftsByThreadKey[draftId];
+      row =
+        session && session.promotedTo == null && composer && composerDraftHasUserContent(composer)
+          ? { draftId, session, composer }
+          : null;
+    }
+    setFrozenActive({ routeDraftId: props.routeDraftId, row });
+  }
+  const globalDraftId = useGlobalAgentStore((state) => state.ref?.draftId ?? null);
+  const drafts = (() => {
+    const rows: SidebarDraftRowData[] = [];
+    for (const [draftKey, session] of Object.entries(draftThreadsByThreadKey)) {
+      if (session.promotedTo != null) {
+        continue;
+      }
+      // The global agent opens from the logo, not from the draft rows.
+      if (draftKey === globalDraftId) {
+        continue;
+      }
+      if (
+        props.scopedProjectKeys !== null &&
+        !props.scopedProjectKeys.has(`${session.environmentId}:${session.projectId}`)
+      ) {
+        continue;
+      }
+      if (draftKey === props.routeDraftId) {
+        if (frozenActive.routeDraftId === draftKey && frozenActive.row !== null) {
+          rows.push(frozenActive.row);
+        }
+        continue;
+      }
+      const composer = draftsByThreadKey[draftKey];
+      if (!composer || !composerDraftHasUserContent(composer)) {
+        continue;
+      }
+      rows.push({ draftId: DraftId.make(draftKey), session, composer });
+    }
+    rows.sort((left, right) => right.session.createdAt.localeCompare(left.session.createdAt));
+    return rows;
+  })();
+  if (drafts.length === 0) {
+    return null;
+  }
+  return (
+    <>
+      <li className="list-none px-2.5 pb-1 pt-2 text-sm text-sidebar-muted-foreground">
+        {ko ? "초안" : "Drafts"}
+      </li>
+      {drafts.map(({ composer, draftId, session }) => {
+        const projectKey = `${session.environmentId}:${session.projectId}`;
+        return (
+          <SidebarDraftRow
+            key={draftId}
+            draftId={draftId}
+            composer={composer}
+            project={props.projectByKey.get(projectKey) ?? null}
+            projectDisplayName={props.projectDisplayNameByKey.get(projectKey) ?? null}
+            isActive={draftId === props.routeDraftId}
+            onNavigate={props.onNavigateToDraft}
+            onDiscard={discardComposerDraft}
+            onContextMenu={props.onDraftContextMenu}
+          />
+        );
+      })}
+      <li aria-hidden data-testid="sidebar-draft-divider" className="h-2 list-none" />
+    </>
+  );
+});

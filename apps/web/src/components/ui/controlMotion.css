@@ -1,0 +1,89 @@
+/* Shared timing with micro/controls, measured for translated and wrapping labels. */
+@layer components {
+  :where(button:not([data-slot]):not([class*="focus-visible:"])):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+
+  .selection-track {
+    position: relative;
+    isolation: isolate;
+  }
+
+  [data-selection-indicator] {
+    pointer-events: none;
+    position: absolute;
+    left: 0;
+    z-index: -1;
+  }
+
+  [data-selection-indicator="fill"] {
+    border-radius: var(--radius-md);
+    background: var(--background);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
+  }
+
+  .dark [data-selection-indicator="fill"] {
+    background: color-mix(in oklab, var(--input) 72%, transparent);
+  }
+
+  [data-selection-indicator="line"]::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--foreground);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    [data-selection-indicator][data-slide] {
+      transition-property: transform, width;
+      transition-duration: var(--duration-enter);
+      transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+    }
+    [data-selection-indicator="line"][data-slide] {
+      transition-duration: 180ms;
+    }
+    :where(button:not([data-slot]), [data-slot="inline-button"]) {
+      transition:
+        background-color var(--duration-adjust),
+        color var(--duration-adjust),
+        border-color var(--duration-adjust);
+    }
+  }
+}
+
+[data-slot="toggle-group"][data-multiple] > [aria-pressed="true"] {
+  background-color: color-mix(in oklab, var(--info) 15%, var(--background));
+}
+[data-slot="toggle-group"][data-multiple] > [aria-pressed="false"] > [data-choice-check] {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  [data-selection-indicator] {
+    display: none;
+  }
+  .selection-track > :is([aria-selected="true"], [aria-pressed="true"]) {
+    border-bottom: 2px solid Highlight;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(
+    button,
+    [data-slot="button"],
+    [data-slot="inline-button"],
+    [data-slot="toggle"],
+    [data-slot="tabs-tab"],
+    [data-slot="checkbox"],
+    [data-slot="switch"],
+    [data-slot="switch-thumb"]
+  ) {
+    transition: none !important;
+  }
+  [data-slot="button"]:active {
+    scale: none !important;
+  }
+}

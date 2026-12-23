@@ -1,0 +1,56 @@
+# The Linux runtimes a desktop app installs on SSH hosts. Each carries the exact version of the app.
+name: ntpo SSH runtimes
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version of the app that bundles them; the checked-in version when empty
+        type: string
+        default: ""
+permissions:
+  contents: read
+jobs:
+  build:
+    name: ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      NTPO_TELEMETRY_ENABLED: "false"
+      APP_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.12.1"
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - name: Check how an SSH host is probed and set up
+        run: pnpm -C packages/ssh exec vp test run src/tunnel.windowsHost.test.ts src/runtimeProbe.glibc.test.ts --maxWorkers=1
+      - name: Build the matching runtime
+        run: |
+          if [ -n "$APP_VERSION" ]; then
+            node scripts/update-release-package-versions.ts "$APP_VERSION"
+          else
+            APP_VERSION=$(node -p 'require("./apps/server/package.json").version')
+            echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+          fi
+          pnpm exec vp run --filter ntpo build
+          pnpm exec node apps/server/scripts/cli.ts build-exe
+          pnpm exec node scripts/build-cli-archive.ts --platform linux --arch ${{ matrix.arch }} --version "$APP_VERSION" --output-dir ssh-runtime
+      - name: Install it on real SSH hosts, from the oldest supported Ubuntu to a current one
+        run: bash .github/scripts/verify-ssh-install.sh "$APP_VERSION" "$PWD/ssh-runtime"
+      # A cache, because the artifact storage quota is shared by the whole account and fills up.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ssh-runtime-${{ github.run_id }}-${{ matrix.arch }}
+          path: ssh-runtime
+          enableCrossOsArchive: true

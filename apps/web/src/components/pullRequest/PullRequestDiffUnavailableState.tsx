@@ -1,0 +1,70 @@
+import type { ScopedThreadRef, SourceControlProviderKind } from "@ntpo/contracts";
+import { ExternalLinkIcon, TriangleAlertIcon } from "~/components/solar";
+
+import { useOpenLink } from "~/browser/useOpenLink";
+import { getSourceControlPresentationForKind } from "~/sourceControlPresentation";
+
+import { Button } from "../ui/button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
+import { RefreshIcon } from "../ui/refresh-icon";
+import { describePullRequestDiffError } from "./pullRequestDiffError";
+
+export function PullRequestDiffUnavailableState({
+  error,
+  provider,
+  url,
+  threadRef,
+  onRetry,
+}: {
+  error: string;
+  provider: SourceControlProviderKind;
+  url: string;
+  threadRef: ScopedThreadRef | null;
+  onRetry: () => void;
+}) {
+  const openLink = useOpenLink(threadRef);
+  const { providerName, terminology } = getSourceControlPresentationForKind(provider);
+  const { title, description } = describePullRequestDiffError(
+    error,
+    providerName,
+    terminology.singular,
+  );
+
+  return (
+    <Empty size="compact" className="min-h-full" role="status">
+      <div className="flex size-11 items-center justify-center rounded-full bg-warning-surface text-warning">
+        <TriangleAlertIcon aria-hidden className="size-5" />
+      </div>
+      <EmptyHeader>
+        <EmptyTitle>{title}</EmptyTitle>
+        <EmptyDescription>{description}</EmptyDescription>
+      </EmptyHeader>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button size="sm" variant="default" onClick={onRetry}>
+          <RefreshIcon />
+          Try again
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          render={<a href={url} target="_blank" rel="noopener noreferrer" />}
+          onClick={(event) => {
+            event.preventDefault();
+            void openLink(url, { event }).catch(console.error);
+          }}
+        >
+          <ExternalLinkIcon aria-hidden />
+          Open on {providerName}
+        </Button>
+      </div>
+      <section className="w-full max-w-lg text-xs text-muted-foreground">
+        <h3 className="mx-auto w-fit rounded-sm -outline-offset-2 font-medium">
+          Technical details
+        </h3>
+        <pre className="scrollbar-gutter-both mt-3 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-muted/40 p-3 text-left font-mono text-xs">
+          {error}
+        </pre>
+      </section>
+    </Empty>
+  );
+}

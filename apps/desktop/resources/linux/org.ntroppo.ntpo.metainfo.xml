@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.ntroppo.ntpo</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>ntpo</name>
+  <summary>Human-led research agent workspace</summary>
+  <developer id="org.ntroppo">
+    <name>ntroppo</name>
+  </developer>
+  <description>
+    <p>
+      ntpo is a human-led research agent workspace.
+    </p>
+  </description>
+  <launchable type="desktop-id">ntpo.desktop</launchable>
+  <icon type="stock">ntpo</icon>
+  <provides>
+    <binary>ntpo</binary>
+  </provides>
+  <categories>
+    <category>Science</category>
+  </categories>
+  <url type="homepage">https://github.com/ntroppo/ntpo</url>
+  <url type="bugtracker">https://github.com/ntroppo/ntpo/issues</url>
+</component>

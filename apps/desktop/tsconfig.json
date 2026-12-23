@@ -1,0 +1,23 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "types": ["node", "electron"],
+    "lib": ["ESNext", "DOM", "esnext.disposable"]
+  },
+  "include": [
+    "src",
+    "../server/src/research/workbench/*.ts",
+    "../../packages/research-workbench-core/src/*.ts",
+    "vite.config.ts",
+    "scripts/dev-electron-pack.ts",
+    "scripts/dev-electron-restart.ts",
+    "../../scripts/lib",
+    "../../packages/ssh/src"
+  ],
+  "exclude": [
+    "../server/src/research/workbench/*.test.ts",
+    "../../packages/research-workbench-core/src/*.test.ts",
+    "../../packages/ssh/src/**/*.test.ts"
+  ]
+}

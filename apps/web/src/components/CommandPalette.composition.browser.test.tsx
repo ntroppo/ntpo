@@ -1,0 +1,488 @@
+import "~/index.css";
+import { GTProvider } from "gt-react";
+import { initializeI18n } from "../i18n/initializeI18n";
+import chinese from "../i18n/translations/zh.json";
+import spanish from "../i18n/translations/es.json";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+import { DEFAULT_RESOLVED_KEYBINDINGS } from "@ntpo/shared/keybindings";
+import { DEFAULT_CLIENT_SETTINGS } from "@ntpo/contracts/settings";
+import { AuthOrchestrationOperateScope, AuthSourceControlWriteScope } from "@ntpo/contracts";
+import { act, render } from "../../test/render";
+import { CommandPalette } from "./CommandPalette";
+import { openCommandPalette } from "../commandPaletteBus";
+import { primaryServerKeybindingsAtom } from "../state/server";
+import { sourceControlEnvironment } from "../state/sourceControl";
+import { AsyncResult } from "effect/reactivity";
+
+const scopes = vi.hoisted(() => ({
+  denied: undefined as string | undefined,
+  sourceControl: undefined as unknown,
+  showSettings: false,
+  lookupRepository: vi.fn(),
+  createNew: vi.fn(),
+  ssh: false,
+}));
+const setup = (deniedScope?: string, sourceControl?: unknown) => {
+  scopes.ssh = false;
+  scopes.createNew.mockReset();
+  scopes.denied = deniedScope;
+  scopes.sourceControl = sourceControl;
+  scopes.showSettings = false;
+};
+const githubAvailable = {
+  versionControlSystems: [],
+  sourceControlProviders: [
+    {
+      kind: "github",
+      label: "GitHub",
+      status: "available",
+      version: { _tag: "None" },
+      installHint: "Install GitHub CLI",
+      detail: { _tag: "None" },
+      auth: {
+        status: "authenticated",
+        account: { _tag: "Some", value: "demo" },
+        host: { _tag: "None" },
+        detail: { _tag: "None" },
+      },
+    },
+  ],
+};
+
+vi.mock("~/state/registeredSshHosts", async (original) => ({
+  ...(await original<typeof import("~/state/registeredSshHosts")>()),
+  useRegisteredSshHosts: () => ({ enabled: false, aliases: [], data: null }),
+}));
+vi.mock("@effect/atom-react", async (original) => ({
+  ...(await original<typeof import("@effect/atom-react")>()),
+  useAtomValue: (atom: unknown) =>
+    atom === primaryServerKeybindingsAtom ? DEFAULT_RESOLVED_KEYBINDINGS : [],
+}));
+vi.mock("../hooks/useTheme", () => ({
+  useRenderedAppearance: () => "light",
+  useTheme: () => ({ theme: "ntpo-chat", resolvedTheme: "light", appearanceMode: "light" }),
+}));
+vi.mock("../hooks/useCustomThemes", () => ({ useCustomThemes: () => [] }));
+vi.mock("../hooks/useEnvironmentTheme", () => ({ useEnvironmentThemeDefinitions: () => [] }));
+vi.mock("../hooks/useSettings", async (original) => ({
+  ...(await original<typeof import("../hooks/useSettings")>()),
+  useClientSettings: () => DEFAULT_CLIENT_SETTINGS,
+}));
+vi.mock("../hooks/useScratchProject", () => ({
+  useScratchProject: () => ({ scratchEnvironmentId: () => null }),
+}));
+vi.mock("../hooks/useNewProject", () => ({ useNewProject: () => scopes.createNew }));
+vi.mock("../hooks/useHandleNewThread", () => ({
+  useHandleNewThread: () => ({
+    activeDraftThread: null,
+    activeThread: null,
+    defaultProjectRef: null,
+    handleNewThread: async () => undefined,
+  }),
+  useNewThreadHandler: () => async () => undefined,
+}));
+vi.mock("../hooks/useOpenPanelPullRequestUrl", () => ({ useOpenPanelPullRequestUrl: () => null }));
+vi.mock("../connection/useDesktopLocalBootstraps", () => ({ useDesktopLocalBootstraps: () => [] }));
+vi.mock("../state/use-atom-command", () => ({
+  // The add-project destination step starts a clone and follows its project id.
+  useAtomCommand: () => async () => ({ _tag: "Success", value: { projectId: "project-cloned" } }),
+}));
+vi.mock("../state/use-atom-query-runner", () => ({
+  useAtomQueryRunner: (family: unknown) =>
+    family === sourceControlEnvironment.repository
+      ? scopes.lookupRepository
+      : async () => ({ _tag: "Success", value: undefined }),
+}));
+vi.mock("../state/environments", async (original) => ({
+  ...(await original<typeof import("../state/environments")>()),
+  useEnvironments: () => ({
+    environments: [
+      {
+        environmentId: "local",
+        label: "Local",
+        connection: { phase: "connected" },
+        entry: { target: { _tag: "PrimaryConnectionTarget" } },
+        serverConfig: {
+          environment: {
+            platform: { os: "linux" },
+            capabilities: { projectCloneTracking: true, namedProjectParent: true },
+          },
+          settings: { addProjectBaseDirectory: "/workspace/" },
+          newProjectsRoot: "/workspace/",
+        },
+      },
+      ...(scopes.ssh
+        ? [
+            {
+              environmentId: "remote",
+              label: "compute",
+              connection: { phase: "connected" },
+              entry: { target: { _tag: "SshConnectionTarget" } },
+              serverConfig: {
+                environment: {
+                  platform: { os: "linux" },
+                  capabilities: { namedProjectParent: true },
+                },
+                settings: {},
+                newProjectsRoot: "/remote/",
+              },
+            },
+          ]
+        : []),
+    ],
+  }),
+  usePrimaryEnvironmentId: () => "local",
+  useEnvironmentProviders: () => new Map(),
+}));
+vi.mock("../state/entities", async (original) => ({
+  ...(await original<typeof import("../state/entities")>()),
+  useProjects: () => [],
+  useThreadShells: () => [],
+  useServerConfigs: () => new Map(),
+  waitForProject: async () => undefined,
+}));
+vi.mock("../state/queries", async (original) => ({
+  ...(await original<typeof import("../state/queries")>()),
+  useThreadSearch: (_environmentIds: unknown, query: string) => ({
+    matches: [],
+    query,
+    isPending: false,
+  }),
+}));
+vi.mock("../state/session", async (original) => ({
+  ...(await original<typeof import("../state/session")>()),
+  useEnvironmentScope: (_environmentId: unknown, scope: string) => scope !== scopes.denied,
+  readEnvironmentScope: () => true,
+}));
+vi.mock("../state/filesystem", async (original) => ({
+  ...(await original<typeof import("../state/filesystem")>()),
+  useFilesystemReadAccess: () => ({ canReadFiles: true, isPending: false, error: null }),
+}));
+vi.mock("../state/query", async (original) => ({
+  ...(await original<typeof import("../state/query")>()),
+  useEnvironmentQuery: () => ({ data: scopes.sourceControl, isLoading: false }),
+}));
+vi.mock("./settings/useAvailableSettingsSearchItems", () => ({
+  useAvailableSettingsSearchItems: () =>
+    scopes.showSettings
+      ? [
+          {
+            id: "diff-color-scheme",
+            title: "Diff colors",
+            to: "/settings/appearance",
+            searchTerms: ["colorblind"],
+          },
+        ]
+      : [],
+}));
+
+// The real palette and Base UI input must agree that confirming composition is typing.
+describe.each(["repository", "folder", "destination"] as const)("add-project %s", (step) => {
+  it.each([
+    { isComposing: true, keyCode: 13 },
+    { isComposing: false, keyCode: 229 },
+  ])("keeps Enter in the input during composition: %j", async (composition) => {
+    setup();
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+    await act(() => openCommandPalette({ open: "add-project" }));
+    await page.getByText(step === "folder" ? "Local folder" : "Git URL", { exact: true }).click();
+    const input = () => page.getByRole("combobox");
+    if (step === "destination") {
+      await input().fill("https://example.com/team/project.git");
+      await userEvent.keyboard("{Enter}");
+    }
+    const value = step === "repository" ? "https://example.com/team/計画.git" : "/workspace/計画";
+    await input().fill(value);
+    const event = new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+      ...composition,
+    });
+    await act(() => input().element().dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(false);
+    await expect.element(input()).toHaveValue(value);
+    if (step === "repository") {
+      await userEvent.keyboard("{Enter}");
+      await expect.element(input()).toHaveValue("/workspace/計画");
+    } else {
+      await userEvent.keyboard("{Enter}");
+      await expect.element(page.getByRole("combobox")).not.toBeInTheDocument();
+    }
+  });
+});
+
+it.each([
+  { step: "folder", source: "Local folder", keys: "", description: /^(?!.*(Ctrl|⌘)).*Add.*Enter/ },
+  {
+    step: "highlighted folder",
+    source: "Local folder",
+    keys: "{ArrowDown}",
+    description: /Add.*(Ctrl|⌘) Enter/,
+  },
+  { step: "repository", source: "Git URL", keys: "", description: /Continue.*Enter/ },
+  { step: "new project", source: "New project", keys: "", description: /Create.*Enter/ },
+  {
+    step: "permission-blocked folder",
+    source: "Local folder",
+    keys: "",
+    deniedScope: AuthOrchestrationOperateScope,
+    description: "This connection cannot add projects.",
+  },
+  {
+    step: "permission-blocked destination",
+    source: "Git URL",
+    keys: "https://example.com/team/project.git{Enter}",
+    deniedScope: AuthSourceControlWriteScope,
+    description: "This connection needs permission to write source control and add projects.",
+  },
+])(
+  "tells screen readers how to submit the $step step",
+  async ({ source, keys, deniedScope, description }) => {
+    setup(deniedScope);
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+    await act(() => openCommandPalette({ open: "add-project" }));
+    await page.getByText(source, { exact: true }).click();
+    if (keys) await userEvent.keyboard(keys);
+    await expect.element(page.getByRole("combobox")).toHaveAccessibleDescription(description);
+  },
+);
+
+it("keeps the caret in place when an edit briefly makes the folder path not a path", async () => {
+  setup();
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openCommandPalette({ open: "add-project" }));
+  await page.getByText("Local folder", { exact: true }).click();
+  const input = () => page.getByRole("combobox");
+  await input().fill("/workspace/project");
+  await userEvent.keyboard("{Home}{ArrowRight}{Backspace}");
+  await expect.element(input()).toHaveValue("workspace/project");
+  await userEvent.keyboard("/");
+  await expect.element(input()).toHaveValue("/workspace/project");
+  await userEvent.keyboard("w");
+  await expect.element(input()).toHaveValue("/wworkspace/project");
+});
+
+it("keeps a child search open on a composing Escape", async () => {
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+  await userEvent.keyboard("{Control>}p{/Control}");
+  const palette = () => page.getByTestId("command-palette");
+  await expect.element(palette()).toHaveAttribute("data-palette-mode", "files");
+  // The empty picker's input is disabled; the guard is on keydown, not on the field.
+  const input = page.getByPlaceholder("Search files…", { exact: true });
+
+  for (const composition of [
+    { key: "Escape", isComposing: true, keyCode: 27 },
+    { key: "Escape", isComposing: false, keyCode: 229 },
+  ]) {
+    const event = new KeyboardEvent("keydown", {
+      ...composition,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(() => input.element().dispatchEvent(event));
+    expect(event.defaultPrevented, JSON.stringify(composition)).toBe(false);
+    await expect.element(palette()).toHaveAttribute("data-palette-mode", "files");
+  }
+
+  const escape = new KeyboardEvent("keydown", {
+    key: "Escape",
+    keyCode: 27,
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(() => input.element().dispatchEvent(escape));
+  await expect.element(palette()).toHaveAttribute("data-palette-mode", "command");
+});
+
+it("moves focus from the Git URL input to its enabled submit button on Tab", async () => {
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openCommandPalette({ open: "add-project" }));
+  await page.getByText("Git URL", { exact: true }).click();
+  await page.getByRole("combobox").fill("https://example.com/team/project.git");
+  const submit = page.getByRole("button", { name: "Continue (Enter)" });
+  await expect.element(submit).toBeEnabled();
+  await userEvent.keyboard("{Tab}");
+  await expect.element(submit).toHaveFocus();
+});
+
+it("tabs through the new project's folder to its Create button", async () => {
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openCommandPalette({ open: "add-project" }));
+  await page.getByText("New project", { exact: true }).click();
+  await page.getByRole("combobox").fill("demo-tab-order");
+  const create = page.getByRole("button", { name: /^Create \(/ });
+  await expect.element(create).toBeEnabled();
+  await userEvent.keyboard("{Tab}");
+  await expect.element(page.getByRole("button", { name: "Browse" })).toHaveFocus();
+  await userEvent.keyboard("{Tab}");
+  await expect.element(create).toHaveFocus();
+});
+
+it("tells screen readers whether a new project will be published", async () => {
+  setup(undefined, githubAvailable);
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openCommandPalette({ open: "add-project" }));
+  await page.getByText("New project", { exact: true }).click();
+  await page.getByRole("combobox").fill("demo-project");
+  const option = page.getByRole("option", { name: /Create private repository/ });
+  await expect.element(option).toHaveAttribute("aria-checked", "false");
+  await option.click();
+  await expect.element(option).toHaveAttribute("aria-checked", "true");
+});
+
+it("shows settings in the UI language and matches both localized names and English keywords", async () => {
+  setup();
+  using _locale = {
+    [Symbol.dispose]() {
+      initializeI18n(() => {});
+    },
+  };
+  scopes.showSettings = true;
+  try {
+    await using _screen = await render(
+      <GTProvider locale="es" translations={{ es: spanish }}>
+        <CommandPalette>{null}</CommandPalette>
+      </GTProvider>,
+    );
+    await act(() => openCommandPalette());
+    const input = page.getByRole("combobox");
+    for (const query of ["Colores de diferencias", "Diff colors", "diff col", "colorblind"]) {
+      await input.fill(query);
+      await expect.element(page.getByText("Colores de diferencias", { exact: true })).toBeVisible();
+      await expect.element(page.getByText("Ajustes", { exact: true })).toBeVisible();
+      await expect.element(page.getByText("Ajustes · Apariencia", { exact: true })).toBeVisible();
+    }
+  } finally {
+    setup();
+  }
+});
+
+it("translates the add-project source picker and keeps English search aliases", async () => {
+  setup();
+  using _locale = {
+    [Symbol.dispose]() {
+      initializeI18n(() => {});
+    },
+  };
+  await using _screen = await render(
+    <GTProvider locale="zh" translations={{ zh: chinese }}>
+      <CommandPalette>{null}</CommandPalette>
+    </GTProvider>,
+  );
+  await act(() => openCommandPalette({ open: "add-project" }));
+  await expect.element(page.getByRole("button", { name: "返回", exact: true })).toBeVisible();
+  const input = page.getByPlaceholder("搜索…", { exact: true });
+  for (const label of ["来源", "新建项目", "本地文件夹", "Git 地址", "选择", "返回", "关闭"]) {
+    await expect.element(page.getByText(label, { exact: true })).toBeVisible();
+  }
+  for (const query of ["本地文件夹", "Local folder"]) {
+    await input.fill(query);
+    await expect.element(page.getByText("本地文件夹", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Git 地址", { exact: true })).not.toBeInTheDocument();
+  }
+});
+
+it("keeps the source list visible after a dismissed repository lookup succeeds", async () => {
+  setup(undefined, githubAvailable);
+  const repository = AsyncResult.success({
+    provider: "github",
+    nameWithOwner: "example/slow",
+    url: "https://github.com/example/slow",
+    sshUrl: "git@github.com:example/slow.git",
+  });
+  const lookup = Promise.withResolvers<typeof repository>();
+  scopes.lookupRepository.mockReset().mockReturnValue(lookup.promise);
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openCommandPalette({ open: "add-project" }));
+  await page.getByRole("option", { name: /^GitHub repository/ }).click();
+  await page.getByRole("combobox").fill("example/slow");
+  await userEvent.keyboard("{Enter}");
+  expect(scopes.lookupRepository).toHaveBeenCalledOnce();
+  await page.getByRole("combobox").fill("");
+  await userEvent.keyboard("{Backspace}");
+  const sources = page.getByText("Git URL", { exact: true });
+  await expect.element(sources).toBeVisible();
+
+  await act(async () => {
+    lookup.resolve(repository);
+    await lookup.promise;
+  });
+  expect(sources.element()).toBeVisible();
+});
+
+it("confirms an existing parent before sending the named project to that computer", async () => {
+  setup(undefined, {
+    sourceControlProviders: [],
+    versionControlSystems: [],
+    parentPath: "/data/files",
+    entries: [],
+  });
+  scopes.createNew.mockResolvedValue(true);
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openCommandPalette({ open: "add-project" }));
+  await page.getByText("New project", { exact: true }).click();
+  await page.getByRole("combobox").fill("analysis");
+  await page.getByRole("button", { name: "Browse" }).click();
+  const path = page.getByRole("textbox", { name: "Folder path" });
+  await path.fill("/data/files");
+  const confirm = page.getByRole("button", { name: "Use this folder" });
+  await expect.element(confirm).toBeDisabled();
+  await userEvent.keyboard("{Enter}");
+  expect(scopes.createNew).not.toHaveBeenCalled();
+  await expect.element(confirm).toBeEnabled();
+  await expect
+    .element(
+      page
+        .getByRole("dialog", { name: "Choose parent folder" })
+        .getByText("/data/files/analysis", { exact: true }),
+    )
+    .toBeVisible();
+  await confirm.click();
+  await expect.element(page.getByText("/data/files/analysis", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /^Create \(/ }).click();
+  expect(scopes.createNew).toHaveBeenCalledWith({
+    environmentId: "local",
+    parentDirectory: "/data/files",
+    name: "analysis",
+    publishTo: null,
+  });
+});
+
+it("resets the parent directory when switching a named project to SSH", async () => {
+  setup(undefined, { ...githubAvailable, parentPath: "/data", entries: [] });
+  scopes.ssh = true;
+  scopes.createNew.mockResolvedValue(true);
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openCommandPalette({ open: "add-project" }));
+  await page.getByRole("option").first().click();
+  await page.getByText("New project", { exact: true }).click();
+  await page.getByRole("combobox").first().fill("analysis");
+  await page.getByRole("button", { name: "Browse" }).click();
+  await page.getByRole("button", { name: "Use this folder" }).click();
+  await expect.element(page.getByText("/data/analysis", { exact: true })).toBeVisible();
+  const publish = page.getByRole("option", { name: /Create private repository/ });
+  await publish.click();
+  await expect.element(publish).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("combobox", { name: "Computer" }).click();
+  await page.getByRole("option", { name: /SSH · compute/ }).click();
+  await expect.element(page.getByText("/remote/analysis", { exact: true })).toBeVisible();
+  await expect.element(publish).toHaveAttribute("aria-checked", "false");
+  await page.getByRole("button", { name: /^Create / }).click();
+  expect(scopes.createNew).toHaveBeenCalledExactlyOnceWith({
+    environmentId: "remote",
+    name: "analysis",
+    publishTo: null,
+  });
+});
+
+it("lists only clone sources that are ready and points the rest to Source control settings", async () => {
+  setup(undefined, githubAvailable);
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openCommandPalette({ open: "add-project" }));
+  await expect.element(page.getByText("GitHub repository", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Set up another Git host", { exact: true })).toBeVisible();
+  expect(page.getByText("GitLab repository", { exact: true }).query()).toBeNull();
+});

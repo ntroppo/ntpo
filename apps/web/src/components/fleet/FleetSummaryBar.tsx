@@ -1,0 +1,119 @@
+import { useAtomValue } from "@effect/atom-react";
+import { fleetSshConfigScopes, type FleetSnapshot } from "@ntpo/client-runtime/state/fleet";
+import { useResearchLocale } from "~/research/i18n";
+import { fleetPageEnvironmentsAtom } from "~/state/fleet";
+import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import { cn } from "../../lib/utils";
+import { ClaudeAI, OpenAI } from "../Icons";
+import { paneIsWorking, paneNeedsAttention, useDeviceTasks } from "./deviceTasks";
+import { fleetConsoleTelemetryAtom } from "./fleetConsoleTelemetry";
+import { fleetHostRows, quotaRows } from "./fleetTelemetry";
+
+function quotaToneClass(peak: number): string {
+  if (peak >= 95) return "text-heat-burning";
+  if (peak >= 80) return "text-heat-hot";
+  if (peak >= 60) return "text-heat-warm";
+  return "text-muted-foreground";
+}
+
+export function FleetSummaryBar({ snapshot }: { readonly snapshot: FleetSnapshot }) {
+  const ko = useResearchLocale() === "ko";
+  const tasks = useDeviceTasks();
+  const telemetry = useAtomValue(fleetConsoleTelemetryAtom);
+  const environments = useAtomValue(fleetPageEnvironmentsAtom);
+  const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
+
+  let tmuxAttention = 0;
+  let tmuxWorking = 0;
+  for (const device of tasks.devices.values()) {
+    if (device.kind !== "list") continue;
+    for (const pane of device.panes) {
+      if (paneNeedsAttention(pane)) tmuxAttention++;
+      else if (paneIsWorking(pane)) tmuxWorking++;
+    }
+  }
+
+  const attentionCount = snapshot.totals.attention + tmuxAttention;
+  const workingCount = snapshot.totals.running + tmuxWorking;
+
+  const scopes = fleetSshConfigScopes(environments);
+  const primaryScope = primaryEnvironmentId === null ? undefined : scopes.get(primaryEnvironmentId);
+  const hostRows = fleetHostRows({
+    machines: snapshot.machines,
+    sshAliases: new Map(environments.map((env) => [env.environmentId, env.sshAliases] as const)),
+    reports: telemetry.reports,
+    primaryEnvironmentId,
+    sharedSshConfigEnvironmentIds: new Set(
+      environments.flatMap((env) =>
+        primaryScope !== undefined && scopes.get(env.environmentId) === primaryScope
+          ? [env.environmentId]
+          : [],
+      ),
+    ),
+    hidden: { routes: snapshot.hiddenRoutes, cloudAliases: snapshot.hiddenCloudAliases },
+  });
+  const quotas = quotaRows(hostRows, 2).slice(0, 2);
+
+  return (
+    <section
+      aria-label={ko ? "작업 요약" : "Work summary"}
+      className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-border/70 bg-card/60 px-3.5 py-2 text-xs tabular-nums"
+    >
+      <div className="flex items-center gap-4">
+        <span
+          className={cn(
+            "inline-flex items-center gap-1.5 font-medium",
+            attentionCount > 0 ? "text-warning-foreground" : "text-muted-foreground",
+          )}
+        >
+          <span
+            aria-hidden
+            className={cn(
+              "size-2 rounded-full",
+              attentionCount > 0 ? "bg-warning" : "bg-muted-foreground/40",
+            )}
+          />
+          {ko ? "답변 대기" : "Waiting for reply"}
+          <span className="font-semibold text-foreground">{attentionCount}</span>
+        </span>
+        <span
+          className={cn(
+            "inline-flex items-center gap-1.5 font-medium",
+            workingCount > 0 ? "text-success-foreground" : "text-muted-foreground",
+          )}
+        >
+          <span
+            aria-hidden
+            className={cn(
+              "size-2 rounded-full",
+              workingCount > 0 ? "bg-success" : "bg-muted-foreground/40",
+            )}
+          />
+          {ko ? "작업 중" : "Working"}
+          <span className="font-semibold text-foreground">{workingCount}</span>
+        </span>
+      </div>
+
+      {quotas.length > 0 ? (
+        <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1">
+          {quotas.map((quota) => {
+            const Icon = quota.driver === "claudeAgent" ? ClaudeAI : OpenAI;
+            const summary = quota.windows
+              .map((w) => `${w.label} ${Math.round(w.usedPercent)}%`)
+              .join(" · ");
+            return (
+              <span
+                key={quota.key}
+                className={cn("inline-flex items-center gap-1.5", quotaToneClass(quota.peak))}
+              >
+                <Icon className="size-3.5 shrink-0" aria-hidden />
+                <span className="font-medium text-foreground">{quota.label}</span>
+                <span>{summary}</span>
+              </span>
+            );
+          })}
+        </div>
+      ) : null}
+    </section>
+  );
+}

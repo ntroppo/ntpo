@@ -1,0 +1,39 @@
+[data-workspace-frame] {
+  --workspace-corner: 14px;
+
+  [data-app-sidebar] {
+    border-right-width: 0;
+  }
+
+  [data-workspace-page-header] {
+    background-color: var(--lg-rail, var(--sidebar));
+    background-image: var(--surface-grain);
+    background-size: var(--surface-grain-size);
+    border-bottom-color: transparent;
+  }
+
+  /* The pane moves with the sidebar gap, including during a live resize. */
+  > [data-slot="sidebar-inset"]::after {
+    content: "";
+    position: absolute;
+    inset: calc(var(--workspace-topbar-height) - 1px) 0 0;
+    z-index: 30;
+    pointer-events: none;
+    border-color: color-mix(in srgb, var(--color-chrome-divider) 50%, transparent);
+    border-top-width: 1px;
+  }
+
+  &[data-sidebar-state="expanded"] > [data-slot="sidebar-inset"]::after {
+    border-left-width: 1px;
+    border-bottom-width: 1px;
+    border-radius: var(--workspace-corner) 0 0 var(--workspace-corner);
+    /* Keep the shell tint only in the two corners outside the curved border. */
+    box-shadow: 0 0 0 var(--workspace-corner) var(--lg-rail, var(--sidebar));
+    clip-path: inset(0);
+  }
+
+  [data-app-sidebar] [data-slot="sidebar-rail"]::after {
+    top: calc(var(--workspace-topbar-height) + var(--workspace-corner));
+    bottom: var(--workspace-corner);
+  }
+}

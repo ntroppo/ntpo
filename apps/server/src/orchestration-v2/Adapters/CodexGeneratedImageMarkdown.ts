@@ -1,0 +1,29 @@
+import { appendGeneratedImageEmbeds } from "@ntpo/shared/generatedImageMarkdown";
+import { markdownImageHrefs } from "@ntpo/shared/markdownImages";
+import { parseMarkdownFileLink } from "@ntpo/shared/markdownLinks";
+import type * as Path from "effect/Path";
+import type * as CodexSchema from "effect-codex-app-server/schema";
+
+/** Append saved images only when the answer does not already render that file. */
+export function appendGeneratedImageMarkdown(
+  text: string,
+  paths: ReadonlySet<string>,
+  cwd: string,
+  path: Path.Path,
+): string {
+  const embeddedPaths = new Set(
+    markdownImageHrefs(text).flatMap((href) => {
+      const target = parseMarkdownFileLink(href);
+      return target === null ? [] : [path.resolve(cwd, target.path)];
+    }),
+  );
+  const missing = [...paths].filter(
+    (savedPath) => !embeddedPaths.has(path.resolve(cwd, savedPath)),
+  );
+  return appendGeneratedImageEmbeds(text, missing, "Generated image");
+}
+
+export type CodexImageGenerationItem = Extract<
+  CodexSchema.V2ItemCompletedNotification__ThreadItem,
+  { type: "imageGeneration" }
+>;

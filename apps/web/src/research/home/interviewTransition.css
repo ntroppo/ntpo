@@ -1,0 +1,39 @@
+/* Home composer to hypothesis interview, driven by morphInterview in interviewTransition.ts. */
+html[data-research-interview-transition]::view-transition-old(root),
+html[data-research-interview-transition]::view-transition-new(root) {
+  animation-duration: 180ms;
+}
+
+html[data-research-interview-transition]::view-transition-group(research-topic) {
+  animation-duration: 340ms;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Keep both snapshots at their own size and clip to the moving box, so text never stretches. */
+html[data-research-interview-transition]::view-transition-image-pair(research-topic) {
+  overflow: clip;
+  border-radius: var(--radius-xl);
+}
+
+html[data-research-interview-transition]::view-transition-old(research-topic),
+html[data-research-interview-transition]::view-transition-new(research-topic) {
+  height: 100%;
+  object-fit: none;
+  object-position: left top;
+  animation-duration: 200ms;
+}
+
+html[data-research-interview-transition]::view-transition-new(research-interview-body) {
+  animation: research-interview-rise 300ms 120ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+html[data-research-interview-transition]::view-transition-old(research-interview-body) {
+  animation-duration: 140ms;
+}
+
+@keyframes research-interview-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}

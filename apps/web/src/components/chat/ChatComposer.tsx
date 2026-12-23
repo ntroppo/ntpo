@@ -1,0 +1,3855 @@
+import { composerSideChatIsLocal } from "./composerSideChatPresentation";
+import { consumePasteAsTextShortcut } from "./consumePasteAsTextShortcut";
+import { useMessages } from "gt-react";
+import { useComposerTypingGuard } from "./useComposerTypingGuard";
+import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
+import {
+  composerPathOrModelReplacement,
+  selectedModelOrCustomFallback,
+} from "./composerModelMentions";
+import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
+import type { ComposerAttachmentInsertion } from "../composerAttachmentInsertion";
+import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
+import { resolveDraftRuntimeModes } from "./runtimeModeConfig";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useRightPanelStore } from "~/rightPanelStore";
+import {
+  importPastedComposerText,
+  type PastedComposerClipboard,
+  readPastedComposerClipboard,
+} from "../composerInlineTokenPaste";
+import {
+  questionAttachmentDraftId,
+  trackOpenQuestionAttachmentDraft,
+  useQuestionAttachmentPreparation,
+} from "../../questionAttachments";
+import type {
+  ChatAttachment as ContractChatAttachment,
+  ChatFileAttachment,
+  EnvironmentId,
+  ModelSelection,
+  ProjectId,
+  ProviderApprovalResponseDecision,
+  ProviderInteractionMode,
+  ResolvedKeybindingsConfig,
+  RuntimeMode,
+  RuntimeRequestId,
+  ScopedThreadRef,
+  ServerProvider,
+  ThreadId,
+} from "@ntpo/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@ntpo/contracts";
+import type { EnvironmentConnectionPresentation } from "@ntpo/client-runtime/connection";
+import { isPasteAsTextShortcut } from "@ntpo/client-runtime/text-paste";
+import { useComposerFolderDrop } from "./useComposerFolderDrop";
+import { splitTransferredFiles } from "./workspaceFileDrop";
+import { createModelSelection } from "@ntpo/shared/model";
+import { USAGE_LIMITS_COMMAND } from "@ntpo/shared/usageLimits";
+import {
+  memo,
+  type ReactNode,
+  use,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { createPortal, flushSync } from "react-dom";
+import {
+  clampCollapsedComposerCursor,
+  type ComposerTrigger,
+  type ComposerSubmissionIntent,
+  collapseExpandedComposerCursor,
+  composerRequiresModifier,
+  composerStateAtPromptEnd,
+  detectComposerTrigger,
+  expandCollapsedComposerCursor,
+  formatAssistantCitationForComposer,
+  extendReplacementRangeForTrailingSpace,
+  replaceTextRange,
+} from "../../composer-logic";
+import { composerPlaceholder } from "../../composerPlaceholder";
+import {
+  attachmentUploadGate,
+  composerSendWaitNotice,
+  useQueuedSendDelivery,
+  useSendAfterUploads,
+} from "./useSendAfterUploads";
+import {
+  deriveComposerSendState,
+  getAntigravitySendBlockReason,
+  resolveComposerInteractionMode,
+} from "../ChatView.logic";
+import {
+  dataTransferHasComposerMention,
+  makeComposerMentionDragHandlers,
+} from "./composerMentionDrag";
+import { serializeComposerImages } from "./composerImagePersistence";
+import {
+  isInsideCollapsedComposerControls,
+  isInsideRestingComposerControlScope,
+} from "./composerEventScope";
+import {
+  type ComposerFileAttachment,
+  type ComposerImageAttachment,
+  type DraftId,
+  composerFileNeedsReattach,
+  composerDraftHasUserContent,
+  composerTargetKey,
+  useComposerDraftStore,
+  useComposerThreadDraft,
+} from "../../composerDraftStore";
+import { ComposerStashBadge } from "./ComposerStashBadge";
+import { ComposerStashMenu } from "./ComposerStashMenu";
+import { useComposerTriggerState } from "./useComposerTriggerState";
+import { useComposerMenuItems } from "./useComposerMenuItems";
+import { useComposerFocusState } from "./useComposerFocusState";
+import { useComposerMultilinePrompt } from "./useComposerMultilinePrompt";
+import {
+  ComposerTasksContent,
+  ComposerTasksDrawer,
+  type ComposerTaskStep,
+  type ComposerTasksProgress,
+} from "./ComposerTasksBadge";
+import { ComposerActivityRow } from "./ComposerActivityStatus";
+import {
+  reconcileAttachmentContextReferences,
+  useRetainedContextPayloads,
+} from "./composerContextUndo";
+import type { ThreadSyncPhase } from "../../threadSync";
+import { ComposerBanner } from "./ComposerBanner";
+import { ComposerSurface } from "./ComposerSurface";
+import { notifyTerminalDuringQuestion } from "./composerSendNotices";
+import { CollapsedComposerPromptButton } from "./CollapsedComposerPromptPreview";
+import {
+  ComposerBannerStack,
+  type ComposerBannerStackContent,
+  type ComposerBannerStackItem,
+} from "./ComposerBannerStack";
+import {
+  attachmentsToReleaseOnUploadCapabilityLoss,
+  composerOtherFilesForPresentation,
+  composerInlineFileIds,
+  fileAttachmentCapabilityBlockReason,
+  fileAttachmentStagingLimit,
+  isPreviewableComposerVideo,
+  clipboardHtmlImageContent,
+  imagesToAttachBesidePastedText,
+  shouldHandleComposerAttachmentPaste,
+} from "./composerAttachmentFiles";
+import {
+  releaseAttachmentUpload,
+  releaseDraftAttachment,
+  startAttachmentUpload,
+  useAttachmentUploadStore,
+} from "../../lib/attachmentUploadQueue";
+import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import { shortcutLabelForCommand } from "../../keybindings";
+import {
+  type TerminalContextDraft,
+  type TerminalContextSelection,
+} from "../../lib/terminalContext";
+import {
+  formatComposerContextReference,
+  toKindScopedComposerContextId,
+} from "@ntpo/shared/composerContextReferences";
+import {
+  shouldUseCompactComposerPrimaryActions,
+  shouldUseCompactComposerFooter,
+  shouldUseRestingComposerLayout,
+} from "../composerFooterLayout";
+import {
+  type ComposerCitationCommentRequest,
+  type ComposerPromptEditorHandle,
+  type ComposerPromptEditorProps,
+  ComposerPromptEditor,
+} from "../ComposerPromptEditor";
+import {
+  ComposerContextActionsContext,
+  composerContextRecordsFromDraft,
+} from "../composerContextPresentation";
+import { useOpenPrLink } from "~/lib/openPullRequestLink";
+import {
+  type ComposerContextReference,
+  ensureInlineContextReferences,
+  formatInlineContextReference,
+  insertInlineContextReference,
+  inlineContextReferenceReplacement,
+} from "~/lib/composerContextReferences";
+import {
+  reviewCommentContextId,
+  reviewCommentContextReference,
+  terminalContextReference,
+  threadContextRecord,
+  threadContextReference,
+} from "~/lib/composerContextRecords";
+import {
+  composerCapabilityTargetDrivers,
+  composerComputerSetupLocation,
+  selectComposerCapability,
+  selectComposerPreviewTab,
+} from "./composerCapabilitySelection";
+import { useNavigate } from "@tanstack/react-router";
+import { copySnapshot } from "./copySnapshot";
+import { buildDraftContextClipboardFragment } from "./composerDraftContextClipboard";
+import { useThreadContextDrop, threadContextDropTargetProps } from "./threadContextDrag";
+import { droppedThreadContextRecord } from "./threadContextDrop.logic";
+import { readThreadShell } from "~/state/entities";
+import type { ThreadPullRequestLink } from "@ntpo/contracts";
+import {
+  type ComposerCommandItem,
+  ComposerCommandMenu,
+  composerSuggestionOptionId,
+} from "./ComposerCommandMenu";
+import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
+import {
+  ComposerAttachmentFileList,
+  ComposerAttachmentMediaRow,
+  ComposerFilePreviewDialog,
+  ComposerQueuedAttachmentRow,
+  ComposerRestingImagePreviews,
+} from "./ComposerAttachmentStrip";
+import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
+import { CollapsedComposerPrimaryAction } from "./CollapsedComposerStopAction";
+import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
+import { ComposerVoiceRecorderBar } from "./ComposerVoiceRecorderBar";
+import { readDraftSnapshot, useChatComposerVoiceController } from "./useComposerVoiceController";
+import { ComposerPendingApprovalPanel } from "./ComposerPendingApprovalPanel";
+import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
+import { ComposerPlanFollowUpBanner } from "./ComposerPlanFollowUpBanner";
+import { resolveComposerMenuActiveItemId, nudgeComposerMenuItem } from "./composerMenuHighlight";
+import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
+import { getComposerPromptInjectionState, getComposerReasoningStep } from "./composerProviderState";
+import { readPromptUltrathink } from "./TraitsPicker";
+import {
+  providerSupportsManualCompaction,
+  resolveContextWindowModelDisplayName,
+} from "./ContextWindowMeter.logic";
+import {
+  buildAttachmentVideoPreview,
+  buildExpandedImagePreview,
+  type ExpandedImagePreview,
+} from "./ExpandedImagePreview";
+import { cn, isMacPlatform, randomUUID } from "~/lib/utils";
+import {
+  getComposerPromptLengthValidationMessage,
+  getComposerSubmissionValidationMessage,
+  isComposerSubmissionBlocked,
+  resumeEmptyComposer,
+  submitComposerDraft,
+} from "./composerSubmission";
+import { ComposerPromptLengthValidation } from "./ComposerPromptLengthValidation";
+import { pendingDraftWork } from "./pendingDraftWork";
+import { isTimelineScrollTarget } from "./timelineScrollTarget";
+import {
+  createComposerScrollGestureState,
+  recordComposerScrollGestureEvent,
+  shouldCollapseComposerForScrollKey,
+  resetComposerScrollGesture,
+  suppressActiveComposerScrollGesture,
+} from "./composerScrollGesture";
+import { observeResize } from "~/lib/observeResize";
+import { ContextWindowMeter, nearContextLimit } from "./ContextWindowMeter";
+import { ComposerVoiceButton } from "./ComposerVoiceButton";
+import type { ComposerToolsHost } from "./ChatHeader";
+import { useResearchLocale } from "~/research/i18n";
+import { ComposerAttachButton, ComposerAttachInput } from "./ComposerAttachAction";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { environmentCatalog } from "~/connection/catalog";
+import { settleThreadContextsForAgent } from "~/lib/threadContextRoute";
+import { useThreadContextHosts } from "~/lib/useThreadContextHosts";
+
+const COMPOSER_SCROLL_COLLAPSE_THRESHOLD_PX = 24;
+const COMPOSER_SCROLL_GESTURE_RESET_MS = 120;
+import { toastManager } from "../ui/toast";
+import { ShieldIcon } from "~/components/solar";
+import { proposedPlanTitle } from "@ntpo/shared/proposedPlanText";
+import { hasProviderSetup } from "./ProviderStatusBanner";
+import { type AppModelOption, getAppModelOptionsForInstance } from "../../modelSelection";
+import type { UnifiedSettings } from "@ntpo/contracts/settings";
+import { isVideoAttachment, type SessionPhase, type Thread } from "../../types";
+import { type ComposerPromptHistoryPosition } from "./composerPromptHistory";
+import type { PendingUserInputDraftAnswer } from "../../pendingUserInput";
+import type {
+  LatestProposedPlanState,
+  PendingApproval,
+  PendingUserInput,
+  TimelineEntry,
+} from "../../session-logic";
+import {
+  resolveComposerDispatchMode,
+  type ComposerDispatchMode,
+} from "@ntpo/client-runtime/state/composer-dispatch";
+import { deriveLatestContextWindowSnapshot } from "../../lib/contextWindow";
+import { resolveProviderSlashCommandsForCwd } from "@ntpo/client-runtime/providerSkills";
+import { useOfferedSkills } from "./providerSkillsWithBuiltIns";
+import { useDelayedStatus } from "../../hooks/useDelayedStatus";
+import type { ComposerForkCommand } from "../../hooks/useForkThread";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { useSoftwareKeyboardOpen } from "../../hooks/useSoftwareKeyboardOpen";
+import { useStableCallback } from "../../hooks/useStableCallback";
+import { usePanelAnimationSettings } from "../../panelAnimations";
+import { readEnvironmentScope } from "../../state/session";
+import { useComposerRestingTransition } from "./useComposerRestingTransition";
+import { BackgroundThreadContext } from "./backgroundThread";
+import {
+  ComposerCommandMenuLayer,
+  DeferredComposerCommandMenuLayer,
+} from "./ComposerCommandMenuLayer";
+import { useRestingComposerControlsLayout } from "./useRestingComposerControlsLayout";
+import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
+import { useComposerProviderModel } from "./useComposerProviderModel";
+import { useComposerImageGroups } from "./useComposerImageGroups";
+import { useComposerStash } from "./useComposerStash";
+import { useComposerContextImport } from "./useComposerContextImport";
+import { useComposerAttachmentIntake } from "./useComposerAttachmentIntake";
+import {
+  countPreparingComposerImages,
+  usePreparingComposerImages,
+} from "./preparingComposerImages";
+import { ComposerControlsBar } from "./ComposerControlsBar";
+import { composerCommandKeyHandler } from "./composerCommandKey";
+import { useReplyBannerItems } from "./composerReply";
+import { useComposerReplyTarget } from "./composerReplyTarget";
+import type { ChatComposerHandle } from "./chatComposerHandle";
+import { useSendWhenOpened } from "~/research/home/autoSend";
+export type { ChatComposerHandle };
+
+export interface ChatComposerProps {
+  toolsHost?: ComposerToolsHost | null | undefined;
+  sshWorktreeSelected?: boolean;
+  /** Offers `/side`, which the send handler turns into a side chat question. */
+  sideChatAvailable?: boolean;
+  composerDraftTarget: ScopedThreadRef | DraftId;
+  environmentId: EnvironmentId;
+  canOperateThread: boolean;
+  attachmentUploadsCapabilityKnown: boolean;
+  supportsAttachmentUploads: boolean;
+  supportsQuestionAttachments: boolean;
+  maxFileAttachmentBytes: number | null;
+  routeKind: "server" | "draft";
+  routeThreadRef: ScopedThreadRef;
+  draftId: DraftId | null;
+  multipleModelSelections: ReadonlyArray<ModelSelection> | null;
+  supportsMultipleModels: boolean;
+  onMultipleModelSelectionsChange: React.Dispatch<
+    React.SetStateAction<ReadonlyArray<ModelSelection> | null>
+  >;
+
+  activeThreadId: ThreadId | null;
+  activeThreadEnvironmentId: EnvironmentId | undefined;
+  activeThread: Thread | undefined;
+  promptHistoryEntries: ReadonlyArray<TimelineEntry>;
+  isServerThread: boolean;
+  isLocalDraftThread: boolean;
+  forceExpandedOnMobile: boolean;
+  projectSelectionRequired: boolean;
+
+  phase: SessionPhase;
+  canInterrupt: boolean;
+  isConnecting: boolean;
+  isSendBusy: boolean;
+  canResume: boolean;
+  isRevertingCheckpoint?: boolean;
+  sendDisabledReason: string | null;
+  isPreparingWorktree: boolean;
+  canSteer: boolean;
+  bannerItems: readonly ComposerBannerStackItem[];
+  resumeCompactionTokens: number | null;
+  keepFullHistory: boolean;
+  onToggleKeepFullHistory: () => void;
+  onUsageLimitsCommand?: (() => void) | undefined;
+  forkCommand?: ComposerForkCommand | undefined;
+  environmentUnavailable: {
+    readonly label: string;
+    readonly connection: EnvironmentConnectionPresentation;
+  } | null;
+
+  activePendingApproval: PendingApproval | null;
+  pendingApprovals: PendingApproval[];
+  pendingUserInputs: PendingUserInput[];
+  activePendingProgress: {
+    questionIndex: number;
+    isLastQuestion: boolean;
+    canAdvance: boolean;
+    customAnswer: string;
+    activeQuestion: {
+      id: string;
+      options: ReadonlyArray<unknown>;
+      initialAnswer?: string | undefined;
+      multiSelect?: boolean | undefined;
+      allowCustomAnswer?: boolean | undefined;
+    } | null;
+  } | null;
+  activePendingResolvedAnswers: Record<string, unknown> | null;
+  activePendingIsResponding: boolean;
+  activePendingDraftAnswers: Record<string, PendingUserInputDraftAnswer>;
+  activePendingQuestionIndex: number;
+  respondingRequestIds: RuntimeRequestId[];
+
+  showPlanFollowUpPrompt: boolean;
+  activeProposedPlan: LatestProposedPlanState | null;
+  activeTasksProgress: ComposerTasksProgress | null;
+  activeTaskSteps: readonly ComposerTaskStep[] | null;
+  threadSyncPhase: ThreadSyncPhase | null;
+
+  runtimeMode: RuntimeMode;
+  interactionMode: ProviderInteractionMode;
+
+  lockedProvider: ProviderDriverKind | null;
+  providerStatuses: ServerProvider[];
+  providerCatalogKnown: boolean;
+  activeProjectDefaultModelSelection: ModelSelection | null | undefined;
+  activeThreadModelSelection: ModelSelection | null | undefined;
+  reportedModelSelection?: ModelSelection | null;
+  activeProjectId: ProjectId | null;
+
+  contextWindowEntries: Parameters<typeof deriveLatestContextWindowSnapshot>[0];
+  contextWindowLiveUsage: Parameters<typeof deriveLatestContextWindowSnapshot>[1];
+  contextWindowProviderThread: Parameters<typeof deriveLatestContextWindowSnapshot>[2];
+  compactThreadUnavailable: boolean;
+  compactDisabled: boolean;
+  compactDisabledReason: string | null;
+
+  resolvedTheme: "light" | "dark";
+  settings: UnifiedSettings;
+  keybindings: ResolvedKeybindingsConfig;
+  terminalOpen: boolean;
+  gitCwd: string | null;
+  pullRequestProjectId: ProjectId | null;
+  pullRequestRepository: string | null;
+  threadPullRequests: ReadonlyArray<ThreadPullRequestLink> | undefined;
+  restingControlsHost: HTMLDivElement | null;
+  restingControlsHaveLeadingContext: boolean;
+  onRestingControlsVisibilityChange: (visible: boolean) => void;
+  getTimelineScrollableNode: () => HTMLElement | null;
+  isTimelineAtLogicalEnd: () => boolean;
+  timelineOverflows: boolean;
+  onComposerOverlayHeightChange: (height: number) => void;
+  onRestingChange: (resting: boolean) => void;
+
+  promptRef: React.RefObject<string>;
+  composerImagesRef: React.RefObject<ComposerImageAttachment[]>;
+  composerFilesRef: React.RefObject<ComposerFileAttachment[]>;
+  composerTerminalContextsRef: React.RefObject<TerminalContextDraft[]>;
+  composerRef: React.RefObject<ChatComposerHandle | null>;
+  onPageScrollKeyDown: (key: "PageUp" | "PageDown") => void;
+  onPageScrollKeyUp: (key: string) => void;
+  onPageScrollRelease: () => void;
+
+  queuedRunsControl?: ReactNode;
+  editingQueuedAttachments: ReadonlyArray<{
+    readonly attachment: ContractChatAttachment;
+    readonly url: string | null;
+  }> | null;
+  onRemoveEditingQueuedAttachment: (attachmentId: string) => void;
+
+  onCompactContext: () => void;
+  onSend: (
+    e?: { preventDefault: () => void },
+    dispatchMode?: ComposerDispatchMode,
+    submissionIntent?: ComposerSubmissionIntent,
+  ) => void;
+  onResume: () => void;
+  onInterrupt: () => void;
+  onImplementPlanInNewThread: () => void;
+  onRespondToApproval: (
+    requestId: RuntimeRequestId,
+    decision: ProviderApprovalResponseDecision,
+  ) => Promise<unknown>;
+  onSelectActivePendingUserInputOption: (questionId: string, optionValue: string) => void;
+  onAdvanceActivePendingUserInput: () => void;
+  onDismissActivePendingUserInput: (requestId: RuntimeRequestId) => void;
+  onPreviousActivePendingUserInputQuestion: () => void;
+  onChangeActivePendingUserInputCustomAnswer: (
+    questionId: string,
+    value: string,
+    nextCursor: number,
+    expandedCursor: number,
+    cursorAdjacentToMention: boolean,
+  ) => void;
+
+  onProviderModelSelect: (
+    instanceId: ProviderInstanceId,
+    model: string,
+    options?: { focusComposer?: boolean },
+  ) => void;
+  onOpenProviderSetup: (instanceId: ProviderInstanceId) => void;
+  getModelDisabledReason: (instanceId: ProviderInstanceId, model: string) => string | null;
+  toggleInteractionMode: () => void;
+  handleRuntimeModeChange: (mode: RuntimeMode) => void;
+  handleInteractionModeChange: (mode: ProviderInteractionMode) => void;
+
+  focusComposer: () => void;
+  scheduleComposerFocus: () => void;
+  setThreadError: (threadId: ThreadId | null, error: string | null) => void;
+  onExpandImage: (preview: ExpandedImagePreview) => void;
+  onFileOpen: (attachment: ChatFileAttachment) => void;
+}
+
+const NO_PROVIDER_SLASH_COMMANDS: ServerProvider["slashCommands"] = [];
+
+export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps) {
+  const m = useMessages();
+  const {
+    composerDraftTarget,
+    environmentId,
+    canOperateThread,
+    attachmentUploadsCapabilityKnown,
+    supportsAttachmentUploads,
+    supportsQuestionAttachments,
+    maxFileAttachmentBytes,
+    routeKind,
+    routeThreadRef,
+    draftId,
+    multipleModelSelections,
+    supportsMultipleModels,
+    onMultipleModelSelectionsChange: setMultipleModelSelections,
+    activeThreadId,
+    activeThreadEnvironmentId: _activeThreadEnvironmentId,
+    activeThread,
+    promptHistoryEntries,
+    isServerThread: _isServerThread,
+    sideChatAvailable = false,
+    isLocalDraftThread: _isLocalDraftThread,
+    forceExpandedOnMobile,
+    projectSelectionRequired,
+    phase,
+    canInterrupt,
+    isConnecting,
+    isSendBusy,
+    sshWorktreeSelected = false,
+    canResume,
+    isRevertingCheckpoint = false,
+    sendDisabledReason: externalSendDisabledReason,
+    isPreparingWorktree,
+    canSteer,
+    environmentUnavailable,
+    activePendingApproval: incomingPendingApproval,
+    pendingApprovals,
+    pendingUserInputs: incomingPendingUserInputs,
+    activePendingProgress: incomingPendingProgress,
+    activePendingResolvedAnswers,
+    activePendingIsResponding: incomingPendingIsResponding,
+    activePendingDraftAnswers,
+    activePendingQuestionIndex,
+    respondingRequestIds,
+    showPlanFollowUpPrompt,
+    activeProposedPlan,
+    runtimeMode,
+    interactionMode: requestedInteractionMode,
+    lockedProvider,
+    providerStatuses,
+    providerCatalogKnown,
+    activeProjectDefaultModelSelection,
+    activeThreadModelSelection,
+    reportedModelSelection,
+    activeProjectId,
+    contextWindowEntries,
+    contextWindowLiveUsage,
+    contextWindowProviderThread,
+    compactThreadUnavailable,
+    compactDisabled,
+    compactDisabledReason,
+    resolvedTheme,
+    settings,
+    keybindings,
+    terminalOpen,
+    gitCwd,
+    pullRequestProjectId,
+    pullRequestRepository,
+    threadPullRequests,
+    restingControlsHost,
+    restingControlsHaveLeadingContext,
+    onRestingControlsVisibilityChange,
+    getTimelineScrollableNode,
+    isTimelineAtLogicalEnd,
+    timelineOverflows,
+    onComposerOverlayHeightChange,
+    onRestingChange,
+    promptRef,
+    composerRef,
+    composerImagesRef,
+    composerFilesRef,
+    composerTerminalContextsRef,
+    onPageScrollKeyDown,
+    onPageScrollKeyUp,
+    onPageScrollRelease,
+    onCompactContext,
+    onSend,
+    onResume,
+    onInterrupt,
+    onImplementPlanInNewThread,
+    onRespondToApproval,
+    onSelectActivePendingUserInputOption,
+    onAdvanceActivePendingUserInput,
+    onDismissActivePendingUserInput,
+    onPreviousActivePendingUserInputQuestion,
+    onChangeActivePendingUserInputCustomAnswer,
+    onProviderModelSelect,
+    onOpenProviderSetup,
+    getModelDisabledReason,
+    toggleInteractionMode,
+    handleRuntimeModeChange,
+    handleInteractionModeChange,
+    focusComposer,
+    scheduleComposerFocus,
+    setThreadError,
+    onExpandImage,
+    onFileOpen,
+    editingQueuedAttachments,
+    onRemoveEditingQueuedAttachment,
+  } = props;
+  const activeContextWindow = deriveLatestContextWindowSnapshot(
+    contextWindowEntries,
+    contextWindowLiveUsage,
+    contextWindowProviderThread,
+  );
+  const verifiedThreadHosts = useThreadContextHosts(environmentId);
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const composerDraftTargetKey = composerTargetKey(composerDraftTarget);
+  const {
+    heldRequestIds,
+    onDraftChange: onTypingGuardDraftChange,
+    onFocus: onTypingGuardFocus,
+    onBlur: onTypingGuardBlur,
+    onSend: onTypingGuardSend,
+  } = useComposerTypingGuard(composerDraftTargetKey, [
+    ...pendingApprovals.map((request) => request.requestId),
+    ...incomingPendingUserInputs.map((request) => request.requestId),
+  ]);
+  const activePendingApproval =
+    incomingPendingApproval && !heldRequestIds.has(incomingPendingApproval.requestId)
+      ? incomingPendingApproval
+      : null;
+  const holdingUserInput = incomingPendingUserInputs[0]
+    ? heldRequestIds.has(incomingPendingUserInputs[0].requestId)
+    : false;
+  const pendingUserInputs = holdingUserInput ? [] : incomingPendingUserInputs;
+  const activePendingProgress = holdingUserInput ? null : incomingPendingProgress;
+  const activePendingIsResponding = !holdingUserInput && incomingPendingIsResponding;
+  const isLiteralPendingAnswer = activePendingProgress?.activeQuestion?.initialAnswer !== undefined;
+  const shownSyncPhase = useDelayedStatus(composerDraftTargetKey, props.threadSyncPhase);
+  const activeTasksProgress = shownSyncPhase === null ? props.activeTasksProgress : null;
+  const activeTaskSteps = shownSyncPhase === null ? props.activeTaskSteps : null;
+  const isEditingQueuedMessage = editingQueuedAttachments !== null;
+  const applyThreadModelPick = useApplyThreadModelPick();
+  const composerDraft = useComposerThreadDraft(composerDraftTarget);
+  const composerDraftTargetKeyRef = useRef("");
+  useLayoutEffect(() => {
+    composerDraftTargetKeyRef.current = composerDraftTargetKey;
+  });
+  const questionAttachmentTarget =
+    pendingUserInputs[0] && activePendingProgress?.activeQuestion
+      ? questionAttachmentDraftId(
+          environmentId,
+          activeThreadId!,
+          pendingUserInputs[0].requestId,
+          activePendingProgress.activeQuestion.id,
+        )
+      : null;
+  const attachmentDraftTarget = questionAttachmentTarget ?? composerDraftTarget;
+  const attachmentDraft = useComposerThreadDraft(attachmentDraftTarget);
+  const questionTakesSnapShots =
+    supportsQuestionAttachments &&
+    activePendingProgress?.activeQuestion?.allowCustomAnswer !== false &&
+    !activePendingIsResponding;
+  const questionRequest = pendingUserInputs[0];
+  // Publish eligibility before async captures can observe a question the UI has already closed.
+  useLayoutEffect(() => {
+    if (!questionAttachmentTarget || !questionRequest || !questionTakesSnapShots) return;
+    return trackOpenQuestionAttachmentDraft(routeThreadRef, {
+      draftId: questionAttachmentTarget,
+      requestKeys: questionRequest.questions.map((question) =>
+        questionAttachmentDraftId(
+          environmentId,
+          activeThreadId!,
+          questionRequest.requestId,
+          question.id,
+        ),
+      ),
+    });
+  }, [
+    activeThreadId,
+    environmentId,
+    questionAttachmentTarget,
+    questionRequest,
+    questionTakesSnapShots,
+    routeThreadRef,
+  ]);
+  const attachmentTargetKey = composerTargetKey(attachmentDraftTarget);
+  // Reject async imports after a draft switch.
+  const attachmentTargetKeyRef = useRef(attachmentTargetKey);
+  useLayoutEffect(() => {
+    attachmentTargetKeyRef.current = attachmentTargetKey;
+  });
+  const questionPreparations = useQuestionAttachmentPreparation((state) => state.counts);
+  const prompt = composerDraft.prompt;
+  const composerImages = attachmentDraft.images;
+  const composerFiles = attachmentDraft.files;
+  const inlineFileIdSet = composerInlineFileIds(questionAttachmentTarget, prompt, composerFiles);
+  const composerVideos = composerFiles.filter((file) =>
+    isPreviewableComposerVideo(file, environmentId),
+  );
+  const composerOtherFiles = composerOtherFilesForPresentation(
+    composerFiles,
+    environmentId,
+    inlineFileIdSet,
+  );
+  const composerTerminalContexts = composerDraft.terminalContexts;
+  const composerPreviewAnnotations = composerDraft.previewAnnotations;
+  const composerReviewComments = composerDraft.reviewComments;
+  const composerThreadContexts = attachmentDraft.threadContexts;
+  const composerPreviewTabs = attachmentDraft.previewTabs;
+  const {
+    pendingSnapShotAnimations,
+    pendingSnapShotIds,
+    pendingSnapShotIdSet,
+    uncommittedSnapShotIds,
+    standaloneComposerImages,
+  } = useComposerImageGroups(attachmentDraftTarget, composerImages, composerPreviewAnnotations);
+  const preparingComposerImages = usePreparingComposerImages(attachmentTargetKey);
+  const nonPersistedComposerImageIds = attachmentDraft.nonPersistedImageIds;
+  const uploadsByImageId = useAttachmentUploadStore((state) => state.uploadsByImageId);
+  const openPrLink = useOpenPrLink(routeThreadRef);
+  const [previewFileId, setPreviewFileId] = useState<string | null>(null);
+  const previewFile = composerFiles.find((file) => file.id === previewFileId);
+  const composerContextActions = {
+    environmentId,
+    verifiedHosts: verifiedThreadHosts,
+    cwd: gitCwd ?? undefined,
+    expandImage: (imageId: string) => {
+      const preview = buildExpandedImagePreview(composerImages, imageId, copyComposerSnapshot);
+      if (preview) onExpandImage(preview);
+    },
+    openFile: setPreviewFileId,
+    openMention: (path: string) => useRightPanelStore.getState().openFile(routeThreadRef, path),
+    expandVideo: (fileId: string) => {
+      const file = composerFiles.find((candidate) => candidate.id === fileId);
+      if (!file || !isVideoAttachment(file)) return;
+      const localPreview = buildExpandedImagePreview([file], file.id);
+      if (localPreview) {
+        onExpandImage(localPreview);
+        return;
+      }
+      if (file.uploadedAttachmentId === undefined || file.uploadEnvironmentId !== environmentId) {
+        return;
+      }
+      const persistedPreview = buildAttachmentVideoPreview(environmentId, {
+        type: "file",
+        id: file.uploadedAttachmentId,
+        name: file.name,
+        mimeType: file.mimeType,
+        sizeBytes: file.sizeBytes,
+      });
+      if (persistedPreview) onExpandImage(persistedPreview);
+    },
+    openPullRequest: (event: React.MouseEvent<HTMLElement>, url: string) => {
+      openPrLink(event, url);
+    },
+  };
+  const composerContextDraft = {
+    terminalContexts: composerTerminalContexts,
+    reviewComments: composerReviewComments,
+    previewAnnotations: composerPreviewAnnotations,
+    threadContexts: composerThreadContexts,
+    previewTabs: composerPreviewTabs,
+    images: composerImages,
+    files: composerFiles,
+    uploadsByImageId,
+  };
+  const composerContextRecords = composerContextRecordsFromDraft(composerContextDraft);
+  const needsReattachFileCount = composerFiles.filter(composerFileNeedsReattach).length;
+  const fileStagingLimit = fileAttachmentStagingLimit({
+    attachmentUploadsCapabilityKnown,
+    supportsAttachmentUploads,
+    maxFileAttachmentBytes,
+  });
+  const fileCapabilityBlockReason = fileAttachmentCapabilityBlockReason({
+    files: composerFiles,
+    attachmentUploadsCapabilityKnown,
+    supportsAttachmentUploads,
+    maxFileAttachmentBytes,
+  });
+  const uploadGate = attachmentUploadGate({
+    imageIds: [...composerImages, ...composerFiles].map((item) => item.id),
+    uploadsByImageId,
+    environmentId,
+    uploadsSupported: supportsAttachmentUploads,
+    answering:
+      !!questionAttachmentTarget || pendingApprovals.some((a) => !heldRequestIds.has(a.requestId)),
+  });
+  const attachmentBlockReason =
+    (questionAttachmentTarget &&
+    !supportsQuestionAttachments &&
+    (composerImages.length > 0 || composerFiles.length > 0)
+      ? "Update this server to send files with question answers"
+      : null) ??
+    fileCapabilityBlockReason ??
+    (supportsAttachmentUploads
+      ? needsReattachFileCount > 0
+        ? needsReattachFileCount === 1
+          ? "Attach the interrupted file again or remove it"
+          : "Attach the interrupted files again or remove them"
+        : uploadGate.plainSend
+          ? null
+          : uploadGate.blockReason
+      : null);
+  const setComposerDraftPrompt = useComposerDraftStore((store) => store.setPrompt);
+  const setComposerDraftReplyTo = useComposerDraftStore((store) => store.setReplyTo);
+  const addComposerDraftImages = useComposerDraftStore((store) => store.addImages);
+  const removeComposerDraftImage = useComposerDraftStore((store) => store.removeImage);
+  const addComposerDraftFiles = useComposerDraftStore((store) => store.addFiles);
+  const removeComposerDraftFile = useComposerDraftStore((store) => store.removeFile);
+  const insertComposerDraftTerminalContext = useComposerDraftStore(
+    (store) => store.insertTerminalContext,
+  );
+  const setComposerDraftTerminalContexts = useComposerDraftStore(
+    (store) => store.setTerminalContexts,
+  );
+  const removeComposerDraftPreviewAnnotation = useComposerDraftStore(
+    (store) => store.removePreviewAnnotation,
+  );
+  const removeComposerDraftReviewComment = useComposerDraftStore(
+    (store) => store.removeReviewComment,
+  );
+  const clearComposerDraftPersistedAttachments = useComposerDraftStore(
+    (store) => store.clearPersistedAttachments,
+  );
+  const syncComposerDraftPersistedAttachments = useComposerDraftStore(
+    (store) => store.syncPersistedAttachments,
+  );
+  const getComposerDraft = useComposerDraftStore((store) => store.getComposerDraft);
+
+  useEffect(() => {
+    if (!attachmentUploadsCapabilityKnown) {
+      return;
+    }
+    if (!supportsAttachmentUploads) {
+      // Reconnect or version skew can hide upload support; retain hydrated uploads.
+      for (const attachment of attachmentsToReleaseOnUploadCapabilityLoss([
+        ...composerImages,
+        ...composerFiles,
+      ])) {
+        releaseAttachmentUpload(attachment.id, environmentId);
+      }
+      return;
+    }
+    if (!canOperateThread) return;
+    const invalidFiles =
+      maxFileAttachmentBytes === null
+        ? composerFiles
+        : composerFiles.filter((file) => file.sizeBytes > maxFileAttachmentBytes);
+    for (const attachment of attachmentsToReleaseOnUploadCapabilityLoss(invalidFiles)) {
+      releaseAttachmentUpload(attachment.id, environmentId);
+    }
+    const uploadableFiles =
+      maxFileAttachmentBytes === null
+        ? []
+        : composerFiles.filter((file) => file.sizeBytes <= maxFileAttachmentBytes);
+    const uploadableAttachments = [...composerImages, ...uploadableFiles];
+    for (const attachment of uploadableAttachments) {
+      if (attachment.type === "file" && composerFileNeedsReattach(attachment)) {
+        continue;
+      }
+      startAttachmentUpload({
+        environmentId,
+        image: attachment,
+        draftTarget: attachmentDraftTarget,
+      });
+    }
+  }, [
+    attachmentUploadsCapabilityKnown,
+    attachmentDraftTarget,
+    canOperateThread,
+    composerFiles,
+    composerImages,
+    environmentId,
+    maxFileAttachmentBytes,
+    supportsAttachmentUploads,
+  ]);
+
+  const {
+    providerInstanceEntries,
+    selectedProviderEntry,
+    lockedContinuationGroupKey,
+    unavailableProviderInstanceId,
+    selectedInstanceId,
+    selectedProvider,
+    selectedProviderModels,
+    composerModelOptions,
+    selectedModel,
+    composerProviderState,
+  } = useComposerProviderModel({
+    providerStatuses,
+    settings,
+    activeProjectId,
+    threadRef: composerDraftTarget,
+    threadModelSelection: activeThreadModelSelection,
+    projectModelSelection: activeProjectDefaultModelSelection,
+    promptInjectionState: getComposerPromptInjectionState(prompt),
+    thread: activeThread,
+    candidateInstanceIds: [
+      activeThread?.runtime?.providerInstanceId,
+      activeThreadModelSelection?.instanceId,
+      activeProjectDefaultModelSelection?.instanceId,
+    ],
+    lockedProvider,
+    lockedInstanceId:
+      activeThread?.runtime?.providerInstanceId ?? activeThreadModelSelection?.instanceId,
+  });
+  const noProviderAvailable =
+    selectedProviderEntry === undefined && multipleModelSelections === null;
+  const providerCatalogPending = noProviderAvailable && !providerCatalogKnown;
+  const showProviderUnavailable = noProviderAvailable && !providerCatalogPending;
+  const providerSetupInstanceId = noProviderAvailable
+    ? (unavailableProviderInstanceId ??
+      (lockedProvider === null
+        ? providerInstanceEntries.find((entry) => hasProviderSetup(entry.snapshot))?.instanceId
+        : undefined))
+    : undefined;
+  const resolvedCompactDisabledReason =
+    compactDisabledReason ?? (noProviderAvailable ? "Compacting is unavailable right now" : null);
+  const { options: compatibleRuntimeModeOptions, mode: compatibleRuntimeMode } =
+    resolveDraftRuntimeModes(
+      runtimeMode,
+      selectedProviderEntry?.snapshot.supportedRuntimeModes,
+      multipleModelSelections,
+      providerStatuses,
+    );
+
+  const providerSendBlockReason = sshWorktreeSelected
+    ? null
+    : getAntigravitySendBlockReason(selectedProviderEntry?.snapshot, selectedModel);
+  const sendDisabledReason =
+    externalSendDisabledReason ??
+    (multipleModelSelections?.length === 0 ? "Select at least one model." : null) ??
+    (activePendingProgress
+      ? attachmentBlockReason
+      : (attachmentBlockReason ??
+        (multipleModelSelections === null ? providerSendBlockReason : null)));
+  const isSendDisabled = sendDisabledReason !== null;
+  const submissionTarget = activePendingProgress ? "pending-user-input" : "provider-turn";
+  const submissionBlocked = isComposerSubmissionBlocked({
+    submissionTarget,
+    noProviderAvailable,
+    sendDisabledReason,
+    attachmentBlockReason,
+    environmentUnavailable: environmentUnavailable !== null,
+  });
+  const primarySendDisabledReason = activePendingProgress
+    ? attachmentBlockReason
+    : sendDisabledReason;
+  const primaryEnvironmentUnavailable =
+    environmentUnavailable !== null ||
+    (!activePendingProgress && (noProviderAvailable || projectSelectionRequired));
+  const selectedProviderStatus = selectedProviderEntry?.snapshot ?? null;
+  const compactCommandAvailable = providerSupportsManualCompaction(selectedProviderEntry);
+  const selectedProviderSkills = useOfferedSkills(selectedProviderStatus, gitCwd, settings, {
+    environmentId,
+    projectId: activeProjectId,
+  });
+  const selectedProviderSlashCommands = selectedProviderStatus
+    ? resolveProviderSlashCommandsForCwd(selectedProviderStatus, gitCwd)
+    : NO_PROVIDER_SLASH_COMMANDS;
+  const { refresh: refreshWorkspaceSnapshotOnTyping, scanning: workspaceSkillsScanning } =
+    useProviderWorkspaceSnapshotRefresh({
+      environmentId,
+      gitCwd,
+      instanceId: selectedProviderEntry?.instanceId,
+    });
+
+  const selectedPromptEffort = composerProviderState.promptEffort;
+  const selectedModelOptionsForDispatch = composerProviderState.modelOptionsForDispatch;
+  const { enabled: planModeUiEnabled, interactionMode } = resolveComposerInteractionMode({
+    planModeEnabled: settings.planModeEnabled,
+    provider: selectedProviderStatus,
+    interactionMode: requestedInteractionMode,
+  });
+  const selectedModelSelection: ModelSelection = createModelSelection(
+    selectedInstanceId,
+    selectedModel,
+    selectedModelOptionsForDispatch,
+  );
+  const selectedModelForPicker = selectedModel;
+  const modelOptionsByInstance = new Map<ProviderInstanceId, ReadonlyArray<AppModelOption>>();
+  for (const entry of providerInstanceEntries) {
+    modelOptionsByInstance.set(
+      entry.instanceId,
+      getAppModelOptionsForInstance(
+        settings,
+        entry,
+        entry.instanceId === selectedInstanceId ? selectedModelForPicker : null,
+      ),
+    );
+  }
+
+  const selectedModelForPickerWithCustomFallback = selectedModelOrCustomFallback(
+    modelOptionsByInstance.get(selectedInstanceId) ?? [],
+    selectedModelForPicker,
+    selectedProvider,
+  );
+
+  const activeThreadModelDisplayName = resolveContextWindowModelDisplayName(
+    activeThreadModelSelection,
+    modelOptionsByInstance,
+  );
+  const ko = useResearchLocale() === "ko";
+  const contextWindowUnreportedMessage =
+    selectedProviderStatus?.reportsContextWindow === false
+      ? ko
+        ? "이 에이전트는 사용량을 제공하지 않아요."
+        : "This provider does not report usage"
+      : undefined;
+
+  const [composerCursor, setComposerCursor] = useState(() => {
+    const value = isLiteralPendingAnswer ? (activePendingProgress?.customAnswer ?? prompt) : prompt;
+    return collapseExpandedComposerCursor(value, value.length, isLiteralPendingAnswer);
+  });
+  const {
+    trigger: composerTrigger,
+    setTrigger: setComposerTrigger,
+    followCaret: followComposerCaret,
+    resolveTrigger: resolveComposerTrigger,
+    dismissTrigger: dismissComposerTrigger,
+    resetTrigger: resetComposerTrigger,
+  } = useComposerTriggerState(() =>
+    isLiteralPendingAnswer ? null : detectComposerTrigger(prompt, prompt.length),
+  );
+  const [composerHighlightedItemId, setComposerHighlightedItemId] = useState<string | null>(null);
+  const composerSuggestionId = useId();
+  const composerSuggestionListId = `${composerSuggestionId}-${encodeURIComponent(draftId ?? activeThreadId ?? "new")}-suggestions`;
+  const promptHistoryPositionRef = useRef<{
+    targetKey: string;
+    position: ComposerPromptHistoryPosition;
+  } | null>(null);
+  const [composerHighlightedSearchKey, setComposerHighlightedSearchKey] = useState<string | null>(
+    null,
+  );
+  const [isDragOverComposer, setIsDragOverComposer] = useState(false);
+  const [isComposerFooterCompact, setIsComposerFooterCompact] = useState(false);
+  const [isComposerPrimaryActionsCompact, setIsComposerPrimaryActionsCompact] = useState(false);
+  const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
+  // Wait a frame for the effort popover to close and return focus before opening the model picker.
+  const openComposerModelPicker = () => {
+    requestAnimationFrame(() => setIsComposerModelPickerOpen(true));
+  };
+  const isMobileViewport = useMediaQuery("max-sm");
+  const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
+  const {
+    isComposerFocused,
+    setIsComposerFocused,
+    isComposerScrollCollapsed,
+    setIsComposerScrollCollapsed,
+    restoreAfterTimelineReachedEnd,
+  } = useComposerFocusState();
+  const [composerSubmissionError, setComposerSubmissionError] = useState<string | null>(null);
+  const [providerInputSubmissionError, setProviderInputSubmissionError] = useState<string | null>(
+    null,
+  );
+  const [composerMenuAnchor, setComposerMenuAnchor] = useState<HTMLDivElement | null>(null);
+  const [hasWrappedPrompt, observeWrappedPrompt] = useComposerMultilinePrompt();
+  const hasMultilinePrompt = prompt.includes("\n") || hasWrappedPrompt;
+
+  // A pending question stays expanded: its card moves into the banner dock,
+  // so collapsing would leave the surface empty and squashed beneath it.
+  const isComposerCollapsedMobile =
+    isMobileViewport &&
+    !forceExpandedOnMobile &&
+    !isComposerFocused &&
+    !hasMultilinePrompt &&
+    pendingUserInputs.length === 0;
+
+  const composerEditorRef = useRef<ComposerPromptEditorHandle>(null);
+  const pasteAsTextShortcutUntilRef = useRef(0);
+  const composerFormRef = useRef<HTMLFormElement>(null);
+  const composerAttachInputRef = useRef<HTMLInputElement>(null);
+  const composerReplyTargetRef = useComposerReplyTarget(composerFormRef, composerRef);
+  const composerSurfaceRef = useRef<HTMLDivElement>(null);
+  const providerInputRejectedRef = useRef(false);
+  const composerSelectLockRef = useRef(false);
+  const composerMenuItemsRef = useRef<ComposerCommandItem[]>([]);
+  const activeComposerMenuItemRef = useRef<ComposerCommandItem | null>(null);
+  const composerBlurFrameRef = useRef<number | null>(null);
+  const mobileComposerExpandFrameRef = useRef<number | null>(null);
+  const mobileComposerExpandReleaseFrameRef = useRef<number | null>(null);
+  const mobileComposerExpandInFlightRef = useRef(false);
+  const composerScrollCollapseTimeoutRef = useRef<number | null>(null);
+  const composerScrollCollapseEligibleRef = useRef(false);
+  const windowRefocusInFlightRef = useRef(false);
+  const composerScrollGestureRef = useRef(createComposerScrollGestureState());
+  const pendingThreadImportsRef = useRef<Map<string, number>>(new Map());
+  const isRevertingCheckpointRef = useRef(isRevertingCheckpoint);
+  useLayoutEffect(() => {
+    isRevertingCheckpointRef.current = isRevertingCheckpoint;
+  });
+
+  useEffect(() => {
+    const armPasteAsTextShortcut = () => {
+      // Electron's menu action can precede paste; browsers deliver keydown first.
+      pasteAsTextShortcutUntilRef.current = Date.now() + 1_000;
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.target instanceof Node &&
+        composerFormRef.current?.contains(event.target) &&
+        isPasteAsTextShortcut(event, isMacPlatform(navigator.platform))
+      ) {
+        armPasteAsTextShortcut();
+      }
+    };
+    const onBlur = () => {
+      pasteAsTextShortcutUntilRef.current = 0;
+    };
+    const onDesktopPasteAsText = () => {
+      const activeElement = document.activeElement;
+      const blocksPasteToFocus =
+        activeElement instanceof Element &&
+        activeElement.closest(
+          'input, textarea, select, button, a[href], summary, [contenteditable="true"], [contenteditable="plaintext-only"], [role="textbox"], [role="button"], [role="menuitem"], [role="option"]',
+        ) !== null;
+      if (
+        (activeElement instanceof Node && composerFormRef.current?.contains(activeElement)) ||
+        !blocksPasteToFocus
+      ) {
+        armPasteAsTextShortcut();
+      }
+    };
+    window.addEventListener(DESKTOP_PASTE_AS_TEXT_EVENT, onDesktopPasteAsText);
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener(DESKTOP_PASTE_AS_TEXT_EVENT, onDesktopPasteAsText);
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
+
+  const composerSendState = deriveComposerSendState({
+    prompt,
+    imageCount: composerImages.length + composerFiles.length,
+    existingAttachmentCount: editingQueuedAttachments?.length ?? 0,
+    terminalContexts: composerTerminalContexts,
+    elementContextCount:
+      composerPreviewAnnotations.length +
+      composerReviewComments.length +
+      composerThreadContexts.length,
+  });
+  const composerTriggerKind = composerTrigger?.kind ?? null;
+  const compactSlashCommandAvailable =
+    composerTrigger?.kind === "slash-command" &&
+    prompt.slice(0, composerTrigger.rangeStart).trim() === "" &&
+    !compactThreadUnavailable &&
+    prompt.slice(composerTrigger.rangeEnd).trim() === "" &&
+    composerImages.length + composerFiles.length === 0 &&
+    composerDraft.persistedAttachments.length === 0 &&
+    composerTerminalContexts.length === 0 &&
+    composerPreviewAnnotations.length === 0 &&
+    composerReviewComments.length === 0;
+  const {
+    items: composerMenuItems,
+    isLoading: isComposerMenuLoading,
+    emptyState: composerMenuEmptyState,
+    errorText: composerMenuError,
+  } = useComposerMenuItems({
+    composerTrigger,
+    environmentId,
+    gitCwd,
+    activeThreadId,
+    pullRequestProjectId,
+    pullRequestRepository,
+    threadPullRequests,
+    planModeUiEnabled,
+    sideChatAvailable,
+    forkDescription: props.forkCommand?.description ?? null,
+    compactSlashCommandAvailable,
+    selectedProvider,
+    selectedProviderSkills,
+    selectedProviderSlashCommands,
+    showSkillsInSlashMenu: settings.showSkillsInSlashMenu,
+    interactionMode,
+    capabilityTargetDrivers: composerCapabilityTargetDrivers(
+      multipleModelSelections ?? [selectedModelSelection],
+      providerInstanceEntries,
+    ),
+    workspaceSkillsScanning,
+    modelMentions: { instanceEntries: providerInstanceEntries, modelOptionsByInstance },
+  });
+
+  const composerMenuOpen = Boolean(composerTrigger);
+  const composerMenuSearchKey = composerTrigger
+    ? `${composerSuggestionListId}:${composerTrigger.kind}:${composerTrigger.query.trim().toLowerCase()}`
+    : null;
+  const activeComposerMenuItemId = resolveComposerMenuActiveItemId({
+    items: composerMenuItems,
+    highlightedItemId: composerHighlightedItemId,
+    currentSearchKey: composerMenuSearchKey,
+    highlightedSearchKey: composerHighlightedSearchKey,
+  });
+  const activeComposerMenuItem =
+    composerMenuItems.find((item) => item.id === activeComposerMenuItemId) ?? null;
+
+  useLayoutEffect(() => {
+    composerMenuItemsRef.current = composerMenuItems;
+    activeComposerMenuItemRef.current = activeComposerMenuItem;
+  });
+
+  const nonPersistedComposerImageIdSet = new Set(nonPersistedComposerImageIds);
+
+  const isComposerApprovalState = activePendingApproval !== null;
+  // A send declines the approvals shown here to redirect the agent, so it steers the waiting
+  // turn instead of queueing behind it. Approvals the typing guard holds stay unseen and pending.
+  const followUpBehavior = pendingApprovals.some(
+    (approval) => !heldRequestIds.has(approval.requestId),
+  )
+    ? "steer"
+    : settings.followUpBehavior;
+  const composerSuggestionsVisible = composerMenuOpen;
+  const composerSuggestionListVisible = composerSuggestionsVisible && composerMenuItems.length > 0;
+  const activePendingUserInput = pendingUserInputs[0] ?? null;
+  const isChoiceOnlyPendingQuestion =
+    activePendingProgress?.activeQuestion?.allowCustomAnswer === false;
+  const showComposerTopDrawer =
+    isComposerApprovalState ||
+    pendingUserInputs.length > 0 ||
+    (!isComposerCollapsedMobile && showPlanFollowUpPrompt && activeProposedPlan !== null);
+  const showCollapsedMobilePromptRow = isComposerCollapsedMobile;
+  const showComposerAttachAction =
+    fileStagingLimit !== null &&
+    (!activePendingProgress ||
+      (supportsQuestionAttachments &&
+        activePendingProgress.activeQuestion?.allowCustomAnswer !== false));
+  const composerFooterHasWideActions = showPlanFollowUpPrompt || activePendingProgress !== null;
+
+  const editPromptFromTraits = (edit: (prompt: string) => string) => {
+    const currentPrompt = getComposerDraft(composerDraftTarget)?.prompt ?? "";
+    const nextPrompt = edit(currentPrompt);
+    if (nextPrompt === currentPrompt) return;
+    if (nextPrompt === promptRef.current) {
+      scheduleComposerFocus();
+      return;
+    }
+    promptRef.current = nextPrompt;
+    setComposerDraftPrompt(composerDraftTarget, nextPrompt);
+    const nextCursor = collapseExpandedComposerCursor(nextPrompt, nextPrompt.length);
+    setComposerCursor(nextCursor);
+    setComposerTrigger(detectComposerTrigger(nextPrompt, nextPrompt.length));
+    scheduleComposerFocus();
+  };
+  const editPromptFromTraitsStable = useStableCallback(editPromptFromTraits);
+  const promptUltrathink = readPromptUltrathink(prompt);
+
+  const [inlineRestingControlsHost, setInlineRestingControlsHost] = useState<HTMLDivElement | null>(
+    null,
+  );
+  const {
+    controlsRef: restingComposerControlsRef,
+    attachControls: attachRestingComposerControls,
+    hiddenBlockCount: restingControlsHiddenBlockCount,
+    iconOnlyBlockCount: restingControlsIconOnlyBlockCount,
+    controlsVisible: restingControlsVisible,
+  } = useRestingComposerControlsLayout(restingControlsHost ?? inlineRestingControlsHost);
+  const {
+    attachControls: attachExpandedComposerControls,
+    hiddenBlockCount: expandedControlsHiddenBlockCount,
+    iconOnlyBlockCount: expandedControlsIconOnlyBlockCount,
+  } = useRestingComposerControlsLayout(null, true);
+  const pendingAnswerAttachmentsReady =
+    !attachmentBlockReason && !(questionPreparations[attachmentTargetKey] ?? 0);
+  const pendingPrimaryAction = activePendingProgress
+    ? {
+        questionIndex: activePendingProgress.questionIndex,
+        isLastQuestion: activePendingProgress.isLastQuestion,
+        canAdvance: activePendingProgress.canAdvance && pendingAnswerAttachmentsReady,
+        isResponding: activePendingIsResponding,
+        isComplete: Boolean(activePendingResolvedAnswers) && pendingAnswerAttachmentsReady,
+      }
+    : null;
+  const showResumeAction =
+    canResume && !composerDraftHasUserContent(composerDraft) && !isEditingQueuedMessage;
+  const collapsedComposerPrimaryActionDisabled =
+    phase === "running" ||
+    isSendBusy ||
+    isSendDisabled ||
+    isConnecting ||
+    noProviderAvailable ||
+    projectSelectionRequired ||
+    environmentUnavailable !== null ||
+    (!composerSendState.hasSendableContent && !showResumeAction);
+  const collapsedComposerPrimaryActionLabel = showResumeAction
+    ? ko
+      ? "대화 재개"
+      : "Resume thread"
+    : props.resumeCompactionTokens !== null && !props.keepFullHistory
+      ? ko
+        ? "입력창을 열어 대화 압축 후 보내기"
+        : "Open composer to compact and send"
+      : ko
+        ? "보내기"
+        : "Send message";
+  const showMobilePendingAnswerActions =
+    isMobileViewport && !isComposerCollapsedMobile && pendingPrimaryAction !== null;
+
+  const setPrompt = (nextPrompt: string) => {
+    setComposerDraftPrompt(composerDraftTarget, nextPrompt);
+  };
+
+  const addComposerImage = (image: ComposerImageAttachment) =>
+    addComposerDraftImages(attachmentDraftTarget, [image]);
+
+  const addComposerImagesToDraft = (images: ComposerImageAttachment[]) =>
+    addComposerDraftImages(attachmentDraftTarget, images);
+
+  const addComposerFilesToDraft = (files: ComposerFileAttachment[]) =>
+    addComposerDraftFiles(attachmentDraftTarget, files, {
+      appendReference: questionAttachmentTarget === null,
+    });
+
+  const removeComposerImageFromDraft = (imageId: string) => {
+    if (questionAttachmentTarget && activePendingIsResponding) return;
+    releaseAttachmentUpload(imageId, environmentId);
+    removeComposerDraftImage(attachmentDraftTarget, imageId);
+  };
+
+  const removeComposerFileFromDraft = (fileId: string) => {
+    if (questionAttachmentTarget && activePendingIsResponding) return;
+    // Hydrated uploads use persisted attachment ids, not queue keys.
+    const file = composerFilesRef.current.find((candidate) => candidate.id === fileId);
+    if (file) {
+      releaseDraftAttachment(file, environmentId);
+    } else {
+      releaseAttachmentUpload(fileId, environmentId);
+    }
+    removeComposerDraftFile(attachmentDraftTarget, fileId);
+  };
+
+  const addComposerDraftReviewComment = useComposerDraftStore((store) => store.addReviewComment);
+  const addComposerDraftPreviewAnnotation = useComposerDraftStore(
+    (store) => store.addPreviewAnnotation,
+  );
+  const addComposerDraftThreadContexts = useComposerDraftStore((store) => store.addThreadContexts);
+  const addComposerDraftPreviewTabs = useComposerDraftStore((store) => store.addPreviewTabs);
+  const setComposerDraftThreadContexts = useComposerDraftStore((store) => store.setThreadContexts);
+  const buildContextClipboardFragment = (contextIds: ReadonlyArray<string>) =>
+    buildDraftContextClipboardFragment(
+      contextIds,
+      environmentId,
+      activeThread?.id,
+      composerContextDraft,
+    );
+  const copyComposerSnapshot = useStableCallback(async (imageId: string) => {
+    const image = composerImages.find((item) => item.id === imageId);
+    if (!image?.previewUrl || image.source?.kind !== "snap-shot")
+      throw new Error("This snapshot is no longer available.");
+    const contextId = toKindScopedComposerContextId("image", image.id);
+    const fragment = buildContextClipboardFragment([contextId]);
+    if (!fragment) throw new Error("This snapshot could not be copied.");
+    await copySnapshot(
+      image.previewUrl,
+      formatComposerContextReference({ kind: "image", contextId, label: image.name }),
+      fragment,
+    );
+  });
+  const buildContextClipboardFragmentStable = useStableCallback(buildContextClipboardFragment);
+  const {
+    routeThreadContexts,
+    countReservedAttachments,
+    importContextRecords,
+    importContextFragment,
+    importContextFragmentStable,
+  } = useComposerContextImport({
+    environmentId,
+    activeThread,
+    activeThreadId,
+    composerDraftTarget,
+    attachmentDraftTarget,
+    attachmentTargetKey,
+    attachmentTargetKeyRef,
+    questionAttachmentTarget,
+    pendingUserInputs,
+    composerContextRecords,
+    composerImages,
+    composerFilesRef,
+    promptRef,
+    pendingThreadImportsRef,
+    addComposerFilesToDraft,
+  });
+
+  useEffect(() => {
+    if (isLiteralPendingAnswer) return;
+    promptRef.current = prompt;
+  }, [isLiteralPendingAnswer, prompt, promptRef]);
+  const [cursorClampedFor, setCursorClampedFor] = useState({ prompt, isLiteralPendingAnswer });
+  if (
+    cursorClampedFor.prompt !== prompt ||
+    cursorClampedFor.isLiteralPendingAnswer !== isLiteralPendingAnswer
+  ) {
+    setCursorClampedFor({ prompt, isLiteralPendingAnswer });
+    if (!isLiteralPendingAnswer) {
+      setComposerCursor((existing) => clampCollapsedComposerCursor(prompt, existing));
+    }
+  }
+
+  if (composerSubmissionError !== null) {
+    const nextError = getComposerPromptLengthValidationMessage(prompt);
+    if (nextError !== composerSubmissionError) {
+      setComposerSubmissionError(nextError);
+    }
+  }
+
+  const providerInputInputs = [
+    composerPreviewAnnotations,
+    composerReviewComments,
+    composerTerminalContexts,
+    prompt,
+    selectedModel,
+    selectedPromptEffort,
+    selectedProvider,
+  ] as const;
+  const [providerInputValidatedFor, setProviderInputValidatedFor] = useState(providerInputInputs);
+  if (providerInputInputs.some((value, index) => value !== providerInputValidatedFor[index])) {
+    setProviderInputValidatedFor(providerInputInputs);
+    setProviderInputSubmissionError(null);
+  }
+
+  useEffect(() => {
+    composerImagesRef.current = composerImages;
+  }, [composerImages, composerImagesRef]);
+
+  useEffect(() => {
+    composerFilesRef.current = composerFiles;
+  }, [composerFiles, composerFilesRef]);
+
+  useEffect(() => {
+    composerTerminalContextsRef.current = composerTerminalContexts;
+  }, [composerTerminalContexts, composerTerminalContextsRef]);
+
+  const resolvedHighlightedItemId = composerMenuOpen ? activeComposerMenuItemId : null;
+  const resolvedHighlightedSearchKey = composerMenuOpen ? composerMenuSearchKey : null;
+  if (composerHighlightedItemId !== resolvedHighlightedItemId) {
+    setComposerHighlightedItemId(resolvedHighlightedItemId);
+  }
+  if (composerHighlightedSearchKey !== resolvedHighlightedSearchKey) {
+    setComposerHighlightedSearchKey(resolvedHighlightedSearchKey);
+  }
+
+  const lastSyncedPendingInputRef = useRef<{
+    requestId: string | null;
+    questionId: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    const nextCustomAnswer = activePendingProgress?.customAnswer;
+    if (typeof nextCustomAnswer !== "string") {
+      if (lastSyncedPendingInputRef.current !== null) {
+        promptRef.current = prompt;
+        const { cursor, trigger } = composerStateAtPromptEnd(prompt);
+        setComposerCursor(cursor);
+        resetComposerTrigger(trigger);
+      }
+      lastSyncedPendingInputRef.current = null;
+      return;
+    }
+
+    const nextRequestId = activePendingUserInput?.requestId ?? null;
+    const nextQuestionId = activePendingProgress?.activeQuestion?.id ?? null;
+    const questionChanged =
+      lastSyncedPendingInputRef.current?.requestId !== nextRequestId ||
+      lastSyncedPendingInputRef.current?.questionId !== nextQuestionId;
+    const textChangedExternally = promptRef.current !== nextCustomAnswer;
+
+    lastSyncedPendingInputRef.current = {
+      requestId: nextRequestId,
+      questionId: nextQuestionId,
+    };
+
+    if (!questionChanged && !textChangedExternally) {
+      return;
+    }
+
+    promptRef.current = nextCustomAnswer;
+    const { cursor, trigger } = composerStateAtPromptEnd(nextCustomAnswer, isLiteralPendingAnswer);
+    setComposerCursor(cursor);
+    resetComposerTrigger(trigger);
+    setComposerHighlightedItemId(null);
+  }, [
+    activePendingProgress?.customAnswer,
+    activePendingProgress?.activeQuestion?.id,
+    isLiteralPendingAnswer,
+    activePendingUserInput?.requestId,
+    prompt,
+    promptRef,
+    resetComposerTrigger,
+  ]);
+
+  const composerSessionKey = `${draftId ?? ""}:${activeThreadId ?? ""}:${isLiteralPendingAnswer}`;
+  const [shownComposerSessionKey, setShownComposerSessionKey] = useState(composerSessionKey);
+  if (shownComposerSessionKey !== composerSessionKey) {
+    setShownComposerSessionKey(composerSessionKey);
+    setComposerHighlightedItemId(null);
+    setComposerHighlightedSearchKey(null);
+    setComposerSubmissionError(null);
+    setProviderInputSubmissionError(null);
+    const pendingAnswer = activePendingProgress?.customAnswer;
+    const { cursor, trigger } = composerStateAtPromptEnd(
+      typeof pendingAnswer === "string" ? pendingAnswer : prompt,
+      isLiteralPendingAnswer,
+    );
+    setComposerCursor(cursor);
+    resetComposerTrigger(trigger);
+    setIsDragOverComposer(false);
+    setIsComposerScrollCollapsed(false);
+  }
+
+  useLayoutEffect(() => {
+    const composerForm = composerFormRef.current;
+    if (!composerForm) return;
+    const measureComposerFormWidth = () => composerForm.clientWidth;
+    const measureFooterCompactness = () => {
+      const composerFormWidth = measureComposerFormWidth();
+      const footerCompact = shouldUseCompactComposerFooter(composerFormWidth, {
+        hasWideActions: composerFooterHasWideActions,
+      });
+      const primaryActionsCompact =
+        footerCompact &&
+        shouldUseCompactComposerPrimaryActions(composerFormWidth, {
+          hasWideActions: composerFooterHasWideActions,
+        });
+      return {
+        primaryActionsCompact,
+        footerCompact,
+      };
+    };
+
+    const initialCompactness = measureFooterCompactness();
+    setIsComposerPrimaryActionsCompact(initialCompactness.primaryActionsCompact);
+    setIsComposerFooterCompact(initialCompactness.footerCompact);
+    return observeResize(composerForm, () => {
+      const nextCompactness = measureFooterCompactness();
+      setIsComposerPrimaryActionsCompact((previous) =>
+        previous === nextCompactness.primaryActionsCompact
+          ? previous
+          : nextCompactness.primaryActionsCompact,
+      );
+      setIsComposerFooterCompact((previous) =>
+        previous === nextCompactness.footerCompact ? previous : nextCompactness.footerCompact,
+      );
+    });
+  }, [composerFooterHasWideActions]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      if (composerImages.length === 0) {
+        clearComposerDraftPersistedAttachments(attachmentDraftTarget);
+        return;
+      }
+      const getPersistedAttachmentsForThread = () =>
+        getComposerDraft(attachmentDraftTarget)?.persistedAttachments ?? [];
+      try {
+        const currentPersistedAttachments = getPersistedAttachmentsForThread();
+        const serialized = await serializeComposerImages(
+          composerImages,
+          currentPersistedAttachments,
+        );
+        if (cancelled) return;
+        syncComposerDraftPersistedAttachments(attachmentDraftTarget, serialized);
+      } catch {
+        const currentImageIds = new Set(composerImages.map((image) => image.id));
+        const fallbackPersistedAttachments = getPersistedAttachmentsForThread();
+        const fallbackPersistedIds: Array<string> = [];
+        for (const attachment of fallbackPersistedAttachments) {
+          if (currentImageIds.has(attachment.id)) {
+            fallbackPersistedIds.push(attachment.id);
+          }
+        }
+        const fallbackPersistedIdSet = new Set(fallbackPersistedIds);
+        const fallbackAttachments = fallbackPersistedAttachments.filter((attachment) =>
+          fallbackPersistedIdSet.has(attachment.id),
+        );
+        if (cancelled) return;
+        syncComposerDraftPersistedAttachments(attachmentDraftTarget, fallbackAttachments);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    attachmentDraftTarget,
+    clearComposerDraftPersistedAttachments,
+    composerImages,
+    getComposerDraft,
+    syncComposerDraftPersistedAttachments,
+  ]);
+
+  const expandComposerForEditorChange = () => {
+    suppressActiveComposerScrollGesture(
+      composerScrollGestureRef.current,
+      window.performance.now(),
+      COMPOSER_SCROLL_GESTURE_RESET_MS,
+    );
+    setIsComposerScrollCollapsed(false);
+  };
+  const expandComposerForEditorChangeStable = useStableCallback(expandComposerForEditorChange);
+
+  const retainedContextPayloads = useRetainedContextPayloads(composerDraftTargetKey);
+
+  const onPromptChange = (
+    nextPrompt: string,
+    nextCursor: number,
+    expandedCursor: number,
+    cursorAdjacentToMention: boolean,
+    contextIds: string[],
+    textChanged: boolean,
+  ) => {
+    expandComposerForEditorChange();
+    refreshWorkspaceSnapshotOnTyping();
+    const trigger = cursorAdjacentToMention
+      ? null
+      : detectComposerTrigger(nextPrompt, expandedCursor);
+    const updateTrigger = textChanged ? setComposerTrigger : followComposerCaret;
+    if (activePendingProgress?.activeQuestion && pendingUserInputs.length > 0) {
+      if (activePendingProgress.activeQuestion.allowCustomAnswer === false) return;
+      setComposerCursor(nextCursor);
+      updateTrigger(trigger);
+      onChangeActivePendingUserInputCustomAnswer(
+        activePendingProgress.activeQuestion.id,
+        nextPrompt,
+        nextCursor,
+        expandedCursor,
+        cursorAdjacentToMention,
+      );
+      return;
+    }
+    onTypingGuardDraftChange();
+    promptRef.current = nextPrompt;
+    setPrompt(nextPrompt);
+    if (promptHistoryPositionRef.current?.position.recalled !== nextPrompt) {
+      promptHistoryPositionRef.current = null;
+    }
+    const referenced = new Set(contextIds);
+    const retained = retainedContextPayloads;
+
+    const liveTerminalIds = new Set<string>(
+      composerTerminalContexts.map((context) => terminalContextReference(context).contextId),
+    );
+    const restoredTerminals = [...referenced].flatMap((contextId) => {
+      if (liveTerminalIds.has(contextId)) return [];
+      const context = retained.terminals.get(contextId);
+      return context ? [context] : [];
+    });
+    const nextTerminals = [
+      ...composerTerminalContexts.filter((context) =>
+        referenced.has(terminalContextReference(context).contextId),
+      ),
+      ...restoredTerminals,
+    ];
+    for (const context of composerTerminalContexts) {
+      const contextId = terminalContextReference(context).contextId;
+      if (!referenced.has(contextId)) retained.terminals.set(contextId, context);
+    }
+    if (nextTerminals.length !== composerTerminalContexts.length || restoredTerminals.length > 0) {
+      setComposerDraftTerminalContexts(composerDraftTarget, nextTerminals);
+    }
+
+    const liveThreadIds = new Set<string>(composerThreadContexts.map((record) => record.contextId));
+    const restoredThreads = [...referenced].flatMap((contextId) => {
+      if (liveThreadIds.has(contextId)) return [];
+      const record = retained.threads.get(contextId);
+      return record ? [record] : [];
+    });
+    const nextThreads = [
+      ...composerThreadContexts.filter((record) => referenced.has(record.contextId)),
+      ...restoredThreads,
+    ];
+    for (const record of composerThreadContexts) {
+      if (!referenced.has(record.contextId)) retained.threads.set(record.contextId, record);
+    }
+    if (nextThreads.length !== composerThreadContexts.length || restoredThreads.length > 0) {
+      setComposerDraftThreadContexts(composerDraftTarget, nextThreads);
+    }
+
+    for (const comment of composerReviewComments) {
+      const contextId = reviewCommentContextId(comment.id);
+      if (!referenced.has(contextId)) {
+        retained.reviewComments.set(contextId, comment);
+        removeComposerDraftReviewComment(composerDraftTarget, comment.id);
+      }
+    }
+    const liveReviewIds = new Set<string>(
+      composerReviewComments.map((comment) => reviewCommentContextId(comment.id)),
+    );
+    for (const contextId of referenced) {
+      if (liveReviewIds.has(contextId)) continue;
+      const comment = retained.reviewComments.get(contextId);
+      if (comment) {
+        addComposerDraftReviewComment(composerDraftTarget, comment, { appendReference: false });
+      }
+    }
+
+    const attachmentChanges = reconcileAttachmentContextReferences({
+      referencedContextIds: referenced,
+      files: composerFiles,
+      images: composerImages,
+      previewAnnotations: composerPreviewAnnotations,
+      retained: retainedContextPayloads,
+    });
+    for (const annotationId of attachmentChanges.annotationIdsToRemove) {
+      removeComposerDraftPreviewAnnotation(composerDraftTarget, annotationId);
+    }
+    for (const restored of attachmentChanges.annotationsToRestore) {
+      if (restored.image) addComposerDraftImages(attachmentDraftTarget, [restored.image]);
+      addComposerDraftPreviewAnnotation(composerDraftTarget, restored.annotation, {
+        appendReference: false,
+      });
+    }
+    for (const fileId of attachmentChanges.filesToRemove) {
+      removeComposerDraftFile(attachmentDraftTarget, fileId);
+    }
+    if (attachmentChanges.filesToRestore.length > 0) {
+      addComposerDraftFiles(attachmentDraftTarget, attachmentChanges.filesToRestore);
+    }
+    setComposerCursor(nextCursor);
+    updateTrigger(trigger);
+  };
+  const onPromptChangeStable = useStableCallback(onPromptChange);
+
+  const applyPromptReplacement = (
+    rangeStart: number,
+    rangeEnd: number,
+    replacement: string,
+    options?: {
+      expectedText?: string;
+      expandedCursorAfterReplace?: number;
+      focusEditorAfterReplace?: boolean;
+      citationComment?: {
+        start: number;
+        sourceAnchor: AssistantCitationSourceAnchor;
+        insertedSpaces: ComposerCitationCommentRequest["insertedSpaces"];
+      };
+    },
+  ): boolean => {
+    if (
+      activePendingUserInput &&
+      activePendingProgress?.activeQuestion?.allowCustomAnswer === false
+    ) {
+      return false;
+    }
+    const currentText = promptRef.current;
+    const safeStart = Math.max(0, Math.min(currentText.length, rangeStart));
+    const safeEnd = Math.max(safeStart, Math.min(currentText.length, rangeEnd));
+    if (
+      options?.expectedText !== undefined &&
+      currentText.slice(safeStart, safeEnd) !== options.expectedText
+    ) {
+      return false;
+    }
+    const next = replaceTextRange(promptRef.current, rangeStart, rangeEnd, replacement);
+    const nextCursor = collapseExpandedComposerCursor(
+      next.text,
+      options?.expandedCursorAfterReplace ?? next.cursor,
+      isLiteralPendingAnswer,
+    );
+    const nextExpandedCursor = expandCollapsedComposerCursor(
+      next.text,
+      nextCursor,
+      isLiteralPendingAnswer,
+    );
+    if (options?.citationComment) {
+      composerEditorRef.current?.requestCitationComment({
+        previousValue: currentText,
+        value: next.text,
+        citationStart: options.citationComment.start,
+        sourceAnchor: options.citationComment.sourceAnchor,
+        insertedSpaces: options.citationComment.insertedSpaces,
+      });
+    }
+    promptRef.current = next.text;
+    const activePendingQuestion = activePendingProgress?.activeQuestion;
+    if (activePendingQuestion && activePendingUserInput) {
+      onChangeActivePendingUserInputCustomAnswer(
+        activePendingQuestion.id,
+        next.text,
+        nextCursor,
+        nextExpandedCursor,
+        isLiteralPendingAnswer,
+      );
+    } else {
+      setPrompt(next.text);
+      onTypingGuardDraftChange();
+    }
+    setComposerCursor(nextCursor);
+    setComposerTrigger(
+      isLiteralPendingAnswer ? null : detectComposerTrigger(next.text, nextExpandedCursor),
+    );
+    if (options?.focusEditorAfterReplace !== false) {
+      window.requestAnimationFrame(() => {
+        if (promptRef.current !== next.text) return;
+        composerEditorRef.current?.focusAt(nextCursor);
+      });
+    }
+    return true;
+  };
+  const applyPromptReplacementStable = useStableCallback(applyPromptReplacement);
+
+  const readComposerSnapshot = () =>
+    readDraftSnapshot(
+      composerEditorRef.current,
+      promptRef.current,
+      composerCursor,
+      isLiteralPendingAnswer,
+    );
+  const readComposerSnapshotStable = useStableCallback(readComposerSnapshot);
+
+  const voice = useChatComposerVoiceController({
+    draftTarget: composerDraftTarget,
+    onStart: expandComposerForEditorChangeStable,
+    editorRef: composerEditorRef,
+    promptRef,
+    replacePrompt: applyPromptReplacementStable,
+    environmentId,
+    threadId: activeThreadId,
+    providerInstanceId: selectedInstanceId,
+    cwd: gitCwd ?? null,
+    enabled:
+      canOperateThread &&
+      !isConnecting &&
+      !isSendBusy &&
+      !isPreparingWorktree &&
+      environmentUnavailable === null &&
+      !noProviderAvailable &&
+      !projectSelectionRequired &&
+      pendingUserInputs.length === 0 &&
+      activePendingApproval === null &&
+      !isEditingQueuedMessage,
+    onSubmit: () => submitComposerStable(),
+  });
+
+  const resolveActiveComposerTrigger = (): {
+    snapshot: { value: string; cursor: number; expandedCursor: number };
+    trigger: ComposerTrigger | null;
+  } => {
+    const snapshot = readComposerSnapshot();
+    return {
+      snapshot,
+      trigger: isLiteralPendingAnswer
+        ? null
+        : resolveComposerTrigger(detectComposerTrigger(snapshot.value, snapshot.expandedCursor)),
+    };
+  };
+
+  const { onUsageLimitsCommand, forkCommand } = props;
+  const navigate = useNavigate();
+  const onSelectComposerItem = (item: ComposerCommandItem) => {
+    if (composerSelectLockRef.current) return;
+    composerSelectLockRef.current = true;
+    window.requestAnimationFrame(() => {
+      composerSelectLockRef.current = false;
+    });
+    const { snapshot, trigger } = resolveActiveComposerTrigger();
+    if (!trigger) return;
+    const clearTrigger = (focusEditorAfterReplace?: false) =>
+      applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
+        expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
+        ...(focusEditorAfterReplace === false ? { focusEditorAfterReplace } : {}),
+      });
+    // Replaces the typed trigger, swallowing one following space so chips never double it.
+    const replaceTriggerWith = (replacement: string) => {
+      const end = extendReplacementRangeForTrailingSpace(
+        snapshot.value,
+        trigger.rangeEnd,
+        replacement,
+      );
+      return applyPromptReplacement(trigger.rangeStart, end, replacement, {
+        expectedText: snapshot.value.slice(trigger.rangeStart, end),
+      });
+    };
+    if (item.type === "capability") {
+      if (trigger.kind !== "path") return;
+      return selectComposerCapability({
+        item,
+        replaceTriggerWith,
+        onReplaced: () => setComposerHighlightedItemId(null),
+        openSetup: () => void navigate(composerComputerSetupLocation(environmentId)),
+      });
+    }
+    if (item.type === "preview-tab") {
+      const record = item.record;
+      return selectComposerPreviewTab(record, trigger, environmentId, replaceTriggerWith, () => {
+        addComposerDraftPreviewTabs(attachmentDraftTarget, [record], { appendReference: false });
+        setComposerHighlightedItemId(null);
+      });
+    }
+    if (item.type === "path" || item.type === "model") {
+      const replacement = composerPathOrModelReplacement(item, trigger, environmentId, gitCwd);
+      if (replacement === null) return;
+      const applied = replaceTriggerWith(replacement);
+      if (applied) {
+        setComposerHighlightedItemId(null);
+      }
+      return;
+    }
+    if (item.type === "slash-command") {
+      if (item.command === "model" || item.command === "fork") {
+        if (!clearTrigger(false)) return;
+        setComposerHighlightedItemId(null);
+        if (item.command === "model") setIsComposerModelPickerOpen(true);
+        else forkCommand?.run();
+        return;
+      }
+      if (item.command === "side") {
+        // Leave the command in place so the question can follow it.
+        const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "/side ", {
+          expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
+        });
+        if (applied) setComposerHighlightedItemId(null);
+        return;
+      }
+      if (!planModeUiEnabled) return;
+      void handleInteractionModeChange(item.command === "plan" ? "plan" : "default");
+      if (clearTrigger()) setComposerHighlightedItemId(null);
+      return;
+    }
+    if (item.type === "provider-slash-command") {
+      if (item.command.name === USAGE_LIMITS_COMMAND.name && onUsageLimitsCommand) {
+        if (clearTrigger(false)) {
+          setComposerHighlightedItemId(null);
+          onUsageLimitsCommand();
+        }
+        return;
+      }
+      const replacement = `/${item.command.name} `;
+      const applied = replaceTriggerWith(replacement);
+      if (applied) {
+        setComposerHighlightedItemId(null);
+      }
+      return;
+    }
+    if (item.type === "skill") {
+      const replacement = `$${item.skill.name} `;
+      const applied = replaceTriggerWith(replacement);
+      if (applied) {
+        setComposerHighlightedItemId(null);
+      }
+      return;
+    }
+    if (item.type === "pull-request") {
+      if (
+        trigger.kind !== "pull-request" ||
+        !composerMenuItemsRef.current.some((candidate) => candidate.id === item.id)
+      ) {
+        return;
+      }
+      const comment = buildPullRequestReferenceContext(item.pullRequest);
+      const replacement = `${formatInlineContextReference(
+        reviewCommentContextReference(comment),
+      )} `;
+      const applied = replaceTriggerWith(replacement);
+      if (applied) {
+        addComposerDraftReviewComment(composerDraftTarget, comment, {
+          appendReference: false,
+        });
+        setComposerHighlightedItemId(null);
+      }
+      return;
+    }
+    if (item.type === "thread") {
+      if (trigger.kind !== "path") return;
+      const shell = readThreadShell(item.thread);
+      if (!shell) return;
+      const [record] = routeThreadContexts([threadContextRecord(item.thread, shell.title)]);
+      if (!record) return;
+      const replacement = `${formatInlineContextReference(threadContextReference(record))} `;
+      const applied = replaceTriggerWith(replacement);
+      if (applied) {
+        addComposerDraftThreadContexts(attachmentDraftTarget, [record], {
+          appendReference: false,
+        });
+        setComposerHighlightedItemId(null);
+      }
+      return;
+    }
+  };
+  const onSelectComposerItemStable = useStableCallback(onSelectComposerItem);
+
+  const onComposerMenuItemHighlighted = (itemId: string | null) => {
+    setComposerHighlightedItemId(itemId);
+    setComposerHighlightedSearchKey(composerMenuSearchKey);
+  };
+  const onComposerMenuItemHighlightedStable = useStableCallback(onComposerMenuItemHighlighted);
+
+  const nudgeComposerMenuHighlight = (key: "ArrowDown" | "ArrowUp") => {
+    if (composerMenuItems.length === 0) return;
+    setComposerHighlightedItemId(
+      nudgeComposerMenuItem(composerMenuItems, composerHighlightedItemId, key),
+    );
+  };
+
+  const blurMobileComposerAfterSend = () => {
+    if (!isSoftwareKeyboardOpen) return;
+    if (composerBlurFrameRef.current !== null) {
+      window.cancelAnimationFrame(composerBlurFrameRef.current);
+      composerBlurFrameRef.current = null;
+    }
+    const activeElement = document.activeElement;
+    if (activeElement instanceof HTMLElement) {
+      activeElement.blur();
+    }
+    setIsComposerFocused(false);
+  };
+
+  const shouldBlurMobileComposerOnSubmit = () => {
+    if (!isSoftwareKeyboardOpen) return false;
+    if (
+      isSendBusy ||
+      submissionBlocked ||
+      isConnecting ||
+      environmentUnavailable !== null ||
+      phase === "running"
+    ) {
+      return false;
+    }
+    if (activePendingProgress) {
+      return activePendingProgress.isLastQuestion && Boolean(activePendingResolvedAnswers);
+    }
+    return showPlanFollowUpPrompt || composerSendState.hasSendableContent;
+  };
+  const sendAfterUploads = useSendAfterUploads(composerDraftTargetKey, uploadGate);
+  const submitComposer = (
+    event?: { preventDefault: () => void },
+    dispatchMode?: ComposerDispatchMode,
+    submissionIntent?: ComposerSubmissionIntent,
+    fromQueue = false,
+  ) => {
+    if (
+      voice.blocksSubmission() ||
+      submissionBlocked ||
+      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+    ) {
+      event?.preventDefault();
+      return false;
+    }
+    const waitNotice = composerSendWaitNotice({
+      compressingImage: !!activeThreadId && countPreparingComposerImages(attachmentTargetKey) > 0,
+      resolvingContext: pendingDraftWork.has(attachmentTargetKey),
+    });
+    if (waitNotice) {
+      event?.preventDefault();
+      toastManager.add({ type: "info", ...waitNotice });
+      return false;
+    }
+    if (sendAfterUploads.intercept(event, fromQueue)) return false;
+    if (showResumeAction && !activePendingProgress)
+      return resumeEmptyComposer(event, isSendBusy || environmentUnavailable !== null, onResume);
+    const submission = submitComposerDraft({
+      prompt: promptRef.current,
+      submissionTarget,
+      event,
+      onSend: (sendEvent) => {
+        providerInputRejectedRef.current = false;
+        onSend(
+          sendEvent,
+          dispatchMode ??
+            resolveComposerDispatchMode({
+              running: phase === "running",
+              alternateModifier: false,
+              activeTurnDefault: followUpBehavior,
+              canSteer,
+            }),
+          submissionIntent,
+        );
+        return !providerInputRejectedRef.current;
+      },
+    });
+    setComposerSubmissionError(submission.validationMessage);
+    if (!submission.didDispatch) return false;
+    onTypingGuardSend();
+    if (shouldBlurMobileComposerOnSubmit()) {
+      blurMobileComposerAfterSend();
+    }
+    return true;
+  };
+  const submitComposerStable = useStableCallback(submitComposer);
+  useSendWhenOpened(
+    draftId ?? composerDraftTargetKey,
+    prompt,
+    !isSendBusy && environmentUnavailable === null,
+    submitComposerStable,
+  );
+  useQueuedSendDelivery(sendAfterUploads, () =>
+    submitComposerStable(undefined, undefined, undefined, true),
+  );
+  const handleSubmitMessage = (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    submitComposer(
+      event,
+      resolveComposerDispatchMode({
+        running: phase === "running",
+        alternateModifier: event.metaKey || event.ctrlKey,
+        activeTurnDefault: followUpBehavior,
+        canSteer,
+      }),
+    );
+  };
+  const handleSubmitMessageStable = useStableCallback(handleSubmitMessage);
+  const submitCitationAndSend = () => {
+    return submitComposer(
+      undefined,
+      resolveComposerDispatchMode({
+        running: phase === "running",
+        alternateModifier: false,
+        activeTurnDefault: followUpBehavior,
+        canSteer,
+      }),
+    );
+  };
+  const submitCitationAndSendStable = useStableCallback(submitCitationAndSend);
+  // A question taking the editor must leave an unsaved citation comment in the returning prompt.
+  const saveCitationDraftToPrompt = (replacedValue: string, savedValue: string) => {
+    if (replacedValue !== prompt) return;
+    if (promptRef.current === replacedValue) promptRef.current = savedValue;
+    setPrompt(savedValue);
+  };
+  const saveCitationDraftToPromptStable = useStableCallback(saveCitationDraftToPrompt);
+  const compactThreadContext = () => {
+    if (
+      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
+      compactDisabled ||
+      noProviderAvailable ||
+      activePendingApproval !== null ||
+      pendingUserInputs.length > 0 ||
+      phase === "running" ||
+      isSendBusy ||
+      isConnecting ||
+      !activeThreadId
+    ) {
+      return;
+    }
+    onCompactContext();
+  };
+  const compactThreadContextStable = useStableCallback(compactThreadContext);
+  const expandMobileComposer = () => {
+    if (composerBlurFrameRef.current !== null) {
+      window.cancelAnimationFrame(composerBlurFrameRef.current);
+      composerBlurFrameRef.current = null;
+    }
+    if (mobileComposerExpandFrameRef.current !== null) {
+      window.cancelAnimationFrame(mobileComposerExpandFrameRef.current);
+    }
+    if (mobileComposerExpandReleaseFrameRef.current !== null) {
+      window.cancelAnimationFrame(mobileComposerExpandReleaseFrameRef.current);
+    }
+    mobileComposerExpandInFlightRef.current = true;
+    setIsComposerFocused(true);
+    mobileComposerExpandFrameRef.current = window.requestAnimationFrame(() => {
+      mobileComposerExpandFrameRef.current = null;
+      composerEditorRef.current?.focusAtEnd();
+      mobileComposerExpandReleaseFrameRef.current = window.requestAnimationFrame(() => {
+        mobileComposerExpandReleaseFrameRef.current = null;
+        mobileComposerExpandInFlightRef.current = false;
+      });
+    });
+  };
+  const expandMobileComposerStable = useStableCallback(expandMobileComposer);
+
+  const onComposerCommandKey = (key: string, event: KeyboardEvent, isTaskItem?: boolean) =>
+    composerCommandKeyHandler({
+      keybindings,
+      sendShortcut: settings.sendShortcut,
+      routeKind,
+      phase,
+      canSteer,
+      followUpBehavior,
+      isSoftwareKeyboardOpen,
+      planModeUiEnabled,
+      isLiteralPendingAnswer,
+      pendingUserInputs,
+      promptHistoryEntries,
+      promptHistoryPositionRef,
+      composerDraftTarget,
+      promptRef,
+      composerImagesRef,
+      composerFilesRef,
+      composerTerminalContextsRef,
+      composerPreviewAnnotations,
+      composerReviewComments,
+      composerEditorRef,
+      composerMenuItemsRef,
+      activeComposerMenuItemRef,
+      setComposerDraftPrompt,
+      setComposerCursor,
+      setComposerTrigger,
+      setComposerHighlightedItemId,
+      dismissComposerTrigger,
+      toggleInteractionMode,
+      nudgeComposerMenuHighlight,
+      onSelectComposerItem,
+      resolveActiveComposerTrigger,
+      readComposerSnapshot,
+      applyPromptReplacement,
+      submitComposer,
+    })(key, event, isTaskItem);
+
+  const {
+    stashQueue,
+    isStashMenuOpen,
+    setIsStashMenuOpen,
+    stashPulseKey,
+    restoreStashEntryStable,
+    deleteStashEntryStable,
+    toggleStashMenuStable,
+  } = useComposerStash({
+    environmentId,
+    composerDraftTarget,
+    promptRef,
+    readAttachmentDraft: () => ({
+      images: composerImagesRef.current,
+      files: composerFilesRef.current,
+    }),
+    readTerminalContexts: () => composerTerminalContextsRef.current,
+    routeThreadRef,
+    projectSelectionRequired,
+    pendingUserInputs,
+    activePendingProgress,
+    prompt,
+    composerMenuOpen,
+    isComposerCollapsedMobile,
+    composerPreviewAnnotations,
+    composerReviewComments,
+    composerThreadContexts,
+    attachmentTargetKey,
+    isComposerDraftTargetOpen: (key) => composerDraftTargetKeyRef.current === key,
+    composerEditorRef,
+    composerFormRef,
+    isRevertingCheckpoint: () => isRevertingCheckpointRef.current,
+    pendingThreadImportsRef,
+    setComposerCursor,
+    setComposerTrigger,
+    importContextRecords,
+    expandMobileComposer: expandMobileComposerStable,
+  });
+  const replyBannerItems = useReplyBannerItems(composerDraftTarget, composerDraft?.replyTo ?? null);
+  const bannerItems = [...props.bannerItems, ...replyBannerItems];
+  const hasBannerItems = bannerItems.length > 0;
+  const hasBlockingComposerTopDrawer =
+    activePendingApproval !== null || pendingUserInputs.length > 0;
+  const showTasks =
+    !hasBlockingComposerTopDrawer &&
+    activeTasksProgress !== null &&
+    activeTaskSteps !== null &&
+    activeTasksProgress.totalSteps > 0;
+  const hasImageAttachmentAttention = standaloneComposerImages.some((image) => {
+    const upload = uploadsByImageId[image.id];
+    const failedInCurrentEnvironment =
+      supportsAttachmentUploads &&
+      upload?.status === "failed" &&
+      upload.environmentId === environmentId;
+    return nonPersistedComposerImageIdSet.has(image.id) && !failedInCurrentEnvironment;
+  });
+  const composerHasExpandedChrome =
+    showComposerTopDrawer ||
+    showTasks ||
+    composerMenuOpen ||
+    isStashMenuOpen ||
+    isDragOverComposer ||
+    isPreparingWorktree ||
+    showProviderUnavailable ||
+    projectSelectionRequired ||
+    environmentUnavailable !== null ||
+    composerSubmissionError !== null ||
+    providerInputSubmissionError !== null ||
+    hasImageAttachmentAttention ||
+    preparingComposerImages.length > 0;
+  const isComposerResting =
+    !voice.isVoiceActive &&
+    shouldUseRestingComposerLayout({
+      isExistingThread: routeKind === "server" && activeThreadId !== null,
+      isMobileViewport,
+      isScrollCollapsed: isComposerScrollCollapsed,
+      hasExpandedChrome: composerHasExpandedChrome,
+      hasMultilinePrompt,
+      timelineOverflows,
+    });
+  const expandedComposerImages = isComposerResting
+    ? standaloneComposerImages.filter((image) => pendingSnapShotIdSet.has(image.id))
+    : standaloneComposerImages;
+  const composerControlsCollapsed = isComposerResting || isComposerCollapsedMobile;
+  const showInlineRestingControls = composerControlsCollapsed && restingControlsHost === null;
+  const composerControlsVisibleInStrip =
+    composerControlsCollapsed && restingControlsHost !== null && restingControlsVisible;
+  const backgroundThread = use(BackgroundThreadContext);
+  const composerControlsHidden = composerControlsCollapsed && !restingControlsVisible;
+  // Popovers and menus stack above app modals, so one left open would cover Usage.
+  const composerMenusClosed = composerControlsHidden || backgroundThread;
+  if (composerMenusClosed && isComposerModelPickerOpen) {
+    setIsComposerModelPickerOpen(false);
+  }
+  useLayoutEffect(() => {
+    onRestingControlsVisibilityChange(composerControlsVisibleInStrip);
+  }, [composerControlsVisibleInStrip, onRestingControlsVisibilityChange]);
+  useLayoutEffect(() => {
+    onRestingChange(isComposerResting);
+  }, [isComposerResting, onRestingChange]);
+  const [restingActionsElement, setRestingActionsElement] = useState<HTMLDivElement | null>(null);
+  const [restingActionsWidth, setRestingActionsWidth] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (!isComposerResting || !restingActionsElement) return;
+    const measure = () => setRestingActionsWidth(restingActionsElement.offsetWidth);
+    measure();
+    return observeResize(restingActionsElement, measure);
+  }, [isComposerResting, restingActionsElement]);
+  const showMoreRestingImages = () => {
+    if (isComposerCollapsedMobile) {
+      expandMobileComposer();
+      return;
+    }
+    setIsComposerScrollCollapsed(false);
+    setIsComposerFocused(true);
+    scheduleComposerFocus();
+  };
+  const collapsedComposerImagePreviews =
+    standaloneComposerImages.length > 0 ? (
+      <ComposerRestingImagePreviews
+        images={standaloneComposerImages}
+        allImages={composerImages}
+        resolvedTheme={resolvedTheme}
+        onCopySnapshot={copyComposerSnapshot}
+        onExpandImage={onExpandImage}
+        onShowMore={showMoreRestingImages}
+      />
+    ) : null;
+  const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
+    usePanelAnimationSettings();
+  const composerMainSurfaceRef = useComposerRestingTransition(
+    composerControlsCollapsed,
+    isComposerResting,
+    restingComposerControlsRef,
+    onComposerOverlayHeightChange,
+    panelAnimationsActive,
+    panelAnimationDurationMs,
+  );
+  const canTrackComposerScrollGesture =
+    routeKind === "server" && activeThreadId !== null && !isMobileViewport;
+  const canScrollCollapseComposer =
+    canTrackComposerScrollGesture &&
+    settings.composerCollapseOnScroll &&
+    !hasMultilinePrompt &&
+    !composerHasExpandedChrome;
+  const composerScrollCollapseEligible = canScrollCollapseComposer && !isComposerResting;
+  useLayoutEffect(() => {
+    composerScrollCollapseEligibleRef.current = composerScrollCollapseEligible;
+  });
+
+  useEffect(() => {
+    if (!canScrollCollapseComposer) {
+      setIsComposerScrollCollapsed(false);
+    }
+  }, [canScrollCollapseComposer, setIsComposerScrollCollapsed]);
+
+  // Window activation re-fires focus; ignore that frame to keep the composer collapsed.
+  useEffect(() => {
+    if (!isComposerScrollCollapsed) return;
+    let frame: number | null = null;
+    const onWindowFocus = () => {
+      windowRefocusInFlightRef.current = true;
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        frame = null;
+        windowRefocusInFlightRef.current = false;
+      });
+    };
+    window.addEventListener("focus", onWindowFocus);
+    return () => {
+      window.removeEventListener("focus", onWindowFocus);
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      windowRefocusInFlightRef.current = false;
+    };
+  }, [isComposerScrollCollapsed]);
+
+  useEffect(() => {
+    if (!canTrackComposerScrollGesture) return;
+
+    const finishScrollGesture = () => {
+      if (composerScrollCollapseTimeoutRef.current !== null) {
+        window.clearTimeout(composerScrollCollapseTimeoutRef.current);
+      }
+      composerScrollCollapseTimeoutRef.current = null;
+      resetComposerScrollGesture(composerScrollGestureRef.current);
+    };
+    const handleTimelineWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || !(event.target instanceof Element)) {
+        return;
+      }
+
+      const scrollNode = getTimelineScrollableNode();
+      if (!scrollNode) return;
+      const targetsTimeline = isTimelineScrollTarget(event.target, scrollNode, event.deltaY);
+      if (
+        !scrollNode.contains(event.target) &&
+        !composerScrollGestureRef.current.collapseSuppressed
+      )
+        return;
+
+      if (composerScrollCollapseTimeoutRef.current !== null) {
+        window.clearTimeout(composerScrollCollapseTimeoutRef.current);
+      }
+      composerScrollCollapseTimeoutRef.current = window.setTimeout(
+        finishScrollGesture,
+        COMPOSER_SCROLL_GESTURE_RESET_MS,
+      );
+
+      const canScrollInGestureDirection =
+        targetsTimeline &&
+        (event.deltaY < 0
+          ? scrollNode.scrollTop > 0
+          : scrollNode.scrollTop < scrollNode.scrollHeight - scrollNode.clientHeight);
+      const deltaPx =
+        Math.abs(event.deltaY) *
+        (event.deltaMode === WheelEvent.DOM_DELTA_LINE
+          ? 16
+          : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+            ? scrollNode.clientHeight
+            : 1);
+      const shouldCollapse = recordComposerScrollGestureEvent(composerScrollGestureRef.current, {
+        now: window.performance.now(),
+        deltaPx,
+        collapseThresholdPx: COMPOSER_SCROLL_COLLAPSE_THRESHOLD_PX,
+        collapseEligible: targetsTimeline && composerScrollCollapseEligibleRef.current,
+        canScrollInGestureDirection,
+        scrollsTowardLogicalEnd: event.deltaY > 0 && isTimelineAtLogicalEnd(),
+      });
+      if (!shouldCollapse) {
+        return;
+      }
+
+      setIsComposerScrollCollapsed(true);
+    };
+
+    document.addEventListener("wheel", handleTimelineWheel, { capture: true, passive: true });
+    return () => {
+      document.removeEventListener("wheel", handleTimelineWheel, true);
+      finishScrollGesture();
+    };
+  }, [
+    canTrackComposerScrollGesture,
+    getTimelineScrollableNode,
+    isTimelineAtLogicalEnd,
+    setIsComposerScrollCollapsed,
+  ]);
+
+  const restingHiddenBlockCount = composerControlsCollapsed
+    ? restingControlsHiddenBlockCount
+    : expandedControlsHiddenBlockCount;
+  const iconOnlyBlockCount = composerControlsCollapsed
+    ? restingControlsIconOnlyBlockCount
+    : expandedControlsIconOnlyBlockCount;
+  const activityStackContent = hasBannerItems ? (
+    shownSyncPhase ? (
+      <ComposerActivityRow phase={shownSyncPhase} />
+    ) : showTasks ? (
+      <ComposerTasksContent progress={activeTasksProgress} steps={activeTaskSteps} />
+    ) : null
+  ) : null;
+  const activityStackItem: ComposerBannerStackContent | null = activityStackContent
+    ? {
+        id: "composer-activity",
+        variant: "default",
+        priority: "activity",
+        content: activityStackContent,
+      }
+    : null;
+  const bannerStackItems = activityStackItem ? [activityStackItem, ...bannerItems] : bannerItems;
+  const canInsertComposerText =
+    !isConnecting &&
+    !activePendingIsResponding &&
+    (pendingUserInputs.length === 0 || Boolean(activePendingProgress?.activeQuestion)) &&
+    !projectSelectionRequired &&
+    !voice.isVoiceActive;
+
+  const insertComposerText = (
+    text: string,
+    position: "cursor" | "end",
+    options?: {
+      ensureLeadingBoundary?: boolean;
+      citationCommentAnchor?: AssistantCitationSourceAnchor;
+      clipboardPaste?: PastedComposerClipboard;
+    },
+  ): boolean => {
+    if (
+      text.length === 0 ||
+      !canInsertComposerText ||
+      (options?.citationCommentAnchor && !composerEditorRef.current)
+    ) {
+      return false;
+    }
+    if (options?.clipboardPaste) {
+      text = importPastedComposerText(options.clipboardPaste, importContextFragment);
+    }
+    const prompt = promptRef.current;
+    const cursor = position === "cursor" ? readComposerSnapshot().expandedCursor : prompt.length;
+    const needsLeadingSpace =
+      (options?.ensureLeadingBoundary ?? false) &&
+      cursor > 0 &&
+      !/\s/.test(prompt[cursor - 1] ?? "");
+    const rangeEnd = extendReplacementRangeForTrailingSpace(prompt, cursor, text);
+    return applyPromptReplacement(
+      cursor,
+      rangeEnd,
+      needsLeadingSpace ? ` ${text}` : text,
+      options?.citationCommentAnchor
+        ? {
+            citationComment: {
+              start: cursor + (needsLeadingSpace ? 1 : 0),
+              sourceAnchor: options.citationCommentAnchor,
+              insertedSpaces: { before: needsLeadingSpace, after: rangeEnd === cursor },
+            },
+            focusEditorAfterReplace: false,
+          }
+        : undefined,
+    );
+  };
+  const insertComposerTextStable = useStableCallback(insertComposerText);
+  const insertAttachmentReferences = (
+    references: ReadonlyArray<ComposerContextReference>,
+    selection?: { start: number; end: number },
+    pendingInsertion?: ComposerAttachmentInsertion,
+  ): boolean => {
+    if (references.length === 0) return false;
+    // Question answers carry attachments beside the answer, never as chips. Falling back to
+    // the thread prompt here would hide the file behind a reference the question never shows.
+    if (questionAttachmentTarget) return false;
+    return insertAttachmentReferencesForDraft({
+      target: composerDraftTarget,
+      liveAttachmentTargetKey: attachmentTargetKeyRef.current,
+      references,
+      insertReferences: () => {
+        if (pendingInsertion?.insert(references)) return true;
+        if (selection) {
+          const edit = inlineContextReferenceReplacement(promptRef.current, selection, references);
+          return applyPromptReplacementStable(edit.start, edit.end, edit.text);
+        }
+        const text = references.map(formatInlineContextReference).join(" ");
+        const inserted = insertComposerTextStable(`${text} `, "cursor", {
+          ensureLeadingBoundary: true,
+        });
+        if (!inserted) {
+          setPrompt(ensureInlineContextReferences(promptRef.current, references));
+        }
+        return true;
+      },
+    });
+  };
+  const { addComposerAttachments, removeComposerImage, foldPastedText } =
+    useComposerAttachmentIntake({
+      activeThreadId,
+      activePendingProgress,
+      activePendingIsResponding,
+      pendingUserInputs,
+      supportsQuestionAttachments,
+      isLiteralPendingAnswer,
+      isConnecting,
+      projectSelectionRequired,
+      questionAttachmentTarget,
+      attachmentTargetKey,
+      fileStagingLimit,
+      promptRef,
+      composerImagesRef,
+      composerFilesRef,
+      composerEditorRef,
+      isRevertingCheckpointRef,
+      setThreadError,
+      countReservedAttachments,
+      addComposerImage,
+      addComposerImagesToDraft,
+      addComposerFilesToDraft,
+      removeComposerImageFromDraft,
+      insertAttachmentReferences,
+    });
+  const composerAttachAction = showComposerAttachAction ? (
+    <ComposerAttachButton onOpenPicker={() => composerAttachInputRef.current?.click()} />
+  ) : null;
+  const host = props.toolsHost;
+  const inlineVoice =
+    host === undefined || voice.state.phase === "error" ? voice.voiceControl : undefined;
+  const contextMeter = {
+    usage: activeContextWindow,
+    unreportedMessage: contextWindowUnreportedMessage,
+    modelDisplayName: activeThreadModelDisplayName,
+    onCompact:
+      compactCommandAvailable && activeContextWindow ? compactThreadContextStable : undefined,
+    compactDisabled:
+      compactDisabled || noProviderAvailable || isSendBusy || isConnecting || voice.isVoiceActive,
+    compactDisabledReason: resolvedCompactDisabledReason,
+  };
+  const composerContextWindowMeter =
+    !settings.contextWindowMeterHidden &&
+    (host === undefined || nearContextLimit(activeContextWindow)) ? (
+      <span data-resting-fixed-control className="flex shrink-0 items-center">
+        <ContextWindowMeter {...contextMeter} />
+      </span>
+    ) : null;
+  const composerControls = (
+    <ComposerControlsBar
+      environmentId={environmentId}
+      workspaceCwd={gitCwd}
+      openComposerModelPicker={openComposerModelPicker}
+      attachAction={composerAttachAction}
+      contextWindowMeter={composerContextWindowMeter}
+      routeKind={routeKind}
+      routeThreadRef={routeThreadRef}
+      draftId={draftId}
+      selectedProvider={selectedProvider}
+      selectedInstanceId={selectedInstanceId}
+      selectedModel={selectedModel}
+      selectedProviderModels={selectedProviderModels}
+      composerModelOptions={composerModelOptions}
+      reportedModelSelection={reportedModelSelection}
+      promptUltrathink={promptUltrathink}
+      onPromptEdit={editPromptFromTraitsStable}
+      planModeEnabled={settings.planModeEnabled}
+      planModeUiEnabled={planModeUiEnabled}
+      interactionMode={interactionMode}
+      compatibleRuntimeMode={compatibleRuntimeMode}
+      compatibleRuntimeModeOptions={compatibleRuntimeModeOptions}
+      toggleInteractionMode={toggleInteractionMode}
+      handleRuntimeModeChange={handleRuntimeModeChange}
+      composerControlsCollapsed={composerControlsCollapsed}
+      composerControlsHidden={composerMenusClosed}
+      restingHiddenBlockCount={restingHiddenBlockCount}
+      iconOnlyBlockCount={iconOnlyBlockCount}
+      showInlineRestingControls={showInlineRestingControls}
+      showLeadingSeparator={
+        composerControlsCollapsed &&
+        restingControlsHost !== null &&
+        restingControlsHaveLeadingContext
+      }
+      showProviderUnavailable={showProviderUnavailable}
+      providerSetupInstanceId={providerSetupInstanceId}
+      onOpenProviderSetup={onOpenProviderSetup}
+      providerCatalogPending={providerCatalogPending}
+      isSendBusy={isSendBusy}
+      multipleModelsEnabled={routeKind === "draft" && supportsMultipleModels}
+      multipleModelSelections={multipleModelSelections}
+      onMultipleModelSelectionsChange={setMultipleModelSelections}
+      selectedModelSelection={selectedModelSelection}
+      onProviderModelSelect={onProviderModelSelect}
+      activeThreadModelSelection={activeThreadModelSelection}
+      selectedModelForPickerWithCustomFallback={selectedModelForPickerWithCustomFallback}
+      lockedProvider={lockedProvider}
+      lockedContinuationGroupKey={lockedContinuationGroupKey}
+      providerInstanceEntries={providerInstanceEntries}
+      keybindings={keybindings}
+      modelOptionsByInstance={modelOptionsByInstance}
+      terminalOpen={terminalOpen}
+      modelPickerOpen={isComposerModelPickerOpen}
+      onModelPickerOpenChange={setIsComposerModelPickerOpen}
+      modelPickerIconClassName={composerProviderState.modelPickerIconClassName}
+      getModelDisabledReason={getModelDisabledReason}
+    />
+  );
+  const onComposerCommandKeyStable = useStableCallback(onComposerCommandKey);
+  const isPathQueryActiveStable = useStableCallback(
+    () => resolveActiveComposerTrigger().trigger?.kind === "path",
+  );
+  const insertComposerTextAtEnd: ChatComposerHandle["insertTextAtEnd"] = (text, options) => {
+    const inserted = insertComposerText(text, "end", options);
+    if (inserted && isComposerCollapsedMobile) {
+      // Reveal the mobile editor before its focus frame.
+      expandMobileComposer();
+    }
+    return inserted;
+  };
+  const insertComposerTextAtEndStable = useStableCallback(insertComposerTextAtEnd);
+  const addComposerFoldersStable = useComposerFolderDrop({
+    environmentId,
+    primaryEnvironmentId,
+    draftKey: attachmentTargetKey,
+    insertAtEnd: insertComposerTextAtEndStable,
+    focus: focusComposer,
+  });
+  const onComposerPaste: ComposerPromptEditorProps["onPaste"] = (
+    event,
+    importSnapshot,
+    readClipboard,
+  ) => {
+    const { files, folders } = splitTransferredFiles(event.clipboardData);
+    const plainText = event.clipboardData.getData("text/plain");
+    const bypassAutoAttachment = consumePasteAsTextShortcut(pasteAsTextShortcutUntilRef);
+    const paste = readClipboard
+      ? readClipboard(bypassAutoAttachment)
+      : readPastedComposerClipboard(
+          event.clipboardData,
+          bypassAutoAttachment || isLiteralPendingAnswer,
+        );
+    const htmlImageContent =
+      activeThreadId && files.length > 0 && plainText.length > 0
+        ? clipboardHtmlImageContent(event.clipboardData.getData("text/html"))
+        : "none";
+    if (
+      folders.length > 0 ||
+      (activeThreadId &&
+        files.length > 0 &&
+        shouldHandleComposerAttachmentPaste({
+          files,
+          plainText,
+          bypassAutoAttachment,
+          htmlIsOnlyImage: htmlImageContent === "only-image",
+        }))
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (folders.length > 0) addComposerFoldersStable(folders);
+      if (files.length > 0) {
+        const addFiles = () =>
+          addComposerAttachments(files, { skipImageInlineChip: bypassAutoAttachment });
+        if (importSnapshot && folders.length === 0) {
+          const ownsDestination = () => attachmentTargetKeyRef.current === attachmentTargetKey;
+          pendingDraftWork.begin(attachmentTargetKey);
+          void importSnapshot(ownsDestination)
+            .then((imported) => {
+              if (imported) return;
+              if (ownsDestination()) {
+                void addFiles();
+              } else {
+                toastManager.add({
+                  type: "error",
+                  title: "Paste interrupted",
+                  description: "The attachment draft changed during paste. Paste the image again.",
+                });
+              }
+            })
+            .finally(() => pendingDraftWork.end(attachmentTargetKey));
+        } else {
+          void addFiles();
+        }
+      }
+      return;
+    }
+    if (paste.context?.records.length) return;
+    const imagesBesideText = imagesToAttachBesidePastedText({
+      files,
+      plainText,
+      bypassAutoAttachment,
+      htmlHasImageAndText: htmlImageContent === "image-and-text",
+    });
+    if (imagesBesideText.length > 0) void addComposerAttachments(imagesBesideText);
+    if (!foldPastedText(paste.text, bypassAutoAttachment)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  // Stable closures keep streaming updates from re-rendering the memoized editor.
+  const onComposerPasteStable = useStableCallback(onComposerPaste);
+  const insertContextReferencesAtCaret = (
+    references: ReadonlyArray<ComposerContextReference>,
+  ): boolean =>
+    insertComposerText(`${references.map(formatInlineContextReference).join(" ")} `, "cursor", {
+      ensureLeadingBoundary: true,
+    });
+  const insertContextReferencesAtCaretStable = useStableCallback(insertContextReferencesAtCaret);
+  const setContextInsertionHandler = useComposerDraftStore(
+    (store) => store.setContextInsertionHandler,
+  );
+  useEffect(() => {
+    return setContextInsertionHandler(composerDraftTarget, insertContextReferencesAtCaretStable);
+  }, [composerDraftTarget, insertContextReferencesAtCaretStable, setContextInsertionHandler]);
+  // Capture drops before the editor; mention handlers own native propagation and moves.
+  const composerMentionDragHandlers = makeComposerMentionDragHandlers({
+    insertMentionAtEnd: (text) =>
+      insertComposerTextAtEndStable(text, { ensureLeadingBoundary: true }),
+    insertPullRequestAtEnd: (pullRequest) => {
+      const comment = buildPullRequestReferenceContext(pullRequest);
+      const inserted = insertComposerTextAtEndStable(
+        `${formatInlineContextReference(reviewCommentContextReference(comment))} `,
+        { ensureLeadingBoundary: true },
+      );
+      if (inserted) {
+        addComposerDraftReviewComment(composerDraftTarget, comment, { appendReference: false });
+      }
+      return inserted;
+    },
+    setDragActive: setIsDragOverComposer,
+    onInsertRejected: () => {
+      toastManager.add({
+        type: "error",
+        title: "Unable to add to chat",
+        description: "The composer is busy; try again once it is ready.",
+      });
+    },
+  });
+  useThreadContextDrop(composerFormRef, environmentId, attachmentTargetKey, (refs) => {
+    const records = refs.flatMap((ref) => {
+      const record = droppedThreadContextRecord(ref, readThreadShell(ref));
+      return record ? [record] : [];
+    });
+    const routed = records.length > 0 ? routeThreadContexts(records) : [];
+    if (routed.length === 0) return;
+    if (questionAttachmentTarget !== null) {
+      const canAnswer =
+        canOperateThread &&
+        !isConnecting &&
+        !activePendingIsResponding &&
+        activePendingProgress?.activeQuestion?.allowCustomAnswer !== false;
+      const text = `${routed
+        .map((record) => formatInlineContextReference(threadContextReference(record)))
+        .join(" ")} `;
+      const snapshot = readComposerSnapshotStable();
+      const cursor = snapshot.expandedCursor;
+      const leadingSpace = cursor > 0 && !/\s/.test(snapshot.value[cursor - 1] ?? "");
+      const inserted =
+        canAnswer &&
+        applyPromptReplacementStable(
+          cursor,
+          extendReplacementRangeForTrailingSpace(snapshot.value, cursor, text),
+          leadingSpace ? ` ${text}` : text,
+        );
+      if (!inserted) {
+        toastManager.add({
+          type: "error",
+          title: "Unable to add thread",
+          description: "The composer is busy; try again once it is ready.",
+        });
+        return;
+      }
+      addComposerDraftThreadContexts(questionAttachmentTarget, routed, {
+        appendReference: false,
+      });
+      if (isComposerCollapsedMobile) expandMobileComposerStable();
+    } else {
+      addComposerDraftThreadContexts(composerDraftTarget, routed);
+    }
+  });
+  const onComposerMentionDragLeaveCapture = (event: React.DragEvent<HTMLFormElement>) => {
+    if (!dataTransferHasComposerMention(event.dataTransfer.types)) return;
+    event.stopPropagation();
+    const nextTarget = event.relatedTarget;
+    if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget)) return;
+    setIsDragOverComposer(false);
+  };
+  // Escape can cancel without dragleave; clear highlights on bubbling dragend.
+  useEffect(() => {
+    if (!isDragOverComposer) return;
+    const onWindowDragEnd = () => {
+      setIsDragOverComposer(false);
+    };
+    window.addEventListener("dragend", onWindowDragEnd);
+    return () => window.removeEventListener("dragend", onWindowDragEnd);
+  }, [isDragOverComposer]);
+  const handleInterruptPrimaryAction = () => {
+    void onInterrupt();
+  };
+  const handleInterruptPrimaryActionStable = useStableCallback(handleInterruptPrimaryAction);
+  const handleImplementPlanInNewThreadPrimaryAction = () => {
+    void onImplementPlanInNewThread();
+  };
+  const handleImplementPlanInNewThreadPrimaryActionStable = useStableCallback(
+    handleImplementPlanInNewThreadPrimaryAction,
+  );
+  const scheduleComposerCollapseCheck = () => {
+    if (!isMobileViewport || mobileComposerExpandInFlightRef.current) {
+      return;
+    }
+    if (composerBlurFrameRef.current !== null) {
+      window.cancelAnimationFrame(composerBlurFrameRef.current);
+    }
+    composerBlurFrameRef.current = window.requestAnimationFrame(() => {
+      composerBlurFrameRef.current = null;
+      if (mobileComposerExpandInFlightRef.current) {
+        return;
+      }
+      const composerSurface = composerSurfaceRef.current;
+      const composerForm = composerFormRef.current;
+      const activeElement = document.activeElement;
+      if (isInsideRestingComposerControlScope(activeElement)) {
+        return;
+      }
+      if (
+        activeElement instanceof Node &&
+        ((composerSurface && composerSurface.contains(activeElement)) ||
+          (composerForm && composerForm.contains(activeElement)))
+      ) {
+        return;
+      }
+      setIsComposerFocused(false);
+    });
+  };
+  const scheduleComposerCollapseCheckStable = useStableCallback(scheduleComposerCollapseCheck);
+  // Question dismissal unmounts focused controls without firing blur.
+  const activePendingUserInputRequestId = activePendingUserInput?.requestId ?? null;
+  useEffect(() => {
+    if (activePendingUserInputRequestId !== null) return;
+    scheduleComposerCollapseCheckStable();
+  }, [activePendingUserInputRequestId, scheduleComposerCollapseCheckStable]);
+  useEffect(() => {
+    return () => {
+      if (composerBlurFrameRef.current !== null) {
+        window.cancelAnimationFrame(composerBlurFrameRef.current);
+      }
+      if (mobileComposerExpandFrameRef.current !== null) {
+        window.cancelAnimationFrame(mobileComposerExpandFrameRef.current);
+      }
+      if (mobileComposerExpandReleaseFrameRef.current !== null) {
+        window.cancelAnimationFrame(mobileComposerExpandReleaseFrameRef.current);
+      }
+    };
+  }, []);
+  const openModelPicker = () => {
+    if (composerControlsHidden) {
+      if (composerBlurFrameRef.current !== null) {
+        window.cancelAnimationFrame(composerBlurFrameRef.current);
+        composerBlurFrameRef.current = null;
+      }
+      setIsComposerScrollCollapsed(false);
+      setIsComposerFocused(true);
+    }
+    setIsComposerModelPickerOpen(true);
+  };
+  const openModelPickerStable = useStableCallback(openModelPicker);
+  useImperativeHandle(
+    composerRef,
+    () => ({
+      focusAtEnd: (options) =>
+        options?.expand ? expandMobileComposerStable() : composerEditorRef.current?.focusAtEnd(),
+      focusAt: (cursor: number) => {
+        composerEditorRef.current?.focusAt(cursor);
+      },
+      restoreAfterTimelineReachedEnd,
+      collapseForTimelineScrollKey: (key) => {
+        const scrollNode = getTimelineScrollableNode();
+        if (
+          composerScrollCollapseEligibleRef.current &&
+          scrollNode &&
+          shouldCollapseComposerForScrollKey({
+            key,
+            scrollTop: scrollNode.scrollTop,
+            scrollHeight: scrollNode.scrollHeight,
+            clientHeight: scrollNode.clientHeight,
+            isAtLogicalEnd: isTimelineAtLogicalEnd(),
+          })
+        ) {
+          setIsComposerScrollCollapsed(true);
+        }
+      },
+      addDroppedFiles: (files: File[]) => {
+        void addComposerAttachments(files).then((inserted) => {
+          if (!inserted) focusComposer();
+        });
+      },
+      addDroppedFolders: addComposerFoldersStable,
+      hasPendingAttachments: () =>
+        countPreparingComposerImages(attachmentTargetKey) > 0 ||
+        pendingDraftWork.has(attachmentTargetKey),
+      insertTextAtEnd: insertComposerTextAtEndStable,
+      pasteTextAtEnd: (clipboardData, options) => {
+        if (!canInsertComposerText) return false;
+        const shortcutArmed = consumePasteAsTextShortcut(pasteAsTextShortcutUntilRef);
+        const bypassAutoAttachment = options.bypassAutoAttachment || shortcutArmed;
+        if (composerEditorRef.current?.pasteAtCodeBlockEnd(clipboardData)) return true;
+        const paste = readPastedComposerClipboard(
+          clipboardData,
+          bypassAutoAttachment || isLiteralPendingAnswer,
+        );
+        if (paste.context?.records.length) {
+          return insertComposerTextAtEndStable(paste.text, { clipboardPaste: paste });
+        }
+        const promptLength = promptRef.current.length;
+        if (
+          foldPastedText(paste.text, bypassAutoAttachment, {
+            start: promptLength,
+            end: promptLength,
+          })
+        ) {
+          focusComposer();
+          return true;
+        }
+        return insertComposerTextAtEndStable(paste.text);
+      },
+      citeAssistantText: (citation, sourceAnchor) =>
+        insertComposerTextStable(
+          formatAssistantCitationForComposer(citation, citation.comment),
+          "cursor",
+          { ensureLeadingBoundary: true, citationCommentAnchor: sourceAnchor },
+        ),
+      replyToResponse: (response) => {
+        // An open question owns the composer, and its answer would not carry the reply.
+        if (pendingUserInputs.length > 0 || projectSelectionRequired) return false;
+        setComposerDraftReplyTo(composerDraftTarget, response);
+        focusComposer();
+        return true;
+      },
+      openModelPicker: openModelPickerStable,
+      stepReasoningEffort: (direction) => {
+        if (noProviderAvailable || pendingUserInputs.length > 0 || isEditingQueuedMessage) {
+          return;
+        }
+        const change = getComposerReasoningStep({
+          provider: selectedProvider,
+          instanceId: selectedInstanceId,
+          model: selectedModel,
+          models: selectedProviderModels,
+          modelOptions: composerModelOptions?.[selectedInstanceId],
+          reportedModelSelection,
+          prompt: promptRef.current,
+          cursor: readComposerSnapshotStable().expandedCursor,
+          planModeEnabled: settings.planModeEnabled,
+          direction,
+        });
+        if (!change) return;
+        useComposerDraftStore
+          .getState()
+          .setProviderModelOptions(composerDraftTarget, selectedProvider, change.modelOptions, {
+            instanceId: selectedInstanceId,
+            model: selectedModel,
+            persistSticky: true,
+          });
+        void applyThreadModelPick(composerDraftTarget);
+        if (change.prompt !== promptRef.current) {
+          applyPromptReplacementStable(0, promptRef.current.length, change.prompt, {
+            expandedCursorAfterReplace: change.cursor,
+          });
+        }
+      },
+      toggleModelPicker: () => {
+        if (isComposerModelPickerOpen) {
+          setIsComposerModelPickerOpen(false);
+        } else {
+          openModelPickerStable();
+        }
+      },
+      openControl: (command) => {
+        if (composerBlurFrameRef.current !== null) {
+          window.cancelAnimationFrame(composerBlurFrameRef.current);
+          composerBlurFrameRef.current = null;
+        }
+        flushSync(() => {
+          setIsComposerScrollCollapsed(false);
+          setIsComposerFocused(true);
+        });
+        const shell = composerFormRef.current?.closest('[data-slot="composer-shell"]');
+        const trigger = Array.from(
+          shell?.querySelectorAll<HTMLButtonElement>(
+            `button[data-composer-shortcut~="${command}"]:not(:disabled)`,
+          ) ?? [],
+        ).find(
+          (element) =>
+            !element.closest("[inert]") && element.checkVisibility({ visibilityProperty: true }),
+        );
+        if (!trigger) return;
+        trigger.focus({ preventScroll: true });
+        trigger.click();
+      },
+      compactContext: compactThreadContextStable,
+      isModelPickerOpen: () => isComposerModelPickerOpen,
+      isCaretAtStart: () => {
+        const range = composerEditorRef.current?.readSelectionRange();
+        return range !== undefined && range.start === 0 && range.end === 0;
+      },
+      readSnapshot: () => {
+        return readComposerSnapshotStable();
+      },
+      resetCursorState: (options?: {
+        cursor?: number;
+        prompt?: string;
+        detectTrigger?: boolean;
+      }) => {
+        const promptForState = options?.prompt ?? promptRef.current;
+        const cursor = clampCollapsedComposerCursor(
+          promptForState,
+          options?.cursor ?? 0,
+          isLiteralPendingAnswer,
+        );
+        setComposerHighlightedItemId(null);
+        setComposerCursor(cursor);
+        resetComposerTrigger(
+          options?.detectTrigger && !isLiteralPendingAnswer
+            ? detectComposerTrigger(
+                promptForState,
+                expandCollapsedComposerCursor(promptForState, cursor),
+              )
+            : null,
+        );
+      },
+      addTerminalContext: (selection: TerminalContextSelection) => {
+        if (!activeThread) return;
+        if (activePendingProgress) return notifyTerminalDuringQuestion();
+        const snapshot = readComposerSnapshotStable();
+        const context = {
+          id: randomUUID(),
+          threadId: activeThread.id,
+          createdAt: new Date().toISOString(),
+          ...selection,
+        };
+        const insertion = insertInlineContextReference(
+          snapshot.value,
+          snapshot.expandedCursor,
+          terminalContextReference(context),
+        );
+        const nextCollapsedCursor = collapseExpandedComposerCursor(
+          insertion.prompt,
+          insertion.cursor,
+        );
+        const inserted = insertComposerDraftTerminalContext(
+          composerDraftTarget,
+          insertion.prompt,
+          context,
+          composerTerminalContexts.length,
+        );
+        if (!inserted) return;
+        promptRef.current = insertion.prompt;
+        setComposerCursor(nextCollapsedCursor);
+        setComposerTrigger(detectComposerTrigger(insertion.prompt, insertion.cursor));
+        window.requestAnimationFrame(() => {
+          composerEditorRef.current?.focusAt(nextCollapsedCursor);
+        });
+      },
+      getSendContext: () => ({
+        answeringPendingUserInput: activePendingProgress !== null,
+        shownPendingApprovalIds: pendingApprovals
+          .map((approval) => approval.requestId)
+          .filter((requestId) => !heldRequestIds.has(requestId)),
+        prompt: promptRef.current,
+        images: composerImagesRef.current,
+        files: composerFilesRef.current,
+        terminalContexts: composerTerminalContextsRef.current,
+        previewAnnotations: composerPreviewAnnotations,
+        reviewComments: composerReviewComments,
+        threadContexts: [
+          ...settleThreadContextsForAgent({
+            records: composerThreadContexts,
+            agentEnvironmentId: environmentId,
+            entries: appAtomRegistry.get(environmentCatalog.catalogValueAtom).entries,
+            isDesktopRenderer: window.desktopBridge !== undefined,
+            verifiedHosts: verifiedThreadHosts,
+          }),
+        ],
+        previewTabs: composerPreviewTabs,
+        threadContextRoutingEnvironmentId: environmentId,
+        selectedPromptEffort,
+        selectedModelOptionsForDispatch,
+        selectedModelSelection,
+        multipleModelSelections:
+          routeKind === "draft" && multipleModelSelections !== null
+            ? multipleModelSelections.map((selection) =>
+                selection.instanceId === selectedModelSelection.instanceId &&
+                selection.model === selectedModelSelection.model
+                  ? selectedModelSelection
+                  : selection,
+              )
+            : null,
+        providerAvailable:
+          multipleModelSelections !== null ||
+          (!noProviderAvailable && providerSendBlockReason === null),
+        selectedProvider,
+        selectedModel,
+        selectedProviderModels,
+        interactionMode,
+        interactionModeEnabled: planModeUiEnabled,
+      }),
+      setMultipleModelSelections,
+      validateProviderInput: (providerInput: string) => {
+        const validationMessage = getComposerSubmissionValidationMessage({
+          prompt: promptRef.current,
+          providerInput,
+          submissionTarget: "provider-turn",
+        });
+        providerInputRejectedRef.current = validationMessage !== null;
+        setProviderInputSubmissionError(validationMessage);
+        return validationMessage === null;
+      },
+    }),
+    [
+      activeThread,
+      addComposerAttachments,
+      addComposerFoldersStable,
+      canInsertComposerText,
+      foldPastedText,
+      composerDraftTarget,
+      composerModelOptions,
+      isEditingQueuedMessage,
+      composerCursor,
+      activePendingProgress,
+      pendingApprovals,
+      heldRequestIds,
+      composerTerminalContexts,
+      insertComposerDraftTerminalContext,
+      insertComposerTextStable,
+      insertComposerTextAtEndStable,
+      promptRef,
+      composerImagesRef,
+      composerFilesRef,
+      composerTerminalContextsRef,
+      composerPreviewAnnotations,
+      composerReviewComments,
+      composerThreadContexts,
+      focusComposer,
+      expandMobileComposerStable,
+      environmentId,
+      primaryEnvironmentId,
+      isConnecting,
+      isLiteralPendingAnswer,
+      pendingUserInputs.length,
+      projectSelectionRequired,
+      setComposerDraftReplyTo,
+      voice.isVoiceActive,
+      applyPromptReplacementStable,
+      isComposerModelPickerOpen,
+      openModelPickerStable,
+      readComposerSnapshotStable,
+      resetComposerTrigger,
+      setComposerTrigger,
+      selectedModel,
+      selectedInstanceId,
+      reportedModelSelection,
+      settings.planModeEnabled,
+      selectedModelOptionsForDispatch,
+      selectedModelSelection,
+      multipleModelSelections,
+      setMultipleModelSelections,
+      routeKind,
+      noProviderAvailable,
+      providerSendBlockReason,
+      selectedPromptEffort,
+      selectedProvider,
+      selectedProviderModels,
+      interactionMode,
+      planModeUiEnabled,
+      compactThreadContextStable,
+      restoreAfterTimelineReachedEnd,
+      getTimelineScrollableNode,
+      isTimelineAtLogicalEnd,
+      setIsComposerScrollCollapsed,
+    ],
+  );
+  // Built outside the form's JSX so typing, which rebuilds that JSX, leaves them cached.
+  const composerAttachmentMediaRow =
+    !isComposerCollapsedMobile &&
+    (uncommittedSnapShotIds.length > 0 ||
+      composerVideos.length > 0 ||
+      expandedComposerImages.length > 0 ||
+      preparingComposerImages.length > 0) ? (
+      <ComposerAttachmentMediaRow
+        images={composerImages}
+        expandedImages={expandedComposerImages}
+        preparingImages={preparingComposerImages}
+        videos={composerVideos}
+        pendingSnapShotAnimations={pendingSnapShotAnimations}
+        pendingSnapShotIds={pendingSnapShotIds}
+        uncommittedSnapShotIds={uncommittedSnapShotIds}
+        nonPersistedImageIds={nonPersistedComposerImageIds}
+        snapShotAnimations={settings.snapShotAnimations}
+        supportsAttachmentUploads={supportsAttachmentUploads}
+        maxFileAttachmentBytes={maxFileAttachmentBytes}
+        environmentId={environmentId}
+        attachmentDraftTarget={attachmentDraftTarget}
+        canOperateThread={canOperateThread}
+        onCopySnapshot={copyComposerSnapshot}
+        onExpandImage={onExpandImage}
+        onFileOpen={onFileOpen}
+        onRemoveImage={removeComposerImage}
+        onRemoveFile={removeComposerFileFromDraft}
+      />
+    ) : null;
+  const composerAttachmentFileList =
+    !isComposerCollapsedMobile && composerOtherFiles.length > 0 ? (
+      <ComposerAttachmentFileList
+        files={composerOtherFiles}
+        resolvedTheme={resolvedTheme}
+        supportsAttachmentUploads={supportsAttachmentUploads}
+        maxFileAttachmentBytes={maxFileAttachmentBytes}
+        fileStagingLimit={fileStagingLimit}
+        environmentId={environmentId}
+        attachmentDraftTarget={attachmentDraftTarget}
+        canOperateThread={canOperateThread}
+        onPreviewFile={setPreviewFileId}
+        onRemoveFile={removeComposerFileFromDraft}
+      />
+    ) : null;
+  const form = (
+    <form
+      ref={composerReplyTargetRef}
+      onSubmit={submitComposerStable}
+      onPointerDownCapture={(event) => {
+        const target = event.target;
+        if (isInsideRestingComposerControlScope(target)) return;
+        if (isInsideCollapsedComposerControls(target)) return;
+        if (!(target instanceof Element)) return;
+        const isInteractive = Boolean(
+          target.closest('button, a, input, select, [role="button"], [role="menuitem"]'),
+        );
+        if (isInteractive) return;
+        setIsComposerScrollCollapsed(false);
+        if (isComposerResting && !target.closest('[data-testid="composer-editor"]')) {
+          event.preventDefault();
+          setIsComposerFocused(true);
+          scheduleComposerFocus();
+        }
+      }}
+      onFocusCapture={(event) => {
+        const activeElement = event.target;
+        if (
+          activeElement instanceof Element &&
+          activeElement.closest('[data-testid="composer-editor"]')
+        ) {
+          onTypingGuardFocus();
+        }
+        if (composerControlsCollapsed && isInsideRestingComposerControlScope(activeElement)) {
+          return;
+        }
+        if (isInsideCollapsedComposerControls(activeElement)) {
+          return;
+        }
+        if (!windowRefocusInFlightRef.current) {
+          setIsComposerScrollCollapsed(false);
+        }
+        if (composerBlurFrameRef.current !== null) {
+          window.cancelAnimationFrame(composerBlurFrameRef.current);
+          composerBlurFrameRef.current = null;
+        }
+        setIsComposerFocused(true);
+      }}
+      onBlurCapture={(event) => {
+        if (
+          event.target instanceof Element &&
+          event.target.closest('[data-testid="composer-editor"]')
+        ) {
+          onTypingGuardBlur();
+        }
+        scheduleComposerCollapseCheck();
+      }}
+      onDragEnterCapture={(event) => {
+        if (isInsideRestingComposerControlScope(event.target)) return;
+        composerMentionDragHandlers.onDragEnter(event);
+      }}
+      onDragOverCapture={(event) => {
+        if (isInsideRestingComposerControlScope(event.target)) return;
+        composerMentionDragHandlers.onDragOver(event);
+      }}
+      onDragLeaveCapture={(event) => {
+        if (isInsideRestingComposerControlScope(event.target)) return;
+        onComposerMentionDragLeaveCapture(event);
+      }}
+      onDropCapture={(event) => {
+        if (isInsideRestingComposerControlScope(event.target)) return;
+        composerMentionDragHandlers.onDrop(event);
+      }}
+      className="mx-auto w-full min-w-0 max-w-(--chat-content-max-width)"
+      data-chat-composer-form="true"
+      {...threadContextDropTargetProps()}
+    >
+      {showComposerAttachAction ? (
+        <ComposerAttachInput
+          ref={composerAttachInputRef}
+          addComposerAttachments={addComposerAttachments}
+          focusComposer={focusComposer}
+        />
+      ) : null}
+      {composerControlsCollapsed && restingControlsHost
+        ? createPortal(
+            <div
+              ref={attachRestingComposerControls}
+              data-chat-composer-resting-controls="true"
+              aria-hidden={restingControlsVisible ? undefined : true}
+              inert={restingControlsVisible ? undefined : true}
+              className={cn(
+                "relative flex w-full min-w-0 items-center gap-1 font-normal text-muted-foreground",
+                !restingControlsVisible && "invisible",
+              )}
+            >
+              {composerControls}
+            </div>,
+            restingControlsHost,
+          )
+        : null}
+      <ComposerBanner.Dock>
+        <ComposerBanner.Column>
+          <ComposerBannerStack
+            key={activeThreadId}
+            className="relative z-0"
+            items={bannerStackItems}
+            attachedAbove={props.queuedRunsControl}
+          />
+          {!activityStackItem && shownSyncPhase ? (
+            <ComposerBanner.Attachment>
+              <ComposerBanner.Root data-chat-composer-activity-strip="true">
+                <ComposerActivityRow phase={shownSyncPhase} />
+              </ComposerBanner.Root>
+            </ComposerBanner.Attachment>
+          ) : null}
+          {showComposerTopDrawer ? (
+            <ComposerBanner.Attachment>
+              <ComposerBanner.Root
+                data-chat-composer-top-drawer="true"
+                variant={activePendingApproval ? "default" : "info"}
+                density={activePendingApproval ? "spacious" : "default"}
+              >
+                {activePendingApproval ? (
+                  <ComposerBanner.Row
+                    layout="approval"
+                    data-chat-composer-collapsed-controls="true"
+                  >
+                    <ComposerBanner.Icon>
+                      <ShieldIcon />
+                    </ComposerBanner.Icon>
+                    <ComposerBanner.Content>
+                      <ComposerPendingApprovalPanel
+                        approval={activePendingApproval}
+                        pendingCount={pendingApprovals.length}
+                        threadRef={routeThreadRef}
+                      />
+                    </ComposerBanner.Content>
+                    <ComposerBanner.Actions>
+                      <ComposerPendingApprovalActions
+                        scope={{ ...routeThreadRef, requestId: activePendingApproval.requestId }}
+                        disabled={!canOperateThread}
+                        isResponding={respondingRequestIds.includes(
+                          activePendingApproval.requestId,
+                        )}
+                        options={activePendingApproval.options}
+                        canRespond={activePendingApproval.responseCapability === "live"}
+                        onRespondToApproval={onRespondToApproval}
+                      />
+                    </ComposerBanner.Actions>
+                  </ComposerBanner.Row>
+                ) : pendingUserInputs.length > 0 ? (
+                  <ComposerPendingUserInputPanel
+                    pendingUserInputs={pendingUserInputs}
+                    cwd={gitCwd ?? undefined}
+                    threadRef={routeThreadRef}
+                    disabled={!canOperateThread}
+                    respondingRequestIds={
+                      activePendingIsResponding && activePendingUserInput
+                        ? [...respondingRequestIds, activePendingUserInput.requestId]
+                        : respondingRequestIds
+                    }
+                    answers={activePendingDraftAnswers}
+                    questionIndex={activePendingQuestionIndex}
+                    onToggleOption={onSelectActivePendingUserInputOption}
+                    onAdvance={onAdvanceActivePendingUserInput}
+                    onDismiss={onDismissActivePendingUserInput}
+                  />
+                ) : !isComposerCollapsedMobile && showPlanFollowUpPrompt && activeProposedPlan ? (
+                  <ComposerPlanFollowUpBanner
+                    key={activeProposedPlan.id}
+                    planTitle={proposedPlanTitle(activeProposedPlan.planMarkdown) ?? null}
+                  />
+                ) : null}
+              </ComposerBanner.Root>
+            </ComposerBanner.Attachment>
+          ) : null}
+          {showTasks && (!activityStackItem || shownSyncPhase) ? (
+            <ComposerTasksDrawer progress={activeTasksProgress} steps={activeTaskSteps} />
+          ) : null}
+        </ComposerBanner.Column>
+        <ComposerStashBadge
+          count={stashQueue.length}
+          menuOpen={isStashMenuOpen}
+          pulseKey={stashPulseKey}
+          onToggleMenu={toggleStashMenuStable}
+        />
+      </ComposerBanner.Dock>
+      <div className="relative">
+        <ComposerSurface.Main
+          ref={composerMainSurfaceRef}
+          data-inline-resting-controls={restingControlsHost === null ? "true" : undefined}
+          data-model-only-strip={
+            restingControlsHost?.closest("[data-composer-model-strip]") ? "true" : undefined
+          }
+          className={composerProviderState.composerFrameClassName}
+        >
+          <div
+            ref={composerSurfaceRef}
+            data-chat-composer-surface="true"
+            data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
+            className={cn(
+              "rounded-2xl transition-[background-color] duration-200",
+              "in-data-[thread-context-over]:bg-accent/45 in-data-[thread-context-over]:ring-1 in-data-[thread-context-over]:ring-inset in-data-[thread-context-over]:ring-primary/70",
+              isDragOverComposer ? "bg-accent/45 ring-1 ring-inset ring-primary/70" : null,
+              projectSelectionRequired ? "opacity-75" : null,
+              composerProviderState.composerSurfaceClassName,
+            )}
+          >
+            {showCollapsedMobilePromptRow ? (
+              <div className="flex items-center justify-between gap-2 px-3 py-2">
+                <CollapsedComposerPromptButton
+                  prompt={prompt}
+                  skills={selectedProviderSkills}
+                  contextRecords={composerContextRecords}
+                  theme={resolvedTheme}
+                  showProviderUnavailable={showProviderUnavailable}
+                  onExpand={expandMobileComposerStable}
+                />
+                {collapsedComposerImagePreviews}
+                <CollapsedComposerPrimaryAction
+                  key={`${environmentId}:${activeThreadId ?? "new"}`}
+                  canOperateThread={canOperateThread}
+                  canInterrupt={canInterrupt}
+                  runId={activeThread?.runtime?.activeRunId ?? null}
+                  hasSendableContent={composerSendState.hasSendableContent}
+                  isEditingQueuedMessage={isEditingQueuedMessage}
+                  onInterrupt={handleInterruptPrimaryActionStable}
+                  disabled={collapsedComposerPrimaryActionDisabled}
+                  label={collapsedComposerPrimaryActionLabel}
+                  showResume={showResumeAction}
+                  onAction={(event) => {
+                    event.stopPropagation();
+                    if (showResumeAction) onResume();
+                    else if (props.resumeCompactionTokens !== null && !props.keepFullHistory)
+                      expandMobileComposer();
+                    else submitComposer();
+                  }}
+                />
+              </div>
+            ) : null}
+            <div
+              ref={(node) => {
+                setComposerMenuAnchor(node);
+                const stopObserving = observeWrappedPrompt(node);
+                return () => {
+                  setComposerMenuAnchor(null);
+                  stopObserving?.();
+                };
+              }}
+              data-chat-composer-body="true"
+              className={cn(
+                "relative px-3 pb-2 sm:px-4",
+                "pt-3.5 sm:pt-4",
+                isComposerCollapsedMobile && "hidden",
+                isComposerResting && "py-2 sm:py-2",
+              )}
+            >
+              {isStashMenuOpen && !composerMenuOpen && (
+                <ComposerCommandMenuLayer anchor={composerMenuAnchor} canOverflowTop>
+                  <ComposerStashMenu
+                    composerFormRef={composerFormRef}
+                    entries={stashQueue}
+                    stashShortcutLabel={shortcutLabelForCommand(keybindings, "composer.stash", {
+                      context: {
+                        terminalFocus: false,
+                        terminalOpen,
+                        modelPickerOpen: false,
+                      },
+                    })}
+                    onRestore={restoreStashEntryStable}
+                    onDelete={deleteStashEntryStable}
+                    onClose={() => setIsStashMenuOpen(false)}
+                  />
+                </ComposerCommandMenuLayer>
+              )}
+              <div role="status" aria-atomic="true" className="sr-only">
+                {composerSuggestionsVisible && composerMenuItems.length === 0
+                  ? isComposerMenuLoading
+                    ? composerTriggerKind === "pull-request"
+                      ? "Finding pull request..."
+                      : composerTriggerKind === "skill" || composerTriggerKind === "slash-command"
+                        ? "Searching workspace skills..."
+                        : "Searching workspace files..."
+                    : composerMenuEmptyState
+                  : ""}
+              </div>
+              <DeferredComposerCommandMenuLayer
+                open={composerSuggestionsVisible}
+                anchor={composerMenuAnchor}
+              >
+                <ComposerCommandMenu
+                  listId={composerSuggestionListId}
+                  items={composerMenuItems}
+                  resolvedTheme={resolvedTheme}
+                  isLoading={isComposerMenuLoading}
+                  triggerKind={composerTriggerKind}
+                  emptyStateText={composerMenuEmptyState}
+                  errorText={composerMenuError}
+                  activeItemId={activeComposerMenuItem?.id ?? null}
+                  onHighlightedItemChange={onComposerMenuItemHighlightedStable}
+                  onSelect={onSelectComposerItemStable}
+                />
+              </DeferredComposerCommandMenuLayer>
+              {!isComposerCollapsedMobile &&
+                pendingUserInputs.length === 0 &&
+                editingQueuedAttachments !== null &&
+                editingQueuedAttachments.length > 0 && (
+                  <ComposerQueuedAttachmentRow
+                    attachments={editingQueuedAttachments}
+                    onRemove={onRemoveEditingQueuedAttachment}
+                  />
+                )}
+              {composerAttachmentMediaRow}
+              {composerAttachmentFileList}
+              <div
+                className={cn("relative", isComposerResting && "flex min-w-0 items-center gap-1")}
+                style={
+                  isComposerResting && restingActionsWidth !== null
+                    ? { paddingRight: `calc(${restingActionsWidth}px + 1rem)` }
+                    : undefined
+                }
+              >
+                {previewFile ? (
+                  <ComposerFilePreviewDialog
+                    file={previewFile}
+                    onRemove={removeComposerFileFromDraft}
+                    onPreviewFileIdChange={setPreviewFileId}
+                  />
+                ) : null}
+                <ComposerContextActionsContext value={composerContextActions}>
+                  <ComposerPromptEditor
+                    draftKey={composerDraftTargetKey}
+                    // Switching threads lands focus here, so the label names the thread.
+                    ariaLabel={activeThread ? `Message ${activeThread.title}` : "Message"}
+                    suggestionListId={composerSuggestionListId}
+                    activeSuggestionId={
+                      composerSuggestionListVisible && activeComposerMenuItem
+                        ? composerSuggestionOptionId(
+                            composerSuggestionListId,
+                            activeComposerMenuItem.id,
+                          )
+                        : undefined
+                    }
+                    editorRef={composerEditorRef}
+                    richTextEnabled={settings.composerRichTextEnabled}
+                    literalText={isLiteralPendingAnswer}
+                    isPathQueryActive={isPathQueryActiveStable}
+                    value={activePendingProgress ? activePendingProgress.customAnswer : prompt}
+                    cursor={composerCursor}
+                    contextRecords={composerContextRecords}
+                    buildContextClipboardFragment={buildContextClipboardFragmentStable}
+                    importContextFragment={importContextFragmentStable}
+                    skills={selectedProviderSkills}
+                    containerClassName={cn(isComposerResting && "min-w-0 flex-1")}
+                    className={cn(
+                      !showComposerTopDrawer &&
+                        !projectSelectionRequired &&
+                        !showProviderUnavailable &&
+                        "min-h-13.5",
+                      showMobilePendingAnswerActions && "max-sm:pb-12",
+                      isComposerResting &&
+                        "my-0 max-h-8 min-h-8 redesign:min-h-8 overflow-hidden py-0 whitespace-pre! leading-8",
+                    )}
+                    placeholderClassName={cn(
+                      isComposerResting &&
+                        "flex items-center overflow-hidden whitespace-nowrap leading-8",
+                    )}
+                    onChange={onPromptChangeStable}
+                    onVisibleSelectionChange={expandComposerForEditorChangeStable}
+                    onCommandKeyDown={onComposerCommandKeyStable}
+                    onPageScrollKeyDown={onPageScrollKeyDown}
+                    onPageScrollKeyUp={onPageScrollKeyUp}
+                    onPageScrollRelease={onPageScrollRelease}
+                    onCitationSubmitAndSend={submitCitationAndSendStable}
+                    onCitationDraftSave={saveCitationDraftToPromptStable}
+                    onPaste={onComposerPasteStable}
+                    placeholder={m(
+                      composerPlaceholder({
+                        approval: isComposerApprovalState ? (activePendingApproval ?? {}) : null,
+                        question: activePendingProgress?.activeQuestion ?? null,
+                        planFollowUp: showPlanFollowUpPrompt && activeProposedPlan !== null,
+                        projectSelectionRequired,
+                        showProviderUnavailable,
+                      }),
+                    )}
+                    disabled={
+                      isConnecting ||
+                      projectSelectionRequired ||
+                      isChoiceOnlyPendingQuestion ||
+                      activePendingIsResponding ||
+                      sendAfterUploads.queued
+                    }
+                  />
+                </ComposerContextActionsContext>
+                {isComposerResting ? collapsedComposerImagePreviews : null}
+                {showMobilePendingAnswerActions ? (
+                  <div
+                    data-chat-composer-mobile-pending-actions="true"
+                    className="absolute bottom-0 right-0 flex items-center justify-end gap-1"
+                  >
+                    <ComposerPrimaryActions
+                      compact
+                      canOperateThread={canOperateThread}
+                      pendingAction={pendingPrimaryAction}
+                      isRunning={false}
+                      canInterrupt={false}
+                      showPlanFollowUpPrompt={false}
+                      promptHasText={false}
+                      isSendBusy={isSendBusy}
+                      sendDisabledReason={primarySendDisabledReason}
+                      isConnecting={isConnecting}
+                      isEnvironmentUnavailable={primaryEnvironmentUnavailable}
+                      isPreparingWorktree={false}
+                      hasSendableContent={false}
+                      preserveComposerFocusOnPointerDown
+                      onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
+                      onInterrupt={handleInterruptPrimaryActionStable}
+                      onImplementPlanInNewThread={handleImplementPlanInNewThreadPrimaryActionStable}
+                    />
+                  </div>
+                ) : null}
+              </div>
+            </div>
+
+            <ComposerPromptLengthValidation
+              {...voice.validation(providerInputSubmissionError ?? composerSubmissionError)}
+            />
+
+            {voice.isVoiceActive ? (
+              <div className="px-3 pb-2 sm:px-4">
+                <ComposerVoiceRecorderBar controller={voice} disabled={isSendDisabled} />
+              </div>
+            ) : null}
+            {isComposerCollapsedMobile || voice.isVoiceActive ? null : (
+              <div
+                data-chat-composer-footer="true"
+                data-chat-main-actions={host !== undefined ? "" : undefined}
+                data-chat-composer-footer-compact={isComposerFooterCompact ? "true" : "false"}
+                className={cn(
+                  // No row gap (each group spaces itself); the start inset drops the first control's 6px padding.
+                  "flex min-w-0 flex-nowrap items-center justify-between gap-0 overflow-visible ps-1.25 pe-2 pb-2 sm:ps-2.5 sm:pe-4",
+                  host === undefined
+                    ? "[--composer-control-text-scale:0.8] sm:[--composer-control-text-scale:0.9]"
+                    : "max-sm:pb-2.5 [--composer-control-text-scale:0.875] sm:[--composer-control-text-scale:1]",
+                  pendingUserInputs.length > 0 && "pt-2",
+                  showMobilePendingAnswerActions && "hidden sm:flex",
+                  isComposerResting &&
+                    "absolute right-px z-10 h-12 w-auto gap-0 py-0 sm:gap-0 sm:py-0",
+                  isComposerResting &&
+                    (showInlineRestingControls ? "bottom-[calc(2rem+1px)]" : "bottom-px"),
+                )}
+              >
+                {composerControlsCollapsed ? null : composerAttachAction}
+                <div
+                  ref={attachExpandedComposerControls}
+                  data-chat-composer-controls="left"
+                  data-chat-composer-footer-controls="true"
+                  className={cn(
+                    "relative -m-1 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+                    composerAttachAction ? "ms-0" : "-ms-3.5 ps-3.5",
+                    isComposerResting && "hidden",
+                  )}
+                >
+                  {composerControlsCollapsed ? null : composerControls}
+                </div>
+
+                <div
+                  ref={setRestingActionsElement}
+                  data-chat-composer-actions="right"
+                  data-chat-composer-transition-actions="true"
+                  data-chat-composer-primary-actions-compact={
+                    isComposerPrimaryActionsCompact ? "true" : "false"
+                  }
+                  className="ms-1 flex shrink-0 flex-nowrap items-center justify-end gap-2"
+                >
+                  <ComposerFooterPrimaryActions
+                    key={`${environmentId}:${activeThreadId ?? "new"}`}
+                    voiceControl={inlineVoice}
+                    compact={isComposerResting || isComposerPrimaryActionsCompact}
+                    canOperateThread={canOperateThread}
+                    pendingAction={pendingPrimaryAction}
+                    isRunning={
+                      phase === "running" &&
+                      !composerSideChatIsLocal(
+                        prompt,
+                        sideChatAvailable,
+                        composerDraft,
+                        attachmentDraft,
+                        { props, selectedProvider },
+                      )
+                    }
+                    canInterrupt={canInterrupt}
+                    runId={activeThread?.runtime?.activeRunId ?? null}
+                    followUpBehavior={followUpBehavior}
+                    canSteer={canSteer}
+                    alternateShortcutLabel={shortcutLabelForCommand(
+                      keybindings,
+                      "composer.sendAlternate",
+                      {
+                        context: {
+                          composerFocus: true,
+                          draftThreadRoute: routeKind === "draft",
+                          turnRunning: true,
+                          composerRequiresModifier: composerRequiresModifier(
+                            settings.sendShortcut,
+                            prompt,
+                          ),
+                        },
+                      },
+                    )}
+                    showPlanFollowUpPrompt={
+                      pendingUserInputs.length === 0 && showPlanFollowUpPrompt
+                    }
+                    promptHasText={prompt.trim().length > 0}
+                    isSendBusy={isSendBusy}
+                    sendDisabledReason={primarySendDisabledReason}
+                    isConnecting={isConnecting}
+                    isEnvironmentUnavailable={primaryEnvironmentUnavailable}
+                    isPreparingWorktree={isPreparingWorktree}
+                    hasSendableContent={composerSendState.hasSendableContent}
+                    canResume={showResumeAction}
+                    preserveComposerFocusOnPointerDown={isMobileViewport || isComposerResting}
+                    isEditingQueuedMessage={isEditingQueuedMessage}
+                    onSubmitMessage={handleSubmitMessageStable}
+                    onResume={onResume}
+                    onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
+                    onInterrupt={handleInterruptPrimaryActionStable}
+                    onImplementPlanInNewThread={handleImplementPlanInNewThreadPrimaryActionStable}
+                    compactBeforeSendTokens={props.resumeCompactionTokens}
+                    keepFullHistory={props.keepFullHistory}
+                    onToggleKeepFullHistory={props.onToggleKeepFullHistory}
+                  />
+                </div>
+              </div>
+            )}
+            {showInlineRestingControls ? (
+              <div className="h-8">
+                <div
+                  ref={setInlineRestingControlsHost}
+                  className="absolute bottom-2 inset-x-4 min-w-0"
+                >
+                  <div
+                    ref={restingComposerControlsRef}
+                    data-chat-composer-resting-controls="true"
+                    aria-hidden={restingControlsVisible ? undefined : true}
+                    inert={restingControlsVisible ? undefined : true}
+                    className={cn(
+                      "relative flex w-full min-w-0 items-center gap-1 text-muted-foreground",
+                      !restingControlsVisible && "invisible",
+                    )}
+                  >
+                    {composerControls}
+                  </div>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </ComposerSurface.Main>
+      </div>
+    </form>
+  );
+  return (
+    <>
+      {form}
+      {host &&
+        !backgroundThread &&
+        !isRevertingCheckpoint &&
+        !isEditingQueuedMessage &&
+        createPortal(
+          <div className="mt-1 grid grid-cols-2 gap-1 border-t pt-1">
+            <ComposerVoiceButton
+              {...voice.voiceControl}
+              disabled={voice.voiceControl.disabled || voice.isVoiceActive}
+              inTools
+              onClick={() => {
+                host.close();
+                voice.voiceControl.onClick();
+              }}
+            />
+            {!settings.contextWindowMeterHidden && <ContextWindowMeter {...contextMeter} inTools />}
+          </div>,
+          host.node,
+        )}
+    </>
+  );
+});

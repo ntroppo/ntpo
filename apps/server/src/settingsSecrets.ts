@@ -1,0 +1,214 @@
+import {
+  AntigravitySettings,
+  ClaudeSettings,
+  CodexSettings,
+  EasDeviceHostConfig,
+  secretSettingsFields,
+  type ServerSettings,
+  UsageLimitSourceConfig,
+  TextGeneratorConfig,
+} from "@ntpo/contracts";
+import { cursorClient } from "@ntpo/provider-cursor/client";
+import { grokClient } from "@ntpo/provider-grok/client";
+import { openCodeClient } from "@ntpo/provider-opencode/client";
+import { piClient } from "@ntpo/provider-pi/client";
+import {
+  readSecretFieldValues,
+  SOURCE_CONTROL_HOST_SECRET_FIELDS,
+  sourceControlHostSecretName,
+  writeSecretFieldValues,
+} from "./sourceControl/sourceControlHostSecrets.ts";
+
+export const SECRET_REDACTED = "\u2022\u2022\u2022\u2022\u2022\u2022";
+
+const providerSecretFields = new Map([
+  ["codex", secretSettingsFields(CodexSettings)],
+  ["claudeAgent", secretSettingsFields(ClaudeSettings)],
+  ["antigravity", secretSettingsFields(AntigravitySettings)],
+  ...[cursorClient, grokClient, openCodeClient, piClient].map(
+    (definition) =>
+      [definition.driverKind, secretSettingsFields(definition.settingsSchema)] as const,
+  ),
+]);
+const usageLimitSecretFields = secretSettingsFields(UsageLimitSourceConfig);
+const textGeneratorSecretFields = secretSettingsFields(TextGeneratorConfig);
+const easDeviceHostSecretFields = secretSettingsFields(EasDeviceHostConfig);
+const encode = (value: string) => Buffer.from(value, "utf8").toString("base64url");
+
+export interface SettingsSecret {
+  readonly secretName: string;
+  readonly kind: "field" | "environment";
+  readonly value: string;
+  readonly redacted: boolean;
+  readonly sensitive: boolean;
+  readonly providerInstanceId?: string;
+  readonly environmentVariable?: string;
+}
+
+type SecretValue = Pick<SettingsSecret, "value" | "redacted">;
+
+export function mapSettingsSecrets(
+  settings: ServerSettings,
+  map: (secret: SettingsSecret) => SecretValue,
+): ServerSettings {
+  const mapFields = (
+    fields: Readonly<Record<string, unknown>>,
+    secretFields: ReadonlyArray<string>,
+    name: (field: string, serverHost: string | null) => string,
+  ) => {
+    const next = { ...fields };
+    for (const field of secretFields) {
+      if (!(field in next)) continue;
+      next[field] = writeSecretFieldValues(
+        next[field],
+        readSecretFieldValues(next[field]).map(([serverHost, value]) => {
+          const result = map({
+            secretName: name(field, serverHost),
+            kind: "field",
+            value,
+            redacted: value === SECRET_REDACTED,
+            sensitive: true,
+          });
+          return [serverHost, result.redacted ? SECRET_REDACTED : result.value] as const;
+        }),
+      );
+    }
+    return next;
+  };
+
+  const providerInstances = Object.fromEntries(
+    Object.entries(settings.providerInstances).map(([instanceId, instance]) => {
+      const config = instance.config;
+      return [
+        instanceId,
+        {
+          ...instance,
+          ...(config !== null && typeof config === "object" && !Array.isArray(config)
+            ? {
+                config: mapFields(
+                  config as Record<string, unknown>,
+                  providerSecretFields.get(instance.driver) ?? [],
+                  (field, serverHost) =>
+                    `provider-config-${encode(instanceId)}-${encode(instance.driver)}-${encode(field)}` +
+                    (serverHost === null ? "" : `-${encode(serverHost)}`),
+                ),
+              }
+            : {}),
+          ...(instance.environment
+            ? {
+                environment: instance.environment.map((variable) => {
+                  const result = map({
+                    secretName: `provider-env-${encode(instanceId)}-${encode(variable.name)}`,
+                    kind: "environment",
+                    value: variable.value,
+                    redacted: variable.valueRedacted === true,
+                    sensitive: variable.sensitive,
+                    providerInstanceId: instanceId,
+                    environmentVariable: variable.name,
+                  });
+                  const { valueRedacted: _omit, ...rest } = variable;
+                  return {
+                    ...rest,
+                    value: result.value,
+                    ...(result.redacted ? { valueRedacted: true } : {}),
+                  };
+                }),
+              }
+            : {}),
+        },
+      ];
+    }),
+  );
+
+  const sourceControlHosts = Object.fromEntries(
+    Object.entries(settings.sourceControlHosts).map(([kind, fields]) => [
+      kind,
+      mapFields(fields, SOURCE_CONTROL_HOST_SECRET_FIELDS.get(kind) ?? [], (field, serverHost) =>
+        sourceControlHostSecretName({ kind, field, serverHost }),
+      ),
+    ]),
+  ) as ServerSettings["sourceControlHosts"];
+
+  const usageLimitSources = Object.fromEntries(
+    Object.entries(settings.usageLimitSources).map(([id, source]) => [
+      id,
+      mapFields(
+        source,
+        usageLimitSecretFields,
+        (field, serverHost) =>
+          `usage-limit-source-${encode(id)}` +
+          (field === "managementKey" && serverHost === null
+            ? ""
+            : `-${encode(field)}${serverHost === null ? "" : `-${encode(serverHost)}`}`),
+      ),
+    ]),
+  ) as ServerSettings["usageLimitSources"];
+
+  const easDeviceHosts = settings.easDeviceHosts.map(
+    (host) =>
+      mapFields(
+        host,
+        easDeviceHostSecretFields,
+        (field, serverHost) =>
+          `device-host-${encode(host.id)}-${encode(field)}` +
+          (serverHost === null ? "" : `-${encode(serverHost)}`),
+      ) as EasDeviceHostConfig,
+  );
+
+  const textGenerators = Object.fromEntries(
+    Object.entries(settings.textGenerators).map(([id, generator]) => [
+      id,
+      mapFields(
+        generator,
+        textGeneratorSecretFields,
+        (field, serverHost) =>
+          `text-generator-${encode(id)}-${encode(field)}` +
+          (serverHost === null ? "" : `-${encode(serverHost)}`),
+      ),
+    ]),
+  ) as ServerSettings["textGenerators"];
+
+  // ntpo: the launch watch completion webhook, and each named target, sign their posts with these.
+  const completionWebhook = {
+    ...mapFields(settings.completionWebhook, ["secret"], () => "completion-webhook-secret"),
+    targets: Object.fromEntries(
+      Object.entries(settings.completionWebhook.targets).map(([name, target]) => [
+        name,
+        mapFields(target, ["secret"], () => `completion-webhook-target-${encode(name)}-secret`),
+      ]),
+    ),
+  } as ServerSettings["completionWebhook"];
+
+  const mcpServers = Object.fromEntries(
+    Object.entries(settings.mcpServers).map(([name, server]) => {
+      const key = server.transport === "stdio" ? "env" : "headers";
+      const prefix = server.transport === "stdio" ? "env" : "header";
+      const values = Object.fromEntries(
+        Object.entries(server.transport === "stdio" ? server.env : server.headers).map(
+          ([field, value]) => {
+            const result = map({
+              secretName: `mcp-server:${name}:${prefix}:${field}`,
+              kind: "field",
+              value,
+              redacted: value === SECRET_REDACTED,
+              sensitive: true,
+            });
+            return [field, result.redacted ? SECRET_REDACTED : result.value];
+          },
+        ),
+      );
+      return [name, { ...server, [key]: values }];
+    }),
+  ) as ServerSettings["mcpServers"];
+
+  return {
+    ...settings,
+    mcpServers,
+    providerInstances,
+    sourceControlHosts,
+    usageLimitSources,
+    textGenerators,
+    completionWebhook,
+    easDeviceHosts,
+  };
+}

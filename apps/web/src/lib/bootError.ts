@@ -1,0 +1,405 @@
+import type { DesktopBridge, DesktopUpdateState } from "@ntpo/contracts";
+
+import { bootRecoveryLabels } from "./bootRecoveryLabels";
+
+const FALLBACK_TRIAGE_COMMAND = "ntpo triage";
+const DOWNLOAD_URL = "https://github.com/ntroppo/ntpo/releases";
+const ISSUE_URL = "https://github.com/ntroppo/ntpo/issues/new";
+const LAST_FAILURE_KEY = "ntpo:boot-failed-at";
+const REPEAT_FAILURE_MS = 5 * 60_000;
+const MAX_CAUSES = 3;
+const MAX_ERROR_CHARS = 6_000;
+
+function launcherCommand(launcherPath: string) {
+  if (launcherPath.endsWith(".cmd")) {
+    return /^[\w:\\.-]+$/.test(launcherPath)
+      ? launcherPath
+      : `& '${launcherPath.replace(/['\u2018\u2019\u201A\u201B]/g, "$&$&")}'`;
+  }
+  return /^[\w@%+=:,./-]+$/.test(launcherPath)
+    ? launcherPath
+    : `'${launcherPath.replaceAll("'", `'"'"'`)}'`;
+}
+
+export async function resolveTriageCommand(bridge: DesktopBridge | undefined) {
+  try {
+    const state = await bridge?.cliCommand?.getState();
+
+    if (state?.launcherPath) {
+      return state.onPath ? "ntpo triage" : `${launcherCommand(state.launcherPath)} triage`;
+    }
+  } catch (error) {
+    console.warn("Could not read the desktop CLI state.", error);
+  }
+  return FALLBACK_TRIAGE_COMMAND;
+}
+
+export function updateActionFor(state: DesktopUpdateState | null | undefined) {
+  switch (state?.status) {
+    case "available":
+      return { kind: "download" } as const;
+    case "downloading":
+      return { kind: "downloading", percent: Math.round(state.downloadPercent ?? 0) } as const;
+    case "downloaded":
+      return { kind: "install" } as const;
+    default:
+      return null;
+  }
+}
+
+function safeString(value: unknown) {
+  try {
+    return String(value);
+  } catch {
+    return "";
+  }
+}
+
+function describeOne(value: unknown) {
+  if (value instanceof Error) {
+    const header = value.message ? `${value.name}: ${value.message}` : value.name;
+
+    const stack = typeof value.stack === "string" ? value.stack : "";
+    return stack === header || stack.startsWith(`${header}\n`)
+      ? stack
+      : [header, stack].filter(Boolean).join("\n");
+  }
+  if (typeof value === "string") return value;
+  try {
+    return JSON.stringify(value) ?? safeString(value);
+  } catch {
+    return safeString(value);
+  }
+}
+
+function redact(text: string) {
+  return text
+    .replace(/\b[a-z][\w+.-]*:\/\/[^\s/?#'"()]+/gi, "")
+    .replace(/[?#][^\s'"()]*=[^\s'"()]*?((?::\d+){1,2})?(?=[\s'"()]|$)/g, "$1");
+}
+
+export interface BootErrorEnvironment {
+  readonly version: string;
+  readonly channel: string;
+  readonly surface: "desktop" | "web";
+  readonly platform: string;
+  readonly userAgent: string;
+  readonly time: string;
+}
+
+export function buildErrorReport(error: unknown, environment: BootErrorEnvironment) {
+  const parts: Array<string> = [];
+  const seen = new Set<unknown>();
+  let current = error;
+  while (current != null && !seen.has(current) && parts.length <= MAX_CAUSES) {
+    seen.add(current);
+    const text = describeOne(current);
+    parts.push(parts.length === 0 ? text : `Caused by: ${text}`);
+    current = current instanceof Error ? current.cause : undefined;
+  }
+  let details = redact(parts.join("\n") || "(no error message)");
+  if (details.length > MAX_ERROR_CHARS) {
+    let end = MAX_ERROR_CHARS;
+    const last = details.charCodeAt(end - 1);
+    if (last >= 0xd800 && last <= 0xdbff) end -= 1;
+    details = `${details.slice(0, end)}\n[truncated]`;
+  }
+  return [
+    details,
+    "",
+    `Version: ${environment.version}`,
+    `Channel: ${environment.channel}`,
+    `Surface: ${environment.surface}`,
+    `Platform: ${environment.platform}`,
+    `User agent: ${environment.userAgent}`,
+    `Time: ${environment.time}`,
+  ].join("\n");
+}
+
+function clientPlatform(bridge: DesktopBridge | undefined) {
+  try {
+    return bridge?.getClientPlatform?.() ?? navigator.platform;
+  } catch {
+    return navigator.platform;
+  }
+}
+
+function readEnvironment(bridge: DesktopBridge | undefined): BootErrorEnvironment {
+  const version = import.meta.env.APP_VERSION;
+  return {
+    version,
+    channel: import.meta.env.VITE_RELEASE_CHANNEL || /-(preview)\./.exec(version)?.[1] || "stable",
+    surface: bridge ? "desktop" : "web",
+    platform: clientPlatform(bridge),
+    userAgent: navigator.userAgent,
+    time: new Date().toISOString(),
+  };
+}
+
+function isRepeatFailure(now: number) {
+  try {
+    const previous = Number(sessionStorage.getItem(LAST_FAILURE_KEY));
+    sessionStorage.setItem(LAST_FAILURE_KEY, String(now));
+    return now - previous < REPEAT_FAILURE_MS;
+  } catch {
+    return false;
+  }
+}
+
+const icon = (paths: string) =>
+  `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const COPY_ICON = icon(
+  '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+);
+const CHECK_ICON = icon('<path d="M20 6 9 17l-5-5"/>');
+
+function element<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  props: Partial<HTMLElementTagNameMap[K]> = {},
+  children: ReadonlyArray<Node | string> = [],
+) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+function selectContents(target: HTMLElement) {
+  const range = document.createRange();
+  range.selectNodeContents(target);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+}
+
+function copySelection() {
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  }
+}
+
+function copyText(
+  target: HTMLElement,
+  onCopied: () => void,
+  onBlocked: (shortcut: string) => void,
+) {
+  const fallback = () => {
+    selectContents(target);
+    if (copySelection()) return onCopied();
+    onBlocked(/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘C" : "Ctrl+C");
+  };
+  const clipboard = window.isSecureContext ? navigator.clipboard : undefined;
+  if (typeof clipboard?.writeText !== "function") return fallback();
+  clipboard.writeText(target.textContent ?? "").then(onCopied, fallback);
+}
+
+function mountUpdateButton(
+  bridge: DesktopBridge,
+  button: HTMLButtonElement,
+  note: HTMLParagraphElement,
+  announce: (text: string) => void,
+  labels: ReturnType<typeof bootRecoveryLabels>,
+) {
+  let action: ReturnType<typeof updateActionFor> = null;
+  const render = (state: DesktopUpdateState) => {
+    action = updateActionFor(state);
+    button.hidden = action === null;
+
+    button.setAttribute("aria-disabled", String(action?.kind === "downloading"));
+    if (action?.kind === "download") button.textContent = labels.download;
+    if (action?.kind === "downloading")
+      button.textContent = labels.downloading.replace("{percent}", String(action.percent));
+    if (action?.kind === "install") button.textContent = labels.restart;
+    const failure = !action
+      ? ""
+      : state.errorContext === "download"
+        ? labels.downloadFailed
+        : state.errorContext === "install"
+          ? labels.installFailed
+          : "";
+    if (failure === note.textContent) return;
+    note.textContent = failure;
+    note.hidden = !failure;
+    if (failure) announce(failure);
+  };
+  button.addEventListener("click", () => {
+    const run =
+      action?.kind === "install"
+        ? bridge.installUpdate()
+        : action?.kind === "download"
+          ? bridge.downloadUpdate()
+          : undefined;
+    run?.then(
+      (result) => render(result.state),
+      (error: unknown) => console.warn("Could not update ntpo.", error),
+    );
+  });
+
+  let pushed = false;
+  try {
+    bridge.onUpdateState((state) => {
+      pushed = true;
+      render(state);
+    });
+    bridge.getUpdateState().then(
+      (state) => pushed || render(state),
+      (error: unknown) => console.warn("Could not read the desktop update state.", error),
+    );
+  } catch (error) {
+    console.warn("Could not read the desktop update state.", error);
+  }
+}
+
+export function showBootError(error: unknown) {
+  console.error("ntpo failed to start.", error);
+  const bootShell = document.getElementById("boot-shell");
+  if (!bootShell) return;
+
+  const bridge = window.desktopBridge;
+  if (!bridge) {
+    renderBootError(bootShell, error, bridge, bootRecoveryLabels());
+    return;
+  }
+
+  let rendered = false;
+  const render = (language?: string) => {
+    if (rendered) return;
+    rendered = true;
+    clearTimeout(fallback);
+    renderBootError(bootShell, error, bridge, bootRecoveryLabels(language));
+  };
+  const fallback = setTimeout(render, 250);
+  void Promise.resolve()
+    .then(() => bridge.getClientSettings())
+    .then(
+      (settings) => render(settings?.language),
+      () => render(),
+    );
+}
+
+function renderBootError(
+  bootShell: HTMLElement,
+  error: unknown,
+  bridge: DesktopBridge | undefined,
+  labels: ReturnType<typeof bootRecoveryLabels>,
+) {
+  const environment = readEnvironment(bridge);
+  const offline = !bridge && navigator.onLine === false;
+
+  const status = element("span", { className: "boot-error-sr" });
+  status.setAttribute("aria-live", "polite");
+
+  let announcement: ReturnType<typeof setTimeout> | undefined;
+  const announce = (text: string) => {
+    clearTimeout(announcement);
+    status.textContent = "";
+    announcement = setTimeout(() => (status.textContent = text), 100);
+  };
+
+  const message = element("div", {}, [
+    element("h1", { textContent: labels.title }),
+    element("p", {
+      textContent: offline ? labels.offline : labels.reason,
+    }),
+  ]);
+  message.setAttribute("role", "alert");
+
+  const reload = element("button", {
+    id: "boot-error-reload",
+    type: "button",
+    textContent: labels.reload,
+  });
+  reload.addEventListener("click", () => window.location.reload());
+  const update = element("button", { id: "boot-error-update", type: "button", hidden: true });
+  const updateNote = element("p", { id: "boot-error-update-note", hidden: true });
+  if (bridge) mountUpdateButton(bridge, update, updateNote, announce, labels);
+
+  const command = element("code", { textContent: FALLBACK_TRIAGE_COMMAND });
+  const copyCommand = element("button", {
+    className: "boot-error-icon",
+    type: "button",
+    title: labels.copyCommand,
+    innerHTML: COPY_ICON,
+  });
+  copyCommand.setAttribute("aria-label", labels.copyCommand);
+  copyCommand.addEventListener("click", () =>
+    copyText(
+      command,
+      () => {
+        copyCommand.innerHTML = CHECK_ICON;
+        copyCommand.title = labels.copied;
+        copyCommand.setAttribute("aria-label", labels.copied);
+        announce(labels.announced);
+      },
+      (shortcut) => {
+        const hint = labels.copyHint.replace("{shortcut}", shortcut);
+        copyCommand.textContent = hint;
+        copyCommand.title = hint;
+        copyCommand.setAttribute("aria-label", hint);
+        announce(labels.copyBlocked);
+      },
+    ),
+  );
+  void resolveTriageCommand(bridge).then((value) => (command.textContent = value));
+
+  let report = "(no error message)";
+  try {
+    report = buildErrorReport(error, environment);
+  } catch (reportError) {
+    console.warn("Could not describe the startup error.", reportError);
+  }
+  const details = element("pre", { id: "boot-error-details", tabIndex: 0, textContent: report });
+  const copyDetails = element("button", { type: "button", textContent: labels.copyDetails });
+  copyDetails.addEventListener("click", () =>
+    copyText(
+      details,
+      () => {
+        copyDetails.textContent = labels.copied;
+        announce(labels.announced);
+      },
+      (shortcut) => {
+        const hint = labels.copyHint.replace("{shortcut}", shortcut);
+        copyDetails.textContent = hint;
+        announce(labels.copyBlocked);
+      },
+    ),
+  );
+
+  const issue = new URL(ISSUE_URL);
+  issue.searchParams.set("template", "bug_report.yml");
+  issue.searchParams.set("title", "ntpo failed to start");
+  issue.searchParams.set("area", "apps/web");
+  issue.searchParams.set("version", `${environment.version} (${environment.channel})`);
+  issue.searchParams.set("environment", `${environment.surface}, ${environment.platform}`);
+  const link = (href: string, textContent: string) =>
+    element("a", { href, textContent, target: "_blank", rel: "noreferrer" });
+
+  const more = element("details", { open: isRepeatFailure(Date.now()) }, [
+    element("summary", { textContent: labels.moreOptions }),
+    ...(bridge ? [link(DOWNLOAD_URL, labels.reinstall)] : []),
+    element("div", {}, [
+      element("p", {
+        textContent: labels.triage,
+      }),
+      element("div", { id: "boot-error-command" }, [command, copyCommand]),
+    ]),
+    element("div", {}, [
+      details,
+      element("p", {
+        textContent: labels.privacy,
+      }),
+      element("div", { id: "boot-error-report" }, [copyDetails, link(issue.href, labels.report)]),
+    ]),
+  ]);
+
+  bootShell.replaceChildren(
+    element("div", { id: "boot-error" }, [
+      message,
+      element("div", { id: "boot-error-actions" }, [reload, update]),
+      updateNote,
+      more,
+      status,
+    ]),
+  );
+}

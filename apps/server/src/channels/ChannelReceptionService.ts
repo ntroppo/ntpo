@@ -1,0 +1,1705 @@
+/** Interprets channel messages and commits replies and task changes. */
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- reception ids only need a random UUID.
+import * as NodeCrypto from "node:crypto";
+import * as NodeOS from "node:os";
+
+import { canReadChannelBotNotes, recheckReceptionNotes } from "./channelBotNoteAccess.ts";
+import {
+  type BotId,
+  CHANNEL_HOST_WORKSPACE_LABEL,
+  type ChannelInputId,
+  type ChannelConversationId,
+  type ChannelReceptionHostFact,
+  type ChannelReceptionInput,
+  type ChannelReceptionRead,
+  type ChannelReceptionReadResult,
+  type ChannelReceptionResult,
+  type ChannelRequester,
+  type ChannelTask,
+  type ChannelTaskNeedsYou,
+  ChannelQuestionId,
+  ChannelReceptionId,
+  CommandId,
+  CHANNEL_RECEPTION_TAIL_LIMITS,
+  MAIN_BOT_ID,
+  type OrchestrationV2ThreadShell,
+} from "@ntpo/contracts";
+import {
+  channelEvidenceCorrection,
+  channelEvidenceLabels,
+  channelEvidenceSentence,
+  splitChannelResultText,
+} from "@ntpo/shared/channelEvidence";
+import * as HostProcess from "@ntpo/shared/HostProcess";
+import {
+  classifyTextGenerationFailure,
+  type TextGenerationFailureKind,
+} from "@ntpo/provider-core/server/textGenerationUtils";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+
+import packageJson from "../../package.json" with { type: "json" };
+import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { countHostThreads } from "../mcp/hostStatusModel.ts";
+import { channelMemoryReadBatch, makeChannelMemorySearch } from "./channelConversationMemory.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as SshRemoteDispatch from "../sshRemote/SshRemoteDispatch.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import * as ChannelBotTimeline from "./ChannelBotTimeline.ts";
+import { mayDirect } from "./ChannelGateway.ts";
+import * as ChannelBotHome from "./ChannelBotHome.ts";
+import * as ChannelBotProfiles from "./ChannelBotProfiles.ts";
+import * as ChannelLedger from "./ChannelLedger.ts";
+import * as ChannelRemoteWorkers from "./ChannelRemoteWorkers.ts";
+import * as SlackChannelSettings from "./SlackChannelSettings.ts";
+import { currentRequester } from "./channelDispatchAuthority.ts";
+import { type ApprovalVia, senderOf } from "./channelSenderAuthority.ts";
+import { makeChannelProjectChoices } from "./channelProjectChoices.ts";
+import * as ChannelWake from "./ChannelWake.ts";
+import * as tt from "./channelTaskThreadRefusal.ts";
+import {
+  channelBotFilesFor,
+  listChannelBotSkills,
+  quotedFromInput,
+  readReceptionBotNotes,
+} from "./channelBotNotes.ts";
+import { confirmMainBotNote, sharedBotNoteReply } from "./channelSharedBotNote.ts";
+import { droppedNoteNotice, mayWriteBotNotes } from "./channelBotNoteTabEdits.ts";
+import { ChannelBotNoteWriter } from "./channelBotNoteWriter.ts";
+import {
+  boundReceptionTail,
+  canSeeTask,
+  journalFor,
+  matchMemoryLines,
+  matchTasks,
+  pullRequestLabel,
+  RECALL_RESULT_CHARS,
+  RECALL_TASK_SCAN,
+  RECALL_THREAD_RUNS,
+  taskDigest,
+  threadDigest,
+} from "./channelBotRecall.ts";
+import { CHANNEL_COPY, inboundTextWithFiles } from "./channelCopy.ts";
+import * as ChannelRemoteRecall from "./channelRemoteRecall.ts";
+import {
+  approvalCard,
+  approvalReason,
+  approvalSent,
+  type ApprovalReply,
+  type OpenApprovalCard,
+  openApprovalCards,
+  parseApprovalReply,
+} from "./channelApprovalCards.ts";
+import { askForApprovalCode, pendingApprovals } from "./channelApprovalReplies.ts";
+import { replyDelivery, turnAnswerReplyTo } from "./channelReplyDelivery.ts";
+import { correctionTellsEvidence, isCheckCorrection } from "./channelCheckCorrection.ts";
+import { makeInboundChoices } from "./channelInboundChoice.ts";
+import {
+  answerNativeQuestion,
+  approvalRequestDetail,
+  nativeQuestionDeliveries,
+} from "./channelNativeQuestionCards.ts";
+import {
+  makeRoutineInputs,
+  ROUTINE_COPY,
+  routineDecision,
+  routinePromptFields,
+} from "./channelRoutineInputs.ts";
+import { mayAnswerTask, openQuestionTask, questionTextForModel } from "./channelQuestionAnswers.ts";
+import { isOpenItem, pendingDigest, workItemState } from "./channelWorkQueue.ts";
+import { personMessageEntry } from "./channelPersonMessage.ts";
+import { WORKERS_PER_REQUESTER } from "./ChannelDispatcher.ts";
+import { answerForwardIdsFor, taskEventIdFor, turnSteerIdsFor } from "./channelIds.ts";
+import {
+  botAddress,
+  chipDelivery,
+  makeCreatedTasks,
+  narrationFor,
+  prepareTransition,
+} from "./channelTaskWrites.ts";
+
+/** How long a reception pass may take before the sender gets a failure note instead. */
+const CHANNEL_RECEPTION_TIMEOUT_MS = 45_000;
+
+type ReceptionOutcome =
+  | { readonly ok: true; readonly result: ChannelReceptionResult }
+  | { readonly ok: false; readonly failure: TextGenerationFailureKind; readonly reply?: string };
+const receptionFailure = (failure: TextGenerationFailureKind): ReceptionOutcome => ({
+  ok: false,
+  failure,
+});
+// No reply goes out under a name the person changed; this one says why instead.
+const profileUnreadable: ReceptionOutcome = {
+  ok: false,
+  failure: "unavailable",
+  reply: "I couldn't read that: NTPO Bot's name and purpose could not be read on its computer.",
+};
+/** How many recently active threads a reception pass sees by title. */
+const CHANNEL_RECEPTION_RECENT_THREADS = 20;
+/** How long one read may take before the answer says so and goes on without it. */
+const CHANNEL_READ_TIMEOUT_MS = 5_000;
+
+const GIB = 1024 ** 3;
+const gib = (bytes: number) => (bytes / GIB).toFixed(bytes < 10 * GIB ? 1 : 0) + " GB";
+
+/** macOS reports a Darwin kernel release; its major number maps to the macOS version. */
+const macOsVersion = (release: string) => {
+  const major = Number.parseInt(release, 10);
+  if (!Number.isFinite(major) || major < 20) return "macOS (Darwin " + release + ")";
+  return "macOS " + (major >= 25 ? major + 1 : major - 9) + " (Darwin " + release + ")";
+};
+
+const duration = (seconds: number) => {
+  const days = Math.floor(seconds / 86_400);
+  const hours = Math.floor((seconds % 86_400) / 3_600);
+  const minutes = Math.floor((seconds % 3_600) / 60);
+  if (days > 0) return days + "d " + hours + "h";
+  return hours > 0 ? hours + "h " + minutes + "m" : minutes + "m";
+};
+
+export class ChannelReceptionService extends Context.Service<
+  ChannelReceptionService,
+  {
+    /** Answers one input. Does nothing when the input already finished or another pass owns it. */
+    readonly receive: (
+      inputId: ChannelInputId,
+      owner: string,
+    ) => Effect.Effect<void, ChannelLedger.ChannelLedgerError>;
+    /** Words one task update for the requester and commits its deliveries. */
+    readonly narrate: (
+      pending: ChannelLedger.ChannelPendingEvent,
+      owner: string,
+    ) => Effect.Effect<void, ChannelLedger.ChannelLedgerError>;
+    readonly acknowledgeSession: (
+      i: ChannelReceptionInput,
+      botId: BotId,
+    ) => Effect.Effect<string | undefined>;
+    readonly isDeterministicReply: (
+      stored: ChannelLedger.ChannelStoredInput,
+    ) => Effect.Effect<boolean, ChannelLedger.ChannelLedgerError>;
+  }
+>()("ntpo/channels/ChannelReceptionService") {}
+
+const make = Effect.gen(function* () {
+  const ledger = yield* ChannelLedger.ChannelLedger;
+  const routineInputs = yield* makeRoutineInputs;
+  const slackSettings = yield* SlackChannelSettings.SlackChannelSettings;
+  const home = yield* ChannelBotHome.ChannelBotHome;
+  const textGeneration = yield* TextGeneration.TextGeneration;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const profiles = yield* ChannelBotProfiles.ChannelBotProfiles;
+  const projects = yield* ProjectStore.ProjectStoreV2;
+  const timeline = yield* ChannelBotTimeline.ChannelBotTimeline;
+  const wake = yield* ChannelWake.ChannelWake;
+  const serverConfig = yield* ServerConfig.ServerConfig;
+  const remoteWorkers = yield* ChannelRemoteWorkers.ChannelRemoteWorkers;
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const ssh = yield* SshRemoteDispatch.SshRemoteDispatch;
+  const environment = yield* ServerEnvironment.ServerEnvironment;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const botFiles = channelBotFilesFor(path, serverConfig.stateDir);
+  const filesFor = (botId: BotId) => channelBotFilesFor(path, serverConfig.stateDir, botId);
+  const notesFor = (botId: BotId, viewer: ChannelRequester, query: string) =>
+    readReceptionBotNotes(filesFor(botId), query, viewer);
+  const botNotes = yield* ChannelBotNoteWriter;
+  const platform = yield* HostProcess.Platform;
+  const architecture = yield* HostProcess.Architecture;
+  const conversationMemory = yield* makeChannelMemorySearch;
+  const remoteThreadRecall = yield* ChannelRemoteRecall.makeRemoteThreadRecall;
+
+  // Facts that do not change while the server runs.
+  const linuxName =
+    platform === "linux"
+      ? yield* fileSystem.readFileString("/etc/os-release").pipe(
+          Effect.map((text) => /^PRETTY_NAME="?([^"\n]+)"?/mu.exec(text)?.[1]),
+          Effect.orElseSucceed(() => undefined),
+        )
+      : undefined;
+  const osName =
+    platform === "darwin"
+      ? macOsVersion(NodeOS.release())
+      : platform === "win32"
+        ? NodeOS.version()
+        : (linuxName ?? NodeOS.type()) + " (kernel " + NodeOS.release() + ")";
+  const cpus = NodeOS.cpus();
+  const cpu = (cpus[0]?.model.trim() || "unknown CPU") + ", " + cpus.length + " cores";
+
+  /** What reception knows about this machine, read fresh for each message. */
+  const hostFacts = (
+    shells: ReadonlyArray<OrchestrationV2ThreadShell>,
+  ): Effect.Effect<ReadonlyArray<ChannelReceptionHostFact>> =>
+    Effect.gen(function* () {
+      const descriptor = yield* environment.getDescriptor;
+      const hostname = NodeOS.hostname();
+      const now = DateTime.toDateUtc(yield* DateTime.now);
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const counts = countHostThreads(shells);
+      const facts: Array<ChannelReceptionHostFact> = [
+        {
+          label: "Machine",
+          value:
+            descriptor.label === hostname
+              ? hostname
+              : descriptor.label + " (hostname " + hostname + ")",
+        },
+        { label: "Operating system", value: osName },
+        { label: "Architecture", value: architecture },
+        { label: "CPU", value: cpu },
+        {
+          label: "Memory",
+          value: gib(NodeOS.totalmem()) + " total, " + gib(NodeOS.freemem()) + " free",
+        },
+        { label: "Up for", value: duration(NodeOS.uptime()) },
+        { label: "NTPO version", value: packageJson.version },
+        {
+          label: "Local time",
+          value:
+            now.toLocaleString("en-US", { timeZone, dateStyle: "full", timeStyle: "short" }) +
+            " (" +
+            timeZone +
+            ")",
+        },
+        {
+          label: "Threads",
+          value:
+            counts.running +
+            " running, " +
+            counts.waiting +
+            " waiting on a person, " +
+            counts.queued +
+            " queued",
+        },
+      ];
+      return facts;
+    }).pipe(Effect.orElseSucceed(() => []));
+
+  /** Every project, with the bot's own workspace offered as the place for host-level work. */
+  const allowedTargets = (botProjectId: string | undefined) =>
+    Effect.gen(function* () {
+      const shells = yield* projects.listShells().pipe(Effect.orElseSucceed(() => []));
+      return shells.map((shell) => ({
+        projectId: shell.id,
+        label: shell.id === botProjectId ? CHANNEL_HOST_WORKSPACE_LABEL : shell.title,
+      }));
+    });
+
+  const projectChoices = (yield* makeChannelProjectChoices).question;
+
+  const listThreads = threads
+    .listProjectThreads({ projectId: undefined, includeSubagents: false })
+    .pipe(Effect.orElseSucceed((): ReadonlyArray<OrchestrationV2ThreadShell> => []));
+
+  /** Newest first, leaving out the bot's own thread. Titles only; contents stay private. */
+  const recentThreads = (
+    shells: ReadonlyArray<OrchestrationV2ThreadShell>,
+    targets: ReadonlyArray<{ readonly projectId: string; readonly label: string }>,
+    botThreadId: string | undefined,
+  ) => {
+    const labels = new Map(targets.map((target) => [target.projectId, target.label]));
+    return shells
+      .filter(
+        (shell) =>
+          shell.id !== botThreadId && shell.archivedAt === null && shell.title.trim() !== "",
+      )
+      .slice(0, CHANNEL_RECEPTION_RECENT_THREADS)
+      .map((shell) => {
+        const project = labels.get(shell.projectId)?.trim();
+        return {
+          title: shell.title.trim(),
+          ...(project ? { project } : {}),
+          working: shell.activeRunId !== null,
+        };
+      });
+  };
+
+  const generateOutcome = (
+    input: ChannelReceptionInput,
+    authority?: { connectionId: string; inputId: ChannelInputId },
+    batch?: ReturnType<typeof channelMemoryReadBatch>,
+  ) =>
+    Effect.gen(function* () {
+      const settings = yield* serverSettings.getSettings.pipe(Effect.option);
+      const generateReception = textGeneration.generateChannelReception;
+      if (Option.isNone(settings) || generateReception === undefined) {
+        yield* Effect.logWarning("channel reception failed", { kind: "unavailable" });
+        return receptionFailure("unavailable");
+      }
+      const viewer =
+        authority && viewerNow(input.requester, authority.connectionId, authority.inputId);
+      const recheckInput = (current: ChannelReceptionInput) => {
+        const authorized =
+          viewer === undefined ? Effect.succeed(current) : recheckReceptionNotes(current, viewer);
+        return batch === undefined ? authorized : authorized.pipe(Effect.flatMap(batch.recheck));
+      };
+      return yield* generateReception({
+        cwd: serverConfig.stateDir,
+        input: yield* recheckInput(input),
+        recheckInput,
+        modelSelection: settings.value.textGenerationModelSelection,
+      }).pipe(
+        Effect.timeoutOption(CHANNEL_RECEPTION_TIMEOUT_MS),
+        Effect.flatMap(
+          Option.match({
+            onNone: () =>
+              Effect.logWarning("channel reception failed", { kind: "timeout" }).pipe(
+                Effect.as(receptionFailure("timeout")),
+              ),
+            onSome: (result): Effect.Effect<ReceptionOutcome> =>
+              Effect.succeed({ ok: true, result }),
+          }),
+        ),
+        Effect.catch((cause) => {
+          const kind = classifyTextGenerationFailure(cause);
+          return Effect.logWarning("channel reception failed", { kind, cause }).pipe(
+            Effect.as(receptionFailure(kind)),
+          );
+        }),
+      );
+    });
+  const generate = (input: ChannelReceptionInput) =>
+    generateOutcome(input).pipe(
+      Effect.map((outcome) => (outcome.ok ? Option.some(outcome.result) : Option.none())),
+    );
+
+  /**
+   * Every open task this requester may see, however old: unfinished ones, finished ones whose
+   * outcome has not reached the person, and the newest visible ones.
+   */
+  const openAndRecentTasks = (viewer: ChannelRequester, conversationId: ChannelConversationId) =>
+    Effect.gen(function* () {
+      const open = (yield* ledger.listTasksByStatus([
+        "received",
+        "dispatching",
+        "running",
+        "waiting_input",
+      ]))
+        .map((stored) => stored.task)
+        .filter((task) => canSeeTask(viewer, task, conversationId));
+      const undelivered = (yield* ledger.listUndeliveredOutcomes(viewer.ownerId)).filter((task) =>
+        canSeeTask(viewer, task, conversationId),
+      );
+      const recent = yield* visibleTasks(viewer, conversationId);
+      const all = [...open, ...undelivered, ...recent];
+      const seen = new Set<string>();
+      return all.filter((task) => {
+        if (seen.has(task.taskId)) return false;
+        seen.add(task.taskId);
+        return true;
+      });
+    });
+
+  /** The owner's newest tasks this requester may see. */
+  const visibleTasks = (
+    viewer: ChannelRequester,
+    conversationId: ChannelConversationId,
+    botId?: BotId,
+  ) =>
+    ledger
+      .listTasks({ ownerId: viewer.ownerId, limit: RECALL_TASK_SCAN, botId })
+      .pipe(
+        Effect.map((page) => page.tasks.filter((task) => canSeeTask(viewer, task, conversationId))),
+      );
+
+  const liveRequester = (
+    requester: ChannelRequester,
+    connectionId: string,
+    inputId: ChannelInputId,
+  ) =>
+    currentRequester(requester, connectionId, inputId).pipe(
+      Effect.provideService(ChannelLedger.ChannelLedger, ledger),
+      Effect.provideService(SlackChannelSettings.SlackChannelSettings, slackSettings),
+      Effect.orElseSucceed(() => undefined),
+    );
+  const viewerNow = (requester: ChannelRequester, connectionId: string, inputId: ChannelInputId) =>
+    liveRequester(requester, connectionId, inputId).pipe(
+      Effect.map((live): ChannelRequester => {
+        if (live !== undefined && live.originKind !== "mcp") return live;
+        return {
+          ...requester,
+          grantedScopes: [],
+          ...(live === undefined
+            ? { principalId: "unlinked:" + (requester.externalActorId ?? "") }
+            : {}),
+        };
+      }),
+    );
+
+  const runRead = (
+    read: ChannelReceptionRead,
+    viewer: ChannelRequester,
+    conversationId: ChannelConversationId,
+    connectionId: string,
+    inputId: ChannelInputId,
+    botId: BotId,
+    index: number,
+    batch: ReturnType<typeof channelMemoryReadBatch>,
+    includePaused: boolean,
+  ) =>
+    Effect.gen(function* () {
+      const history = (bot?: BotId) =>
+        visibleTasks(viewer, conversationId, bot).pipe(
+          Effect.flatMap((tasks) => ledger.tasksForSessionHistory(tasks, includePaused)),
+        );
+      switch (read.kind) {
+        case "memory": {
+          const notes = yield* notesFor(botId, viewer, read.query);
+          // The whole visible journal is searched; only the prompt's copy is cut to size.
+          const journal = journalFor(
+            yield* history(botId),
+            RECALL_TASK_SCAN,
+            Number.POSITIVE_INFINITY,
+          );
+          // Oldest first, as the notes are, so the newest matches survive the limit.
+          const local = matchMemoryLines(
+            notes + "\n" + journal.split("\n").toReversed().join("\n"),
+            read.query,
+          );
+          const scopes = viewerNow(viewer, connectionId, inputId).pipe(
+            Effect.map((current) => current.grantedScopes),
+            Effect.orElseSucceed((): ReadonlyArray<never> => []),
+          );
+          return batch.format(
+            index,
+            local,
+            yield* conversationMemory.search(
+              batch.permit,
+              viewer.grantedScopes,
+              scopes,
+              read.query,
+            ),
+          );
+        }
+        case "work": {
+          const matched = matchTasks(yield* history(), read.query);
+          return matched.length === 0
+            ? "No work this person may see matches."
+            : matched.map(taskDigest).join("\n\n");
+        }
+        case "thread": {
+          const task = matchTasks(yield* history(), read.query, 1)[0];
+          if (task === undefined) return "No work this person may see matches.";
+          const worker = task.worker;
+          if (worker === undefined) {
+            return taskDigest(task) + "\nIts coding thread has not started.";
+          }
+          if (
+            (yield* ledger.threadsForSessionHistory([{ id: worker.threadId }], includePaused))
+              .length === 0
+          )
+            return taskDigest(task);
+          if (worker.host !== undefined) {
+            return yield* remoteThreadRecall(task, { ...worker, host: worker.host }, viewer);
+          }
+          // Only the newest runs' messages are loaded; a long thread is never read whole.
+          const { runs } = yield* threads.getThreadRecords(worker.threadId, ["runs"]);
+          const recentRuns = runs.slice(-RECALL_THREAD_RUNS).map((run) => run.id);
+          const records = yield* threads.getThreadRecords(worker.threadId, ["messages"], {
+            messageRunIds: recentRuns,
+          });
+          const digest = taskDigest(task);
+          return (
+            digest +
+            "\n" +
+            threadDigest(
+              records.thread.title || task.title,
+              records.messages.map((message) => ({
+                role: message.role,
+                text: message.text,
+                createdAt: DateTime.formatIso(message.createdAt),
+              })),
+              RECALL_RESULT_CHARS - digest.length - 1,
+            )
+          );
+        }
+        case "pending": {
+          const visible = yield* ledger.tasksForSessionHistory(
+            yield* openAndRecentTasks(viewer, conversationId),
+            includePaused,
+          );
+          const deliveries = yield* ledger.outcomeDeliveries(visible.map((task) => task.taskId));
+          const items = visible.map((task) => ({
+            task,
+            state: workItemState(task, deliveries.get(task.taskId)),
+          }));
+          const open = items.filter((item) => isOpenItem(item.state));
+          const runs = yield* ledger.listWorkerRuns(open.map((item) => item.task.taskId));
+          const busy = new Map<string, number>();
+          for (const item of open) {
+            const key = item.task.requester.ownerId + "\u0000" + item.task.requester.principalId;
+            if (!busy.has(key)) {
+              busy.set(
+                key,
+                yield* ledger.countBusyTasks({
+                  ownerId: item.task.requester.ownerId,
+                  principalId: item.task.requester.principalId,
+                }),
+              );
+            }
+          }
+          return pendingDigest(
+            open.map((item) => ({
+              ...item,
+              runs: runs.filter((run) => run.taskId === item.task.taskId),
+              ...(item.state === "queued" &&
+              (busy.get(item.task.requester.ownerId + "\u0000" + item.task.requester.principalId) ??
+                0) >= WORKERS_PER_REQUESTER
+                ? {
+                    note:
+                      "waiting for one of the " +
+                      WORKERS_PER_REQUESTER +
+                      " running for " +
+                      item.task.requester.displayName +
+                      " to finish",
+                  }
+                : {}),
+            })),
+            DateTime.toEpochMillis(yield* DateTime.now),
+          );
+        }
+        case "conversation": {
+          const found = yield* ledger.searchConversation(conversationId, read.query, 5, inputId);
+          return found.length === 0
+            ? "No earlier message in this conversation matches."
+            : found
+                .map(
+                  (entry) =>
+                    "- " +
+                    entry.receivedAt.slice(0, 16) +
+                    " Person: " +
+                    entry.text +
+                    (entry.replyText === undefined ? "" : "\n  NTPO: " + entry.replyText),
+                )
+                .join("\n");
+        }
+      }
+    });
+
+  /** Runs one pass's reads. A read that fails says so instead of failing the reply. */
+  const runReads = (
+    reads: ReadonlyArray<ChannelReceptionRead>,
+    viewer: ChannelRequester,
+    conversationId: ChannelConversationId,
+    connectionId: string,
+    inputId: ChannelInputId,
+    botId: BotId,
+    batch: ReturnType<typeof channelMemoryReadBatch>,
+    includePaused: boolean,
+  ): Effect.Effect<
+    ReadonlyArray<ChannelReceptionReadResult & { readonly fallbacks: ReadonlyArray<string> }>
+  > =>
+    Effect.forEach(
+      reads,
+      (read, index) =>
+        runRead(
+          read,
+          viewer,
+          conversationId,
+          connectionId,
+          inputId,
+          botId,
+          index,
+          batch,
+          includePaused,
+        ).pipe(
+          Effect.timeoutOption(CHANNEL_READ_TIMEOUT_MS),
+          Effect.map((value) =>
+            ChannelRemoteRecall.presentRead(read, Option.getOrUndefined(value)),
+          ),
+          Effect.catch((cause) =>
+            Effect.logWarning("NTPO Bot read failed", { kind: read.kind, cause }).pipe(
+              Effect.as(ChannelRemoteRecall.presentRead(read, "(could not be read)")),
+            ),
+          ),
+        ),
+      { concurrency: "unbounded" },
+    );
+
+  /**
+   * Answers one approval for a person allowed to answer for the work's requester. A local answer's
+   * command id comes from the input, so a reception that runs again after a restart cannot answer
+   * twice. An approval held on another machine is sent there; that request resolves once.
+   */
+  const answerApproval = (
+    card: OpenApprovalCard,
+    decision: ApprovalReply["decision"],
+    answerer: ChannelRequester | undefined,
+    inputId: ChannelInputId,
+    via: ApprovalVia,
+  ) =>
+    Effect.gen(function* () {
+      if (answerer === undefined || !mayDirect(answerer, via.connectionId, card.task)) {
+        return CHANNEL_COPY.approvalNotAllowed;
+      }
+      const host = card.approval.host;
+      if (host !== undefined) {
+        const reason = approvalReason(decision, answerer, via.kind);
+        const sent = yield* ssh
+          .callHostTool(
+            {
+              host,
+              tool: "ntpo_pending_request_respond",
+              arguments: {
+                threadId: card.approval.threadId,
+                requestId: card.approval.requestId,
+                decision,
+                reason,
+              },
+              writes: true,
+              approvals: true,
+              timeoutMs: 90_000,
+            },
+            // The answerer's own ceiling. mayAnswerFor already requires it to cover the requester,
+            // and the remote session never falls back to a narrower one.
+            Effect.succeed(answerer.runtimeModeCeiling),
+          )
+          .pipe(
+            Effect.as("sent" as const),
+            Effect.catch((cause) =>
+              Effect.logWarning("NTPO Bot approval not answered", { cause }).pipe(
+                Effect.as(
+                  cause instanceof SshRemoteDispatch.SshRemoteDispatchError &&
+                    cause.message.includes("answer approvals")
+                    ? ("refused" as const)
+                    : ("failed" as const),
+                ),
+              ),
+            ),
+          );
+        if (sent === "refused") return CHANNEL_COPY.approvalRemoteRefused;
+        return sent === "sent"
+          ? approvalSent(decision, card.task.title)
+          : CHANNEL_COPY.approvalFailed;
+      }
+      const sent = yield* threads
+        .dispatch({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("channel-approval:" + inputId),
+          threadId: card.approval.threadId,
+          requestId: card.approval.requestId,
+          decision,
+          respondedBy: {
+            type: "client",
+            label: "NTPO Bot",
+            reason: approvalReason(decision, answerer, via.kind),
+          },
+        })
+        .pipe(
+          Effect.as(true),
+          Effect.catch((cause) =>
+            Effect.logWarning("NTPO Bot approval not answered", { cause }).pipe(Effect.as(false)),
+          ),
+        );
+      if (sent) return approvalSent(decision, card.task.title);
+      const pending = yield* threads
+        .getThreadRecords(card.approval.threadId, ["runtimeRequests"])
+        .pipe(
+          Effect.map((records) =>
+            records.runtimeRequests.some(
+              (request) => request.id === card.approval.requestId && request.status === "pending",
+            ),
+          ),
+          Effect.orElseSucceed(() => true),
+        );
+      return pending ? CHANNEL_COPY.approvalFailed : CHANNEL_COPY.approvalAlreadyAnswered;
+    });
+
+  /** One card per approval the observation lists; a card already sent is not sent again. */
+  const approvalCards = (task: ChannelTask, listed: ReadonlyArray<ChannelTaskNeedsYou>) =>
+    Effect.gen(function* () {
+      const wanted = new Set(listed.flatMap((need) => need.approval?.requestId ?? []));
+      const deliveries: Array<ChannelLedger.ChannelOutboxInsert> = [];
+      for (const card of openApprovalCards([task])) {
+        if (!wanted.has(card.approval.requestId)) continue;
+        const detail = yield* approvalRequestDetail(card.approval, threads);
+        const code = yield* ledger.issueApprovalCode({
+          conversationId: task.conversationId,
+          requestId: card.approval.requestId,
+          now: DateTime.formatIso(yield* DateTime.now),
+        });
+        const words = approvalCard({
+          card,
+          code,
+          bySubagent: card.approval.threadId !== task.worker?.threadId,
+          kind: detail?.kind,
+          prompt: detail?.prompt,
+        });
+        deliveries.push(
+          replyDelivery({
+            causeKey: "approval:" + card.approval.requestId,
+            destination: task.originAddress,
+            kind: "question",
+            text: words.text,
+            task,
+            mentionActorId: tt.mentionFor(task.originAddress, task.requester.externalActorId),
+            options: words.options,
+            questionId: ChannelQuestionId.make(card.approval.requestId),
+            byWord: true,
+          }),
+        );
+      }
+      deliveries.push(...(yield* nativeQuestionDeliveries(task, listed, threads)));
+      return deliveries;
+    });
+
+  /**
+   * What an approve or deny reply does: a code answers the request it was issued for, or says it
+   * was already answered; a bare verb answers nothing and repeats the open requests with their
+   * codes (channelApprovalReplies). Undefined means the message was not about a card.
+   */
+  const decideApprovalReply = (
+    reply: ApprovalReply,
+    conversationId: ChannelConversationId,
+    inputId: ChannelInputId,
+    answerer: Effect.Effect<ChannelRequester | undefined, ChannelLedger.ChannelLedgerError>,
+    via: ApprovalVia,
+  ) =>
+    Effect.gen(function* () {
+      const open = yield* pendingApprovals(
+        openApprovalCards(yield* ledger.listConversationNeedsYou(conversationId)),
+        threads,
+      );
+      if (reply.code === undefined) {
+        if (open.length === 0) return undefined;
+        const lead = CHANNEL_COPY.approvalNeedsCode;
+        return yield* askForApprovalCode({ ledger, threads, conversationId, open, lead });
+      }
+      const requestId = yield* ledger.approvalRequestForCode({ conversationId, code: reply.code });
+      if (requestId === undefined) return undefined;
+      const card = open.find((candidate) => candidate.approval.requestId === requestId);
+      if (card === undefined) {
+        return { text: CHANNEL_COPY.approvalAlreadyAnswered, options: undefined, task: undefined };
+      }
+      return {
+        text: yield* answerApproval(card, reply.decision, yield* answerer, inputId, via),
+        options: undefined,
+        task: card.task,
+      };
+    });
+
+  const { inboundChoice, isDeterministicReply, taskViewChoice } = makeInboundChoices(
+    ledger,
+    threads,
+  );
+
+  const receive: ChannelReceptionService["Service"]["receive"] = (inputId, owner) =>
+    Effect.gen(function* () {
+      const isHome = yield* home.requireHome.pipe(
+        Effect.as(true),
+        Effect.catchTags({
+          ChannelGatewayError: (error) =>
+            error.reason === "not_home"
+              ? Effect.succeed(false)
+              : Effect.fail(
+                  new ChannelLedger.ChannelLedgerError({
+                    reason: "persistence",
+                    detail: "NTPO Bot home settings could not be read.",
+                  }),
+                ),
+        }),
+      );
+      const receptionId = ChannelReceptionId.make("channel-reception:" + NodeCrypto.randomUUID());
+      const readAt = DateTime.formatIso(yield* DateTime.now);
+      const stored = yield* ledger.beginReception({ owner, inputId, receptionId, readAt });
+      if (stored === undefined || stored.requester === undefined) return;
+      const routine = yield* routineInputs.isRoutineInput(inputId);
+      const workProject = routine ? yield* routineInputs.workProject(inputId) : undefined;
+      const viewChoice = routine ? undefined : yield* taskViewChoice(stored);
+      if (viewChoice === undefined && (yield* tt.shouldRefuseTaskThread(ledger, stored))) {
+        yield* tt.refuseTaskThread(ledger, stored, owner);
+        yield* wake.wake;
+        return;
+      }
+      const message = tt.mainThreadInput(stored).message;
+      const includePaused = stored.conversationMemoryPaused === true;
+      const requester = stored.requester;
+      const conversationId = stored.snapshot.conversationId;
+      const origin = message.replyAddress;
+      const mention = tt.mentionFor(origin, message.actor.externalActorId);
+      if (!isHome) {
+        yield* ledger.failReception({
+          owner,
+          inputId,
+          receptionId,
+          failure: { reason: "reception_failed", message: CHANNEL_COPY.botMoved },
+          deliveries: [
+            replyDelivery({
+              causeKey: "reply:" + inputId,
+              destination: origin,
+              kind: "failure",
+              text: CHANNEL_COPY.botMoved,
+              inputId,
+              mentionActorId: mention,
+            }),
+          ],
+          now: readAt,
+        });
+        yield* wake.wake;
+        return;
+      }
+      if (origin.kind === "ntpo" && !routine) {
+        yield* timeline
+          .record({
+            threadId: origin.threadId,
+            record: {
+              recordKey: "input:" + inputId,
+              entry: personMessageEntry(stored, { readAt: stored.snapshot.readAt ?? readAt }),
+            },
+            revision: "read",
+          })
+          .pipe(Effect.ignore);
+      }
+      const judgedNow = liveRequester(requester, message.connectionId, inputId);
+      const allowedNotesWrite = judgedNow.pipe(
+        Effect.map((who) => who !== undefined && mayWriteBotNotes(who)),
+      );
+      const sharedNote = routine
+        ? undefined
+        : yield* sharedBotNoteReply(stored, judgedNow, ledger, botNotes, readAt);
+      const directs = (who: ChannelRequester | undefined, task: ChannelTask) =>
+        who !== undefined && mayDirect(who, message.connectionId, task);
+      const tasks = yield* ledger.listConversationTasks(conversationId);
+
+      // A number or an option label is decided here, before the model. While an approval is
+      // open a number answers nothing and the open requests are repeated with their words.
+      // Agents and routines never answer approvals or questions.
+      const choice = routine
+        ? undefined
+        : (viewChoice ?? (yield* inboundChoice(message, conversationId, tasks)));
+      const numberRefused =
+        choice?.type === "approval-number"
+          ? yield* askForApprovalCode({
+              ledger,
+              threads,
+              conversationId,
+              open: choice.open,
+              lead: CHANNEL_COPY.approvalNotByNumber,
+            })
+          : undefined;
+      const nativeAnswer =
+        choice?.type === "native-question"
+          ? yield* answerNativeQuestion(choice, yield* judgedNow, message, inputId, threads, ledger)
+          : undefined;
+      const approvalReply =
+        numberRefused !== undefined || nativeAnswer !== undefined || choice?.type === "question"
+          ? undefined
+          : message.intent === "message" && requester.originKind !== "mcp" && !routine
+            ? parseApprovalReply(choice?.type === "approval-label" ? choice.text : message.text)
+            : undefined;
+      const answer =
+        sharedNote ??
+        numberRefused ??
+        nativeAnswer ??
+        (approvalReply === undefined
+          ? yield* botNotes.tabEdit(
+              message,
+              inputId,
+              readAt,
+              routine ? undefined : judgedNow,
+              filesFor(stored.botId),
+            )
+          : yield* decideApprovalReply(approvalReply, conversationId, inputId, judgedNow, message));
+      if (answer !== undefined) {
+        yield* ledger.completeReception({
+          owner,
+          inputId,
+          receptionId,
+          replyText: answer.text,
+          decision: {
+            replyText: answer.text,
+            action:
+              answer.options === undefined
+                ? { type: "report_only" }
+                : { type: "clarify", question: answer.text, options: answer.options },
+          },
+          deliveries: [
+            replyDelivery({
+              causeKey: "reply:" + inputId,
+              destination: origin,
+              kind: answer.options === undefined ? "receipt" : "question",
+              text: answer.text,
+              inputId,
+              task: "task" in answer ? answer.task : undefined,
+              mentionActorId: mention,
+              options: answer.options,
+              byWord: "byWord" in answer && answer.byWord === true,
+            }),
+          ],
+          now: DateTime.formatIso(yield* DateTime.now),
+        });
+        yield* wake.wake;
+        return;
+      }
+      const hosts = yield* remoteWorkers.knownHosts;
+      const bot = (yield* ledger.getBotById(stored.ownerId, stored.botId))?.bot;
+      const targets = yield* allowedTargets(bot?.projectId);
+      const recallFallbacks: Array<string> = [];
+      const outcome: ReceptionOutcome =
+        choice?.type === "question"
+          ? {
+              ok: true,
+              result: {
+                replyText: CHANNEL_COPY.answerForwarded,
+                action: {
+                  type: "answer_question",
+                  taskId: choice.taskId,
+                  questionId: choice.questionId,
+                  answer: choice.answer,
+                },
+              },
+            }
+          : message.intent === "answer" &&
+              message.taskId !== undefined &&
+              message.questionId !== undefined
+            ? {
+                ok: true,
+                result: {
+                  replyText: CHANNEL_COPY.answerForwarded,
+                  action: {
+                    type: "answer_question",
+                    taskId: message.taskId,
+                    questionId: message.questionId,
+                    answer: message.text.trim() === "" ? "(no answer)" : message.text,
+                  },
+                },
+              }
+            : yield* Effect.gen(function* () {
+                const tail = yield* ledger.readConversationTail(
+                  conversationId,
+                  CHANNEL_RECEPTION_TAIL_LIMITS.messages,
+                  { omitMemoryPaused: !includePaused },
+                );
+                const shells = yield* listThreads;
+                const historyShells = yield* ledger.threadsForSessionHistory(shells, includePaused);
+                const facts = yield* hostFacts(shells);
+                const viewer = yield* viewerNow(requester, message.connectionId, inputId);
+                const notes = yield* notesFor(stored.botId, viewer, message.text);
+                const recent = viewer.grantedScopes.includes("orchestration:read")
+                  ? recentThreads(historyShells, targets, bot?.threadId)
+                  : [];
+                const taskHistory = yield* ledger.tasksForSessionHistory(tasks, includePaused);
+                const journalForViewer = (who: ChannelRequester) =>
+                  visibleTasks(who, conversationId, stored.botId).pipe(
+                    Effect.flatMap((found) => ledger.tasksForSessionHistory(found, includePaused)),
+                    Effect.map((found) => journalFor(found)),
+                    Effect.orElseSucceed(() => ""),
+                  );
+                const journal = yield* journalForViewer(viewer);
+                const skills = yield* listChannelBotSkills(fileSystem, path, botFiles);
+                const identity = yield* Effect.option(
+                  profiles.identity(requester.ownerId, stored.botId),
+                );
+                if (Option.isNone(identity)) return profileUnreadable;
+                const base: ChannelReceptionInput = {
+                  mode: "input",
+                  conversationId,
+                  originKind: message.kind,
+                  inputText: inboundTextWithFiles(message),
+                  tail: boundReceptionTail(
+                    tail.flatMap((entry) =>
+                      entry.inputId === inputId
+                        ? []
+                        : [
+                            { role: "user" as const, text: entry.text, at: entry.receivedAt },
+                            ...(entry.replyText === undefined
+                              ? []
+                              : [
+                                  {
+                                    role: "assistant" as const,
+                                    text: entry.replyText,
+                                    at: entry.receivedAt,
+                                  },
+                                ]),
+                          ],
+                    ),
+                  ),
+                  tasks: taskHistory.map((task) => ({
+                    taskId: task.taskId,
+                    ...(task.kind === undefined ? {} : { kind: task.kind }),
+                    title: task.title,
+                    status: task.status,
+                    ...(task.resultSummary === undefined
+                      ? {}
+                      : { resultSummary: task.resultSummary }),
+                    ...((task.worker?.host ?? task.host) === undefined
+                      ? {}
+                      : { host: task.worker?.host ?? task.host }),
+                    ...((task.observed?.pullRequests ?? []).length === 0
+                      ? {}
+                      : { pullRequests: task.observed!.pullRequests.map(pullRequestLabel) }),
+                    openQuestions: task.openQuestions.map((question) => ({
+                      questionId: question.questionId,
+                      text: questionTextForModel(task, question),
+                    })),
+                    ...(task.observed?.result === undefined
+                      ? {}
+                      : { evidence: channelEvidenceLabels(task.observed.result) }),
+                  })),
+                  allowedTargets: targets,
+                  ...(hosts.length === 0 ? {} : { allowedHosts: hosts }),
+                  ...(recent.length === 0 ? {} : { recentThreads: recent }),
+                  ...(facts.length === 0 ? {} : { hostFacts: facts }),
+                  ...(notes === "" ? {} : { notes }),
+                  ...(journal === "" ? {} : { journal }),
+                  ...(skills.length === 0 ? {} : { skills }),
+                  identity: identity.value,
+                  ...routinePromptFields(routine, workProject),
+                  requester,
+                };
+                const generateForInput = (
+                  input: ChannelReceptionInput,
+                  batch?: ReturnType<typeof channelMemoryReadBatch>,
+                ) => generateOutcome(input, { connectionId: message.connectionId, inputId }, batch);
+                const batch = channelMemoryReadBatch(
+                  stored.conversationMemoryPaused ? undefined : yield* conversationMemory.admit,
+                );
+                const first = yield* generateForInput({
+                  ...base,
+                  readsAllowed: workProject === undefined,
+                });
+                if (workProject !== undefined || !first.ok || first.result.action.type !== "read")
+                  return first;
+                // One round of reads, then the answer. Reads run within what this requester
+                // may see; a second request to read is answered with what the pass wrote.
+                // The first pass can take most of a minute; judge the link again before reading.
+                const reader = yield* viewerNow(requester, message.connectionId, inputId);
+                const results = yield* runReads(
+                  first.result.action.reads,
+                  reader,
+                  conversationId,
+                  message.connectionId,
+                  inputId,
+                  stored.botId,
+                  batch,
+                  includePaused,
+                );
+                // Reads take time too: results read under a link that narrowed meanwhile are dropped,
+                // and everything else in the answer is judged by who the person is now.
+                const current = yield* viewerNow(requester, message.connectionId, inputId);
+                const narrowedDuringReads =
+                  current.principalId !== reader.principalId ||
+                  reader.grantedScopes.some((scope) => !current.grantedScopes.includes(scope));
+                // The first pass wrote its queries from what it could see then. When the link
+                // narrowed since, a query may quote work the person can no longer see.
+                const narrowed =
+                  current.principalId !== viewer.principalId ||
+                  viewer.grantedScopes.some((scope) => !current.grantedScopes.includes(scope));
+                const readResults = narrowedDuringReads
+                  ? []
+                  : narrowed
+                    ? results.map((result) => ({ ...result, query: "(withheld)" }))
+                    : results;
+                recallFallbacks.push(...ChannelRemoteRecall.fallbackReasons(readResults));
+                const journalNow = yield* journalForViewer(current);
+                const {
+                  journal: _journal,
+                  recentThreads: _recent,
+                  notes: firstNotes,
+                  ...rest
+                } = base;
+                const recentNow = current.grantedScopes.includes("orchestration:read")
+                  ? recentThreads(historyShells, targets, bot?.threadId)
+                  : [];
+                const second = yield* generateForInput(
+                  {
+                    ...rest,
+                    requester: current,
+                    ...(firstNotes !== undefined && canReadChannelBotNotes(current)
+                      ? { notes: firstNotes }
+                      : {}),
+                    ...(journalNow === "" ? {} : { journal: journalNow }),
+                    ...(recentNow.length === 0 ? {} : { recentThreads: recentNow }),
+                    readsAllowed: false,
+                    readResults,
+                  },
+                  batch,
+                );
+                // A pass that asks to read again found nothing to answer from; say so plainly.
+                if (!second.ok || second.result.action.type !== "read") return second;
+                const foundNothing: ReceptionOutcome = {
+                  ok: true,
+                  result: {
+                    replyText: CHANNEL_COPY.readFoundNothing,
+                    action: { type: "report_only" },
+                  },
+                };
+                return foundNothing;
+              });
+
+      const now = DateTime.formatIso(yield* DateTime.now);
+      if (!outcome.ok) {
+        const reply = outcome.reply ?? CHANNEL_COPY.receptionFailedBecause[outcome.failure];
+        yield* ledger.failReception({
+          owner,
+          inputId,
+          receptionId,
+          failure: { reason: "reception_failed", message: reply },
+          deliveries: [
+            replyDelivery({
+              causeKey: "reply:" + inputId,
+              destination: origin,
+              kind: "failure",
+              text: reply,
+              inputId,
+              mentionActorId: mention,
+            }),
+          ],
+          now,
+        });
+        yield* wake.wake;
+        return;
+      }
+      const decision = routineDecision(outcome.result, routine, workProject, message.text);
+      if (decision.action.type === "no_update") {
+        // Nothing needs the person: the input settles with no reply delivered or shown.
+        yield* ledger.completeReception({
+          owner,
+          inputId,
+          receptionId,
+          replyText: ROUTINE_COPY.noUpdate,
+          decision: { replyText: ROUTINE_COPY.noUpdate, action: decision.action },
+          deliveries: [],
+          now,
+        });
+        return;
+      }
+
+      const mayChangeNotes = !routine && (yield* allowedNotesWrite);
+      // Notes shape every later reply, so a note is kept only when a person asked for it in this
+      // input: the quote the model returns must occur in the message itself, never in the tail.
+      // This records the request; it does not prove intent, and it fails closed.
+      const rememberRefusal =
+        decision.remember === undefined
+          ? undefined
+          : requester.originKind === "mcp"
+            ? "not_a_person"
+            : !mayChangeNotes
+              ? "not_linked"
+              : decision.rememberQuote === undefined
+                ? "missing_quote"
+                : !quotedFromInput(decision.rememberQuote, message.text)
+                  ? "quote_not_in_input"
+                  : undefined;
+      if (decision.remember !== undefined && rememberRefusal !== undefined) {
+        yield* Effect.logInfo("NTPO Bot note dropped", { inputId, reason: rememberRefusal });
+      }
+      const asked = "notesChangeRequested" in decision.action ? decision.action : undefined;
+      const editRefusal =
+        asked?.notesChangeRequested === undefined
+          ? undefined
+          : !mayChangeNotes
+            ? "not_linked"
+            : !quotedFromInput(asked.notesChangeRequested, message.text)
+              ? "quote_not_in_input"
+              : stored.botId === MAIN_BOT_ID &&
+                  (asked.type === "run_turn" || asked.type === "create_task")
+                ? "shared_confirmation_required"
+                : undefined;
+      const sharedProposal = yield* confirmMainBotNote(stored, decision, rememberRefusal, botNotes);
+      const saved =
+        decision.remember !== undefined &&
+        rememberRefusal === undefined &&
+        sharedProposal === undefined
+          ? yield* botNotes.save(
+              decision.remember,
+              readAt,
+              inputId,
+              decision.replacesNote,
+              filesFor(stored.botId),
+              allowedNotesWrite,
+            )
+          : undefined;
+      const noteNotice =
+        (saved === undefined ? droppedNoteNotice(rememberRefusal) : saved.notice) ??
+        droppedNoteNotice(editRefusal);
+      let finalDecision = sharedProposal ?? decision;
+      let replyText = finalDecision.replyText;
+      if (saved?.held === true && noteNotice !== undefined) {
+        replyText = noteNotice;
+        finalDecision = { replyText, action: { type: "report_only" } };
+      }
+      let createdTasks: ReturnType<typeof makeCreatedTasks> = [];
+      const taskEvents: Array<ChannelLedger.ChannelTaskEventWrite> = [];
+      const deliveries: Array<ChannelLedger.ChannelOutboxInsert> = [];
+      const action = finalDecision.action;
+      // A project question is worded by the server from the projects it would offer, so the
+      // person sees the same real projects the dispatcher would ask about.
+      if (action.type === "clarify" && action.about === "project") {
+        const shells = yield* projects.listShells().pipe(Effect.orElseSucceed(() => []));
+        const real = shells.filter((shell) => shell.id !== bot?.projectId);
+        const asked = yield* projectChoices(
+          real.length > 0 ? real : shells,
+          shells.some((shell) => shell.id === bot?.projectId),
+        );
+        replyText = asked.text;
+        finalDecision = {
+          ...decision,
+          replyText,
+          action: {
+            type: "clarify",
+            question: asked.text,
+            options: asked.choices,
+            about: "project",
+          },
+        };
+      }
+
+      if (action.type === "create_task" || action.type === "run_turn") {
+        const mayStart =
+          requester.originKind !== "mcp" &&
+          requester.grantedScopes.includes("orchestration:operate");
+        if (!mayStart) {
+          replyText = CHANNEL_COPY.agentCannotCreateWork;
+          finalDecision = { replyText, action: { type: "report_only" } };
+        } else {
+          // A new turn is its own task, queued as its own run in the conversation's session;
+          // only a follow_up naming a task joins that task's run.
+          const notesChangeRequested =
+            editRefusal === undefined ? action.notesChangeRequested : undefined;
+          createdTasks = makeCreatedTasks({
+            action,
+            inputId,
+            conversationId,
+            originBindingId: stored.snapshot.bindingId,
+            originAddress: origin,
+            requester,
+            routineWork: workProject !== undefined,
+            ...(notesChangeRequested === undefined ? {} : { notesChangeRequested }),
+            bot,
+            deliveries,
+            now,
+          });
+          const running = yield* ledger.countBusyTasks({
+            ownerId: requester.ownerId,
+            principalId: requester.principalId,
+          });
+          if (running >= WORKERS_PER_REQUESTER) {
+            replyText +=
+              " It's queued: " +
+              running +
+              " of your things are running, and it starts when one finishes.";
+          }
+        }
+      }
+
+      // A follow-up joins its workstream through the ledger: recorded here with the reply, then sent
+      // by the dispatcher, which binds the task to the run that took it. Completion waits for that.
+      const followTaskId = action.type === "follow_up" ? action.taskId : undefined;
+      if (followTaskId !== undefined) {
+        const storedTask = yield* ledger.getTask(followTaskId);
+        const sender = requester.originKind === "mcp" ? undefined : yield* judgedNow;
+        const running =
+          storedTask !== undefined &&
+          storedTask.task.conversationId === conversationId &&
+          storedTask.task.status === "running" &&
+          storedTask.task.worker !== undefined &&
+          storedTask.task.worker.host === undefined;
+        if (!running) {
+          replyText =
+            "That work isn't running anymore. Tell me what you'd like done and I'll start it.";
+          finalDecision = { replyText, action: { type: "report_only" } };
+        } else if (sender === undefined || !directs(sender, storedTask.task)) {
+          replyText = CHANNEL_COPY.answerNotAllowed;
+          finalDecision = { replyText, action: { type: "report_only" } };
+        } else {
+          const prepared = prepareTransition(
+            storedTask,
+            {
+              type: "task.followup.received",
+              payload: {
+                inputId,
+                text: message.text,
+                from: sender.displayName,
+                generation: storedTask.task.generation,
+                sender: senderOf(sender, message.connectionId, inputId),
+              },
+            },
+            now,
+            bot,
+            {
+              actor: "user",
+              eventId: taskEventIdFor(storedTask.task.taskId, storedTask.task.version + 1),
+              forward: true,
+              pendingAnswerMessageId: turnSteerIdsFor(inputId).messageId,
+            },
+          );
+          if (prepared.ok) {
+            taskEvents.push(prepared.write);
+            deliveries.push(...prepared.deliveries);
+            finalDecision = { replyText, action: { type: "follow_up", taskId: followTaskId } };
+          } else {
+            finalDecision = { replyText, action: { type: "report_only" } };
+          }
+        }
+      }
+
+      // Stopping records each stop with the reply; the dispatcher then stops the worker and its
+      // subagents from the ledger, so a crash after the reply still stops them.
+      if (action.type === "stop_work") {
+        const sender = requester.originKind === "mcp" ? undefined : yield* judgedNow;
+        const viewer = yield* viewerNow(requester, message.connectionId, inputId);
+        const named =
+          action.taskId === undefined ? undefined : yield* ledger.getTask(action.taskId);
+        const candidates =
+          action.taskId === undefined
+            ? yield* openAndRecentTasks(viewer, conversationId)
+            : named !== undefined && canSeeTask(viewer, named.task, conversationId)
+              ? [named.task]
+              : [];
+        const stoppable = candidates.filter(
+          (task) =>
+            (task.status === "received" ||
+              task.status === "dispatching" ||
+              task.status === "running" ||
+              task.status === "waiting_input") &&
+            directs(sender, task),
+        );
+        const stopped: Array<string> = [];
+        for (const task of stoppable) {
+          const storedTask = yield* ledger.getTask(task.taskId);
+          if (storedTask === undefined) continue;
+          const prepared = prepareTransition(
+            storedTask,
+            {
+              type: "task.cancelled",
+              payload: { reason: "Stopped by " + sender!.displayName + "." },
+            },
+            now,
+            bot,
+            {
+              actor: "user",
+              eventId: taskEventIdFor(storedTask.task.taskId, storedTask.task.version + 1),
+              narrate: true,
+              forward: true,
+            },
+          );
+          if (!prepared.ok) continue;
+          taskEvents.push(prepared.write);
+          deliveries.push(...prepared.deliveries);
+          stopped.push(storedTask.task.title);
+        }
+        replyText =
+          sender === undefined
+            ? CHANNEL_COPY.agentCannotStopWork
+            : stopped.length === 0
+              ? "There's nothing running that you can stop."
+              : "Stopping " + stopped.join(", ") + ".";
+        finalDecision = { replyText, action };
+      }
+
+      if (action.type === "move_task") {
+        const storedTask = yield* ledger.getTask(action.taskId);
+        // Moving restarts work under the asker's ceiling, so the mover needs what an answerer needs.
+        const mover = requester.originKind === "mcp" ? undefined : yield* judgedNow;
+        if (requester.originKind === "mcp") {
+          // Agents move work through channel_task_move, which checks their own ceiling.
+          replyText = CHANNEL_COPY.agentCannotMoveWork;
+          finalDecision = { replyText, action: { type: "report_only" } };
+        } else if (storedTask === undefined || storedTask.task.conversationId !== conversationId) {
+          replyText = "I couldn’t match that to work in this conversation. Which task do you mean?";
+          finalDecision = { replyText, action: { type: "clarify", question: replyText } };
+        } else if (mover === undefined || !directs(mover, storedTask.task)) {
+          replyText = CHANNEL_COPY.agentCannotMoveWork;
+          finalDecision = { replyText, action: { type: "report_only" } };
+        } else {
+          finalDecision = yield* remoteWorkers
+            .move({
+              taskId: action.taskId,
+              host: action.host,
+              actor: "user",
+              owner,
+              callerCeiling: mover.runtimeModeCeiling,
+            })
+            .pipe(
+              Effect.map((moved) => ({
+                // The task's own narration explains the move; the reply only acknowledges it.
+                replyText: "Moving it to " + moved.host + ".",
+                action,
+              })),
+              Effect.catchTags({
+                ChannelTaskMoveError: (error) =>
+                  Effect.succeed({
+                    replyText: error.message,
+                    action: { type: "report_only" as const },
+                  }),
+              }),
+            );
+          replyText = finalDecision.replyText;
+        }
+      }
+
+      if (action.type === "answer_question") {
+        const answerer = yield* judgedNow;
+        const { stored, refused } = yield* openQuestionTask(ledger, { ...action, conversationId });
+        if (refused !== undefined) {
+          finalDecision = refused;
+          replyText = finalDecision.replyText;
+        } else if (
+          answerer === undefined ||
+          !mayAnswerTask(answerer, stored.task, message.connectionId)
+        ) {
+          replyText = CHANNEL_COPY.answerNotAllowed;
+          finalDecision = { replyText, action: { type: "report_only" } };
+        } else {
+          const eventId = taskEventIdFor(stored.task.taskId, stored.task.version + 1);
+          const hasWorker = stored.task.worker !== undefined;
+          // A dispatcher question picks the project: match the answer to a project name or id.
+          const answerText = action.answer.toLowerCase();
+          // The longest matching name wins, so "ntpo-cli" is not read as "ntpo".
+          const matched = hasWorker
+            ? undefined
+            : (targets.find((target) => target.projectId === action.answer.trim()) ??
+              targets
+                .filter((target) => answerText.includes(target.label.toLowerCase()))
+                .toSorted((left, right) => right.label.length - left.label.length)[0]);
+          const prepared = prepareTransition(
+            stored,
+            {
+              type: "task.question.answered",
+              payload: {
+                questionId: action.questionId,
+                answer: action.answer,
+                inputId,
+                sender: senderOf(answerer, message.connectionId, inputId),
+              },
+            },
+            now,
+            bot,
+            {
+              actor: "user",
+              eventId,
+              ...(hasWorker
+                ? { forward: true, pendingAnswerMessageId: answerForwardIdsFor(eventId).messageId }
+                : {}),
+              // A dispatcher question picks the project and may pick the machine: a known
+              // host, or this one.
+              ...(hasWorker || stored.task.skillProposal !== undefined
+                ? {}
+                : {
+                    amend: (next: ChannelTask) => {
+                      const machine = ChannelRemoteWorkers.meansThisMachine(action.answer)
+                        ? null
+                        : hosts
+                            .filter((host) => answerText.includes(host.toLowerCase()))
+                            .toSorted((left, right) => right.length - left.length)[0];
+                      const { host: _host, ...rest } = next;
+                      const placed =
+                        machine === null
+                          ? rest
+                          : machine === undefined
+                            ? next
+                            : { ...rest, host: machine };
+                      return matched === undefined
+                        ? placed
+                        : { ...placed, projectId: matched.projectId };
+                    },
+                  }),
+            },
+          );
+          if (prepared.ok) {
+            taskEvents.push(prepared.write);
+            deliveries.push(...prepared.deliveries);
+          }
+        }
+      }
+
+      const relatedTask = createdTasks[0]?.task;
+      if (noteNotice !== undefined && replyText !== noteNotice) replyText += " " + noteNotice;
+      replyText = ChannelRemoteRecall.keepFallbacks(replyText, undefined, recallFallbacks);
+      deliveries.unshift(
+        replyDelivery({
+          causeKey: "reply:" + inputId,
+          destination: origin,
+          kind: finalDecision.action.type === "clarify" ? "question" : "receipt",
+          text: replyText,
+          inputId,
+          task: relatedTask,
+          mentionActorId: mention,
+          byWord: sharedProposal !== undefined,
+          options:
+            finalDecision.action.type === "clarify" ? finalDecision.action.options : undefined,
+        }),
+      );
+
+      const committed = yield* ledger.completeReception({
+        owner,
+        inputId,
+        receptionId,
+        replyText,
+        decision: finalDecision,
+        ...(createdTasks[0] === undefined ? {} : { createdTask: createdTasks[0], createdTasks }),
+        taskEvents,
+        deliveries,
+        now,
+      });
+      if (!committed) {
+        yield* Effect.logDebug("channel reception result dropped; a newer pass owns the input", {
+          inputId,
+          receptionId,
+        });
+      }
+      yield* wake.wake;
+    });
+
+  const narrate: ChannelReceptionService["Service"]["narrate"] = (pending, owner) =>
+    Effect.gen(function* () {
+      const stored = yield* ledger.getTask(pending.event.taskId);
+      const now = DateTime.formatIso(yield* DateTime.now);
+      if (stored !== undefined && pending.event.type === "task.worker.observed") {
+        const deliveries = yield* approvalCards(
+          stored.task,
+          pending.event.payload.observed.needsYou,
+        );
+        const result = pending.event.payload.observed.result;
+        const evidence =
+          result !== undefined && isCheckCorrection(stored.task, pending.event.eventId, result)
+            ? channelEvidenceCorrection(result, stored.task.title)
+            : result?.observedCheck !== undefined && result.observedCheck.status !== "running"
+              ? channelEvidenceSentence(result, stored.task.title)
+              : null;
+        // A check that lands after the result is one more sentence; ntpo bot's chat, which shows
+        // no task card, reads it as part of the result.
+        if (evidence !== null) {
+          const ntpo = stored.task.originAddress.kind === "ntpo";
+          deliveries.push(
+            replyDelivery({
+              causeKey: "narration:" + pending.event.eventId + ":evidence",
+              destination: stored.task.originAddress,
+              kind: ntpo ? "result" : "receipt",
+              text: evidence,
+              task: stored.task,
+            }),
+          );
+        }
+        yield* ledger.completeNarration({ owner, sequence: pending.sequence, deliveries, now });
+        yield* wake.wake;
+        return;
+      }
+      const base = stored === undefined ? undefined : narrationFor(stored.task, pending.event);
+      if (stored === undefined || base === undefined) {
+        yield* ledger.completeNarration({ owner, sequence: pending.sequence, deliveries: [], now });
+        return;
+      }
+      const task = stored.task;
+      const origin = task.originAddress;
+      const bot = (yield* ledger.getBotById(stored.ownerId, stored.botId))?.bot;
+      // ntpo bot's chat shows conversation, not task cards, so a ntpo task's outcome is told as a
+      // message too; its card still carries it for the task's own view and the work queue. A turn
+      // is ntpo bot's own answer and is already a message.
+      const cardIsResult =
+        bot !== undefined &&
+        task.kind !== "turn" &&
+        (base.kind === "result" || base.kind === "failure");
+      const ntpoOutcome = cardIsResult && origin.kind === "ntpo";
+      const plain = splitChannelResultText(base.text).text;
+      const baseText = plain === "" ? base.text : plain;
+      // The requester's own words set the reply's language; the worker's summary may use another.
+      const request = yield* ledger.getInput(task.originInputId);
+      const requestTail =
+        request === undefined
+          ? []
+          : [{ role: "user" as const, text: request.message.text, at: request.message.receivedAt }];
+      // Milestones, questions and a turn's answer keep the words written for the person.
+      const identity = yield* Effect.option(
+        profiles.identity(task.requester.ownerId, stored.botId),
+      );
+      const worded =
+        pending.event.type === "task.progress" ||
+        base.kind === "question" ||
+        (task.kind === "turn" && base.kind === "result") ||
+        Option.isNone(identity)
+          ? baseText
+          : Option.match(
+              yield* generate({
+                mode: "task_event",
+                conversationId: task.conversationId,
+                originKind: task.requester.originKind,
+                taskEvent: { taskId: task.taskId, type: pending.event.type, summary: baseText },
+                tail: requestTail,
+                tasks: [],
+                allowedTargets: [],
+                identity: identity.value,
+                requester: task.requester,
+              }),
+              {
+                onNone: () => baseText,
+                onSome: (result) => splitChannelResultText(result.replyText).text || baseText,
+              },
+            );
+      // A message has no card around it, so meaningful verification rides along as one sentence.
+      const evidence =
+        (origin.kind !== "ntpo" || ntpoOutcome) &&
+        (base.kind === "result" || base.kind === "failure") &&
+        !(yield* correctionTellsEvidence(ledger, task))
+          ? channelEvidenceSentence(task.observed?.result)
+          : null;
+      const replyTo = turnAnswerReplyTo(task, base.kind);
+      // The attempt the event ended, which a retry since then has moved past.
+      const taskGeneration =
+        "generation" in pending.event.payload ? pending.event.payload.generation : task.generation;
+      const told = replyDelivery({
+        // The told outcome holds the narration's key, so the work queue waits for the message the
+        // person reads; a ntpo outcome's card goes alongside it under its own key.
+        causeKey: "narration:" + pending.event.eventId + ":origin",
+        destination: origin,
+        kind: base.kind,
+        text: evidence === null ? worded : worded + "\n\n" + evidence,
+        replyTo,
+        task,
+        taskGeneration,
+        mentionActorId: tt.mentionFor(origin, task.requester.externalActorId),
+        options: "options" in base ? base.options : undefined,
+        questionId: "questionId" in base ? base.questionId : undefined,
+        interim: "interim" in base,
+        questionKind: "questionKind" in base ? base.questionKind : undefined,
+      });
+      const deliveries =
+        ntpoOutcome && bot !== undefined
+          ? [chipDelivery(task, bot, "narration:" + pending.event.eventId + ":card"), told]
+          : [told];
+      // Work started elsewhere shows up in the bot as its card; its result is on the card, and
+      // only receipts and a turn's answer also arrive as messages.
+      if (
+        bot !== undefined &&
+        origin.kind !== "ntpo" &&
+        base.kind !== "question" &&
+        !cardIsResult
+      ) {
+        deliveries.push(
+          replyDelivery({
+            causeKey: "narration:" + pending.event.eventId + ":bot",
+            destination: botAddress(bot),
+            kind: base.kind,
+            text: worded,
+            replyTo,
+            task,
+            taskGeneration,
+          }),
+        );
+      }
+      yield* ledger.completeNarration({ owner, sequence: pending.sequence, deliveries, now });
+      yield* wake.wake;
+    });
+
+  const acknowledgeSession = Effect.fn("ChannelReceptionService.acknowledgeSession")(function* (
+    input: ChannelReceptionInput,
+    botId: BotId,
+  ) {
+    // Without the bot's identity the session's own reply, which follows, speaks for it.
+    const identity = yield* Effect.option(profiles.identity(input.requester.ownerId, botId));
+    if (Option.isNone(identity)) return undefined;
+    const result = yield* generate({ ...input, identity: identity.value });
+    return Option.getOrUndefined(result)?.replyText.trim() || undefined;
+  });
+  return ChannelReceptionService.of({ receive, narrate, acknowledgeSession, isDeterministicReply });
+});
+
+export const layer = Layer.effect(ChannelReceptionService, make);

@@ -1,0 +1,1009 @@
+// @effect-diagnostics nodeBuiltinImport:off - a plain Node script that reads source text and loads the registries; no Effect runtime.
+/**
+ * Renders docs/internals/agent-surface-audit.md from the live inventory in
+ * ./inventory.ts plus a scan of docs and agent prompts for drift.
+ *
+ *   node scripts/agent-surface/audit.ts           # rewrite the doc
+ *   node scripts/agent-surface/audit.ts --check   # exit 1 when the doc is stale
+ *
+ * Every count, list, and path:line below is computed; only the wording of the
+ * findings and the ranking of fixes live in this file.
+ */
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import {
+  type Inventory,
+  type SourceRef,
+  collectInventory,
+  readLines,
+  repoRoot,
+  sourceFiles,
+} from "./inventory.ts";
+import { at, files, ref, unresolvedCitations } from "./citations.ts";
+import { AUDIT_DOC_DIRS, AUDIT_OUTPUT as OUTPUT, AUDIT_ROOT_DOCS } from "./auditInputs.ts";
+import { type CliDrift, type CliMention, checkCliMention } from "./cliDrift.ts";
+import { SHIPPED_TOOL_NAMES, toolTokensIn } from "./listedNames.ts";
+import { code, groupBy, list, pct, table, TICK } from "./markdown.ts";
+
+interface Mention {
+  readonly token: string;
+  readonly ref: SourceRef;
+}
+
+const DOC_FILES = () => [
+  ...AUDIT_DOC_DIRS.flatMap((dir) => sourceFiles([dir], ".md")).filter((file) => file !== OUTPUT),
+  ...AUDIT_ROOT_DOCS,
+];
+const PROMPT_FILES = () =>
+  sourceFiles(["packages/provider-core/src/server"]).filter((file) =>
+    file.endsWith("Instructions.ts"),
+  );
+
+// Metric, table, and enum names share the snake_case shape. In Markdown, count a
+// name only inside a code span on a line that talks about tools; prompts are
+// all agent-facing text, so every name there counts.
+const TOOL_CONTEXT = /\btools?\b|\bMCP\b|\bcall(s|ed|ing)?\b/i;
+
+const toolMentions = (
+  files: ReadonlyArray<string>,
+  firstSegments: ReadonlySet<string>,
+  markdown: boolean,
+): Array<Mention> => {
+  const out: Array<Mention> = [];
+  for (const file of files) {
+    readLines(file).forEach((line, index) => {
+      const prefixed = [...line.matchAll(/mcp__ntpo__([a-z][a-z0-9_]*)/g)].map(
+        (match) => match[1] ?? "",
+      );
+      const texts = markdown
+        ? TOOL_CONTEXT.test(line)
+          ? [...line.matchAll(SPAN)]
+              .map((match) => match[1] ?? "")
+              .filter((span) => !span.startsWith("<"))
+          : []
+        : [line];
+      const tokens = texts.flatMap(toolTokensIn);
+      for (const token of new Set([...prefixed, ...tokens])) {
+        const first = token.split("_")[0] ?? "";
+        if (first === "ntpo" || firstSegments.has(first) || token.includes(".")) {
+          out.push({ token, ref: { path: file, line: index + 1 } });
+        }
+      }
+    });
+  }
+  return out;
+};
+
+const FENCE = new RegExp("^\\s*" + TICK + TICK + TICK);
+const SPAN = new RegExp(TICK + "([^" + TICK + "]+)" + TICK, "g");
+
+const cliMentions = (files: ReadonlyArray<string>): Array<CliMention> => {
+  const out: Array<CliMention> = [];
+  for (const file of files) {
+    let fenced = false;
+    readLines(file).forEach((line, index) => {
+      if (FENCE.test(line)) {
+        fenced = !fenced;
+        return;
+      }
+      const spans = fenced
+        ? [line.replace(/^\s*\$\s+/, "").trim()]
+        : [...line.matchAll(SPAN)].map((match) => match[1] ?? "");
+      for (const span of spans) {
+        const text = span.replace(/^sudo\s+/, "").replace(/\s+\\$/, "");
+        if (/^ntpo\s+[a-z-]/.test(text)) out.push({ text, ref: { path: file, line: index + 1 } });
+      }
+    });
+  }
+  return out;
+};
+
+const SYNONYMS: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
+  ["read one thing", ["read", "get", "status", "configuration"]],
+  ["list things", ["list", "inventory", "transfers", "reports", "search"]],
+  [
+    "remove or stop",
+    [
+      "delete",
+      "remove",
+      "discard",
+      "cancel",
+      "stop",
+      "close",
+      "unlink",
+      "unwatch",
+      "cleanup",
+      "interrupt",
+    ],
+  ],
+  ["change", ["update", "configure", "edit", "organize", "reorder", "set_appearance"]],
+  ["start work", ["launch", "delegate", "create", "send", "fork", "schedule", "run", "clone"]],
+];
+
+const usesVerb = (name: string, verb: string) =>
+  name === verb ||
+  name.startsWith(verb + "_") ||
+  name.endsWith("_" + verb) ||
+  name.includes("_" + verb + "_");
+
+function analyse(inventory: Inventory) {
+  const tools = inventory.tools;
+  const mutating = tools.filter((tool) => tool.mutating);
+  const fields = tools.flatMap((tool) => tool.input.fields);
+  const firstSegments = new Set(tools.map((tool) => tool.name.split("_")[0] ?? ""));
+  const knownNames = new Set([...tools.map((tool) => tool.name), ...SHIPPED_TOOL_NAMES.keys()]);
+  // Error codes share the snake_case shape; they are not tools.
+  const codes = new Set(tools.flatMap((tool) => tool.error.codes));
+  // Strict scan finds names that do not exist; loose scan measures coverage.
+  const docMentions = toolMentions(DOC_FILES(), firstSegments, true);
+  const docCoverage = toolMentions(DOC_FILES(), firstSegments, false);
+  const promptMentions = toolMentions(PROMPT_FILES(), firstSegments, false);
+  const unknown = (mentions: ReadonlyArray<Mention>) =>
+    mentions.filter(
+      (mention) =>
+        !knownNames.has(mention.token) &&
+        !codes.has(mention.token) &&
+        ![...knownNames].some((name) => name.startsWith(mention.token + "_")),
+    );
+  const shipped = (mention: Mention) => SHIPPED_TOOL_NAMES.get(mention.token) ?? mention.token;
+  const docSet = new Set(docCoverage.map(shipped));
+  const promptSet = new Set(promptMentions.map(shipped));
+  const cliDocMentions = cliMentions(DOC_FILES());
+  const cliDrift = cliDocMentions
+    .map((mention) => checkCliMention(mention, inventory.cli))
+    .filter((drift): drift is CliDrift => drift !== null);
+  const documentedCli = new Set(
+    cliDocMentions.map((mention) => {
+      const words = mention.text.split(/\s+/);
+      let best = "ntpo";
+      for (const command of inventory.cli) {
+        const path = command.path.join(" ");
+        if (words.slice(0, command.path.length).join(" ") === path && path.length > best.length)
+          best = path;
+      }
+      return best;
+    }),
+  );
+  const hintMismatch = tools.filter(
+    (tool) =>
+      tool.access !== null &&
+      tool.access !== "actsAsCaller" &&
+      tool.hints.readOnly === tool.mutating,
+  );
+  const actsAsCallerReads = tools.filter(
+    (tool) =>
+      tool.access === "actsAsCaller" &&
+      !tool.hints.readOnly &&
+      /(_status|_read|_list)$/.test(tool.name),
+  );
+  return {
+    tools,
+    mutating,
+    fields,
+    unknownDoc: unknown(docMentions),
+    unknownPrompt: unknown(promptMentions),
+    undocumented: tools.filter((tool) => !docSet.has(tool.name)).map((tool) => tool.name),
+    unprompted: tools
+      .filter((tool) => !promptSet.has(tool.name) && !docSet.has(tool.name))
+      .map((tool) => tool.name),
+    cliDrift,
+    undocumentedCli: inventory.cli.filter(
+      (command) =>
+        !command.unlisted &&
+        command.path.length > 1 &&
+        command.subcommands.length === 0 &&
+        !documentedCli.has(command.path.join(" ")),
+    ),
+    hintMismatch,
+    actsAsCallerReads,
+  };
+}
+
+export function render(inventory: Inventory): string {
+  const a = analyse(inventory);
+  const { tools, mutating, fields } = a;
+  const cli = inventory.cli;
+  const toolkits = groupBy(tools, (tool) => tool.toolkit);
+  const shapes = groupBy(tools, (tool) => tool.naming.shape);
+  const failureModes = groupBy(tools, (tool) => tool.error.failureMode);
+  const undescribed = fields.filter((field) => !field.described);
+  const allUndescribed = tools.filter(
+    (tool) =>
+      tool.input.fields.length > 0 && tool.input.undescribed.length === tool.input.fields.length,
+  );
+  const mutatingWithoutCrid = mutating.filter((tool) => !tool.clientRequestId);
+  const withCrid = tools.filter((tool) => tool.clientRequestId);
+  const paginated = tools.filter((tool) => tool.pagination.length > 0);
+  const paginationStyles = groupBy(paginated, (tool) =>
+    tool.pagination.includes("nextCursor")
+      ? "cursor/nextCursor"
+      : tool.pagination.includes("afterSequence")
+        ? "afterSequence/hasMore"
+        : tool.pagination.includes("hasMore")
+          ? "limit/hasMore"
+          : "limit only",
+  );
+  const unlimitedLists = tools.filter(
+    (tool) => /_list$|^list_/.test(tool.name) && tool.pagination.length === 0,
+  );
+  const longest = [...tools].sort((x, y) => y.descriptionLength - x.descriptionLength).slice(0, 6);
+  const withExamples = tools.filter(
+    (tool) => tool.descriptionHasExample || tool.servedExamples > 0,
+  );
+  const servedExamples = tools.filter((tool) => tool.servedExamples > 0);
+  const untitled = tools.filter((tool) => tool.title === null);
+  const extraKeys = tools.filter((tool) => tool.acceptsUndeclaredArguments);
+  const errorFamilies = groupBy(tools, (tool) => tool.error.tags.join("+"));
+  const human = tools.filter((tool) => tool.humanSteps.length > 0);
+  const listedCli = cli.filter((command) => !command.unlisted);
+  const leafCli = listedCli.filter(
+    (command) => command.subcommands.length === 0 && command.path.length > 1,
+  );
+  const jsonCli = leafCli.filter((command) => command.jsonOutput);
+  const exampleCli = cli.filter((command) => command.examples > 0);
+  const undescribedCli = cli.filter((command) => command.description === null);
+  const undescribedParams = cli.flatMap((command) =>
+    command.params
+      .filter((param) => !param.described)
+      .map((param) => command.path.join(" ") + " " + param.name),
+  );
+  const mcpSources = sourceFiles(["apps/server/src/mcp"]);
+  const opaqueCodes = ["orchestration_error", "invalid_request"].map((failureCode) => ({
+    code: failureCode,
+    hits: mcpSources.flatMap((file) =>
+      readLines(file).flatMap((line, index) =>
+        line.includes('"' + failureCode + '"') ? [{ path: file, line: index + 1 }] : [],
+      ),
+    ),
+  }));
+  const command = (path: string) => cli.find((entry) => entry.path.join(" ") === path);
+  const tool = (name: string) => tools.find((entry) => entry.name === name);
+
+  const toolkitRows = [...toolkits.entries()].map(([name, members]) => [
+    code(name),
+    members.length,
+    members.filter((member) => member.mutating).length,
+    members.filter((member) => member.clientRequestId).length,
+    members.filter((member) => member.pagination.length > 0).length,
+    [...new Set(members.map((member) => member.error.failureMode))].join(", "),
+    new Set(members.flatMap((member) => member.error.tags)).size,
+    members[0]?.toolkitSource ?? "(source not found)",
+  ]);
+
+  const misplaced = tools.filter((entry) => {
+    const resource = (entry.naming.resource ?? "").toLowerCase();
+    const toolkit = entry.toolkit.toLowerCase();
+    return (
+      entry.naming.shape === "ntpo_resource_verb" &&
+      !toolkit.startsWith(resource.slice(0, 4)) &&
+      !resource.startsWith(toolkit.slice(0, 4)) &&
+      !toolkit.toLowerCase().includes(resource)
+    );
+  });
+
+  const synonymRows = SYNONYMS.map(([intent, verbs]) => [
+    intent,
+    verbs
+      .map((verb) => [verb, tools.filter((entry) => usesVerb(entry.name, verb)).length] as const)
+      .filter(([, count]) => count > 0)
+      .map(([verb, count]) => code(verb) + " (" + count + ")")
+      .join(", "),
+  ]);
+
+  const fixes = rankedFixes(a, {
+    extraKeys: extraKeys.length,
+    undescribed: undescribed.length,
+    allUndescribed: allUndescribed.length,
+    mutatingWithoutCrid: mutatingWithoutCrid.length,
+    failureModes: [...failureModes.entries()]
+      .map(([mode, members]) => members.length + " " + code(mode))
+      .join(", "),
+    errorFamilies: errorFamilies.size,
+    jsonCli: jsonCli.length,
+    leafCli: leafCli.length,
+    exampleCli: exampleCli.length,
+    withExamples: withExamples.length,
+    servedExamples: servedExamples.length,
+    unlimitedLists: unlimitedLists.map((entry) => entry.name),
+    longest: longest[0]?.descriptionLength ?? 0,
+  });
+
+  const unknownMentions = [
+    ...groupBy([...a.unknownPrompt, ...a.unknownDoc], (mention) => mention.token).entries(),
+  ];
+
+  return [
+    "# Agent surface audit",
+    "",
+    "<!-- Generated by scripts/agent-surface/audit.ts. Do not edit by hand; run " +
+      code("pnpm agent-surface:audit") +
+      ". -->",
+    "",
+    "This page measures the discoverable tools mounted on " +
+      code("/mcp") +
+      " and the " +
+      code("ntpo") +
+      " command tree. Every count and cited file comes from loading those registries from source (" +
+      code("scripts/agent-surface/inventory.ts") +
+      "), so regenerating after a change shows whether a finding still holds. " +
+      "It is the evidence base for the agent surface redesign: it describes problems and ranks fixes, and leaves the target design to that spec.",
+    "",
+    "Run " +
+      code("node scripts/agent-surface/inventory.ts") +
+      " for the JSON inventory, including per-tool schemas, hints, enforced access, and the rendered " +
+      code("--help") +
+      " of every command.",
+    "",
+    "## Snapshot",
+    "",
+    table(
+      ["Measure", "Value"],
+      [
+        ["Discoverable MCP tools mounted on /mcp", tools.length],
+        [
+          "Toolkits",
+          toolkits.size +
+            (inventory.unmountedToolkits.length
+              ? " (unmounted: " + inventory.unmountedToolkits.join(", ") + ")"
+              : ""),
+        ],
+        ["Mutating tools, by enforced handler access", mutating.length],
+        [
+          "Mutating tools that accept clientRequestId",
+          mutating.length - mutatingWithoutCrid.length,
+        ],
+        [
+          "Mutating tools whose clientRequestId ntpo deduplicates",
+          mutating.filter((tool) => tool.deduplicated).length,
+        ],
+        [
+          "Input parameters with a description",
+          fields.length -
+            undescribed.length +
+            " of " +
+            fields.length +
+            " (" +
+            pct(fields.length - undescribed.length, fields.length) +
+            ")",
+        ],
+        ["Tools with a worked example", withExamples.length + " of " + tools.length],
+        [
+          "CLI commands, listed / unlisted",
+          listedCli.length + " / " + (cli.length - listedCli.length),
+        ],
+        ["CLI commands with usage examples", exampleCli.length + " of " + cli.length],
+        ["Listed CLI leaf commands with --json", jsonCli.length + " of " + leafCli.length],
+      ],
+    ),
+    "",
+    table(
+      [
+        "Toolkit",
+        "Tools",
+        "Mutating",
+        "clientRequestId",
+        "Paginated",
+        "failureMode",
+        "Error tags",
+        "Source",
+      ],
+      toolkitRows,
+    ),
+    "",
+    "## Naming",
+    "",
+    "Shipped toolkit names follow three shapes. The canonical listed name is derived from the registry path, so these counts measure compatibility names:",
+    "",
+    table(
+      ["Shape", "Count", "Examples"],
+      [...shapes.entries()].map(([shape, members]) => [
+        code(shape),
+        members.length,
+        list(
+          members.map((member) => member.name),
+          6,
+        ),
+      ]),
+    ),
+    "",
+    "The " +
+      code("ntpo_") +
+      " prefix marks only some tools, and the catalog test pins exactly that set (" +
+      at(
+        "apps/server/src/mcp/toolkits/core.test.ts",
+        /filter\(\(name\) => name\.startsWith\("ntpo_"\)\)/,
+        "publishes unique tool names",
+      ) +
+      "). " +
+      list(
+        (shapes.get("verb_resource") ?? []).map((member) => member.name),
+        8,
+      ) +
+      " put the verb first, and " +
+      list(
+        (shapes.get("resource_verb") ?? []).map((member) => member.name),
+        8,
+      ) +
+      " put an unprefixed resource first. " +
+      "Pull requests use " +
+      code("link_pull_request") +
+      " and " +
+      code("watch_pull_request") +
+      " where threads use " +
+      code("ntpo_thread_watch") +
+      "; scheduled tasks are " +
+      code("schedule_task") +
+      ", " +
+      code("list_scheduled_tasks") +
+      ", and " +
+      code("run_scheduled_task_now") +
+      ".",
+    "",
+    "Toolkits do not match the resource in the name, which matters once docs or permissions are grouped by toolkit:",
+    "",
+    table(
+      ["Tool", "Lives in toolkit", "Declared at"],
+      misplaced.map((entry) => [code(entry.name), code(entry.toolkit), ref(entry.source)]),
+    ),
+    "",
+    "One intent is spelled several ways (tool counts in parentheses):",
+    "",
+    table(["Intent", "Verbs in use"], synonymRows),
+    "",
+    "## Schemas and envelopes",
+    "",
+    "- **Undeclared arguments.** " +
+      (extraKeys.length === 0
+        ? "Every published input schema closes its top level"
+        : extraKeys.length + " of " + tools.length + " published input schemas leave it open") +
+      ", and every registration refuses undeclared arguments at call time (" +
+      at("apps/server/src/mcp/McpHttpServer.ts", /const applyToolContracts/, "applyToolContracts") +
+      ").",
+    "- **Two failure modes.** Tools split " +
+      [...failureModes.entries()]
+        .map(([mode, members]) => members.length + " " + code(mode))
+        .join(" and ") +
+      ". Both reach the client as " +
+      code("isError") +
+      " with JSON in a text block and no " +
+      code("structuredContent") +
+      " (" +
+      at("apps/server/src/mcp/toolkits/core.test.ts", /const declaredFailure/, "declaredFailure") +
+      "), so an agent parses text to branch on an error.",
+    "- **" +
+      errorFamilies.size +
+      " error families.** " +
+      [...errorFamilies.entries()]
+        .map(
+          ([tags, members]) =>
+            members.length +
+            " tools fail with " +
+            (tags.split("+").length > 2
+              ? tags.split("+").length + " tagged errors"
+              : tags.split("+").map(code).join(" or ")),
+        )
+        .join("; ") +
+      ". Only " +
+      code("OrchestratorMcpFailure") +
+      " carries a machine " +
+      code("code") +
+      " (" +
+      at(
+        "packages/contracts/src/orchestratorMcpFailure.ts",
+        /export const OrchestratorMcpFailureCode/,
+        "OrchestratorMcpFailureCode",
+      ) +
+      "). Preview, device, worktree, and pull request failures are told apart by " +
+      code("_tag") +
+      " alone, and every preview tool advertises all of its toolkit's tags whether or not it can raise them.",
+    "- **Idempotency.** " +
+      withCrid.length +
+      " tools accept " +
+      code("clientRequestId") +
+      ": " +
+      list(
+        withCrid.map((entry) => entry.name),
+        10,
+      ) +
+      ". The other " +
+      mutatingWithoutCrid.length +
+      " mutating tools have no retry key, including the destructive " +
+      list(
+        mutatingWithoutCrid.filter((entry) => entry.hints.destructive).map((entry) => entry.name),
+        10,
+      ) +
+      ".",
+    "- **Pagination.** " +
+      [...paginationStyles.entries()]
+        .map(
+          ([style, members]) =>
+            members.length +
+            (members.length === 1 ? " tool uses " : " tools use ") +
+            code(style) +
+            " (" +
+            list(
+              members.map((member) => member.name),
+              4,
+            ) +
+            ")",
+        )
+        .join("; ") +
+      ". List tools with no page control: " +
+      (unlimitedLists.length ? list(unlimitedLists.map((entry) => entry.name)) : "none") +
+      ".",
+    "- **Hints that disagree with enforcement.** The handler's " +
+      code("McpToolAccess") +
+      " declaration is what the server enforces; the MCP " +
+      code("readOnlyHint") +
+      " is what clients see. They disagree for " +
+      (a.hintMismatch.length
+        ? a.hintMismatch
+            .map(
+              (entry) =>
+                code(entry.name) +
+                " (hint " +
+                (entry.hints.readOnly ? "read-only" : "not read-only") +
+                ", handler " +
+                code(entry.access ?? "?") +
+                " at " +
+                ref(entry.handler) +
+                ")",
+            )
+            .join(", ")
+        : "no tools") +
+      "." +
+      (a.actsAsCallerReads.length
+        ? " Reads declared " +
+          code("actsAsCaller") +
+          " without a read-only hint: " +
+          list(a.actsAsCallerReads.map((entry) => entry.name)) +
+          "."
+        : ""),
+    "- **Image results.** " +
+      list(tools.filter((tool) => tool.imageResult).map((tool) => tool.name)) +
+      " are registered directly to return image content (" +
+      at(
+        "apps/server/src/mcp/McpHttpServer.ts",
+        /const imageToolRegistration/,
+        "imageToolRegistration",
+      ) +
+      ").",
+    "",
+    "## Descriptions and examples",
+    "",
+    "Only " +
+      pct(fields.length - undescribed.length, fields.length) +
+      " of input parameters carry a description. " +
+      allUndescribed.length +
+      " tools describe none of their parameters, for example " +
+      list(
+        allUndescribed.map((entry) => entry.name),
+        10,
+      ) +
+      ". Optional fields state no default, so an agent learns defaults only from prose.",
+    "",
+    withExamples.length +
+      " of " +
+      tools.length +
+      " tools show a worked call, in their description or as examples " +
+      code("ntpo_describe") +
+      " serves (" +
+      servedExamples.length +
+      " tools). " +
+      untitled.length +
+      " tools have no " +
+      code("Tool.Title") +
+      ". Description length is uneven; the longest are:",
+    "",
+    table(
+      ["Tool", "Characters", "Declared at"],
+      longest.map((entry) => [code(entry.name), entry.descriptionLength, ref(entry.source)]),
+    ),
+    "",
+    "Long descriptions carry routing policy (when to use another tool, what to tell the user) that every session pays for in context and no test checks.",
+    "",
+    "## Errors an agent cannot act on",
+    "",
+    opaqueCodes
+      .map(
+        ({ code: failureCode, hits }) =>
+          "- " +
+          code(failureCode) +
+          " is raised across " +
+          code("apps/server/src/mcp") +
+          (hits.length ? ", for example in " + files(hits).slice(0, 4).join(", ") : "") +
+          ". The code does not say whether to retry, fix the input, or ask the user.",
+      )
+      .join("\n"),
+    "- " +
+      code("OrchestratorMcpFailure") +
+      " has only " +
+      code("code") +
+      " and " +
+      code("message") +
+      " (" +
+      at(
+        "packages/contracts/src/orchestratorMcpFailure.ts",
+        /export class OrchestratorMcpFailure /,
+        "OrchestratorMcpFailure",
+      ) +
+      "): no retry hint, offending field, or next action. Recovery advice, where it exists, lives in message text.",
+    "",
+    "## Where a human is required",
+    "",
+    "These are the steps ntpo cannot finish without a person today, and how an agent finds out:",
+    "",
+    table(
+      ["Step", "How it surfaces to an agent", "Evidence"],
+      [
+        [
+          "Enter a secret (webhook signing, credentials)",
+          "Agent calls " +
+            code("request_secret") +
+            "; the user types the value in the app; the agent gets a " +
+            code("secretRef") +
+            ". Only callable from inside an ntpo thread.",
+          ref(tool("request_secret")?.source ?? null) +
+            ", " +
+            at("apps/server/src/mcp/completionWebhook.ts", /secretRef comes from /),
+        ],
+        [
+          "Answer a provider question or approval",
+          "The thread turns waiting; " +
+            code("ntpo_pending_request_list") +
+            ", " +
+            code("ntpo_pending_request_read") +
+            ", and " +
+            code("ntpo_pending_request_respond") +
+            " let an agent answer, and escalation names the tool to use.",
+          at(
+            "apps/server/src/orchestration-v2/QuestionEscalationService.ts",
+            /answerWith: "ntpo_pending_request_respond"/,
+          ) +
+            ", " +
+            at(
+              "apps/server/src/mcp/PendingQuestionsMcpService.ts",
+              /tool: "ntpo_pending_request_respond"/,
+            ),
+        ],
+        [
+          "Raise runtime or interaction mode",
+          "The call fails with " +
+            code("runtime_mode_escalation_denied") +
+            " or " +
+            code("interaction_mode_escalation_denied") +
+            ". No tool requests approval, so the agent must stop and tell the user.",
+          at(
+            "packages/contracts/src/orchestratorMcpFailure.ts",
+            /"runtime_mode_escalation_denied"/,
+          ),
+        ],
+        [
+          "Grant a capability or credential",
+          "The call fails with " +
+            code("capability_denied") +
+            " or " +
+            code("thread_credential_required") +
+            "; the user resolves it in settings or by issuing a token.",
+          at("packages/contracts/src/orchestratorMcpFailure.ts", /"thread_credential_required"/),
+        ],
+        [
+          "ntpo Connect availability",
+          code("ntpo connect") + ": " + command("ntpo connect")?.description,
+          at("apps/server/src/binCli.ts", /const selectConnectCommand =/, "selectConnectCommand"),
+        ],
+        [
+          "Pair a client",
+          code("ntpo pair") +
+            " or " +
+            code("ntpo auth pairing create") +
+            " on the host, or Settings → Connections. No MCP tool.",
+          ref(command("ntpo pair")?.source ?? null),
+        ],
+        [
+          "Add an SSH host",
+          code("ntpo_connection_add_ssh") +
+            " exists; host key trust, passphrases, and MFA prompts are not modelled as a handoff.",
+          ref(tool("ntpo_connection_add_ssh")?.source ?? null),
+        ],
+        [
+          "Put " + code("ntpo") + " on PATH",
+          "A desktop install writes a launcher under the ntpo home, off PATH; adding it to PATH is an opt-in desktop action.",
+          at("apps/desktop/src/app/DesktopCliShim.ts", /export const launcherPath =/) +
+            ", " +
+            at("apps/desktop/src/app/DesktopCliCommand.ts", /const install: DesktopCliCommand/),
+        ],
+      ],
+    ),
+    "",
+    "Tools whose description or schema tells the agent to involve the user: " +
+      human.map((entry) => code(entry.name) + " (" + entry.humanSteps.join(", ") + ")").join(", ") +
+      ".",
+    "",
+    "Human steps still use different approvals, errors, and CLI actions. Accepted tasks, SSH setup, provider syncs, and approved provider changes can return a signed " +
+      code("meta.operation") +
+      " handle for " +
+      code("operation.read/wait/cancel") +
+      "; other human steps have no common wait path.",
+    "",
+    "## CLI",
+    "",
+    "The operator CLI has " +
+      listedCli.length +
+      " listed commands for server operations. Registry commands are dispatched before that tree loads: " +
+      code("ntpo describe") +
+      ", " +
+      code("ntpo call") +
+      ", and generated " +
+      code("ntpo <resource> <verb>") +
+      " commands expose the agent surface. The legacy " +
+      code("ntpo acp-mcp-call") +
+      " remains an alias (" +
+      ref(command("ntpo acp-mcp-call")?.source ?? null) +
+      ").",
+    "",
+    "- " +
+      exampleCli.length +
+      " of " +
+      cli.length +
+      " commands define usage examples, so " +
+      code("--help") +
+      " never shows a worked call.",
+    "- " +
+      jsonCli.length +
+      " of " +
+      leafCli.length +
+      " listed leaf commands offer " +
+      code("--json") +
+      ": " +
+      list(jsonCli.map((entry) => entry.path.join(" "))) +
+      ".",
+    "- " +
+      undescribedCli.length +
+      " commands have no description, all of them unlisted internals. Undescribed parameters: " +
+      (undescribedParams.length ? list(undescribedParams, 6) : "none") +
+      ".",
+    "- " +
+      code("ntpo auth client revoke") +
+      ": " +
+      command("ntpo auth client revoke")?.description +
+      " (" +
+      ref(command("ntpo auth client revoke")?.source ?? null) +
+      ").",
+    "- Server flags such as " +
+      code("--dev-url") +
+      " repeat on subcommands that start no server, such as " +
+      code("ntpo auth pairing create") +
+      ".",
+    "",
+    "## Drift between docs and the registry",
+    "",
+    "Scanned the Markdown docs (docs, structure, skills, root guides) and the agent prompt sources in " +
+      code("packages/provider-core/src/server") +
+      ".",
+    "",
+    unknownMentions.length === 0
+      ? "No doc or prompt names a tool that does not exist."
+      : "Names that look like tools but are not in the registry:\n\n" +
+        table(
+          ["Name", "Where"],
+          unknownMentions.map(([token, mentions]) => [
+            code(token),
+            ((where) =>
+              where.slice(0, 3).join(", ") +
+              (where.length > 3 ? " (+" + (where.length - 3) + ")" : ""))(
+              files(mentions.map((mention) => mention.ref)),
+            ),
+          ]),
+        ),
+    "",
+    a.cliDrift.length === 0
+      ? "Every " +
+        code("ntpo ...") +
+        " invocation in the docs names a real command and flags it accepts; flag values are not checked."
+      : "CLI invocations in the docs that do not resolve:\n\n" +
+        table(
+          ["Text", "Problem", "Where"],
+          a.cliDrift.map((drift) => [code(drift.text), drift.problem, ref(drift.ref)]),
+        ),
+    "",
+    a.undocumented.length +
+      " of " +
+      tools.length +
+      " tools are never named in any Markdown doc, and " +
+      a.unprompted.length +
+      " are named in neither docs nor agent prompts: " +
+      list(a.unprompted, 24) +
+      ". " +
+      "Agents can discover these with " +
+      code("ntpo_describe") +
+      ".",
+    "",
+    "Listed CLI commands no doc invokes: " +
+      (a.undocumentedCli.length
+        ? list(
+            a.undocumentedCli.map((entry) => entry.path.join(" ")),
+            20,
+          )
+        : "none") +
+      ".",
+    "",
+    "The server's " +
+      code("/llms.txt") +
+      " lists public registry paths with their summaries. " +
+      code("ntpo_describe") +
+      " serves input and output schemas from the registered tools, and examples for " +
+      servedExamples.length +
+      " of them.",
+    "",
+    "## Fixes ranked by agent impact",
+    "",
+    fixes.map((fix, index) => index + 1 + ". **" + fix.title + "** " + fix.body).join("\n"),
+    "",
+  ].join("\n");
+}
+
+interface Fix {
+  readonly title: string;
+  readonly body: string;
+}
+
+function rankedFixes(
+  a: ReturnType<typeof analyse>,
+  n: {
+    readonly extraKeys: number;
+    readonly undescribed: number;
+    readonly allUndescribed: number;
+    readonly mutatingWithoutCrid: number;
+    readonly failureModes: string;
+    readonly errorFamilies: number;
+    readonly jsonCli: number;
+    readonly leafCli: number;
+    readonly exampleCli: number;
+    readonly withExamples: number;
+    readonly servedExamples: number;
+    readonly unlimitedLists: ReadonlyArray<string>;
+    readonly longest: number;
+  },
+): ReadonlyArray<Fix> {
+  return [
+    {
+      title: "One error envelope with a machine code and a next action.",
+      body:
+        n.errorFamilies +
+        " error families and two failure modes (" +
+        n.failureModes +
+        ") all arrive as JSON inside text. Return " +
+        code("structuredContent") +
+        " shaped like " +
+        code("{code, message, retryable, field?, next?}") +
+        " from every tool so an agent branches on data.",
+    },
+    {
+      title: "A single human handoff primitive.",
+      body: 'Secrets, approvals, mode escalation, capability grants, and sign-in each surface differently (see "Where a human is required"). One handoff result with an id, what the user must do and where, plus one wait call, lets any agent pause and resume instead of failing.',
+    },
+    {
+      title: "Complete the on-demand tool reference.",
+      body:
+        a.unprompted.length +
+        " tools appear in no doc or prompt. " +
+        code("/llms.txt") +
+        " filters its public index for the calling credential, and " +
+        code("ntpo_describe") +
+        " already serves schemas from the registered tools and examples for " +
+        n.servedExamples +
+        " of them. Add examples to the rest, and related paths, there without committed reference pages (decision D14 in agent-surface.md).",
+    },
+    {
+      title: "Describe every parameter.",
+      body:
+        n.undescribed +
+        " of " +
+        a.fields.length +
+        " parameters have no description, and " +
+        n.allUndescribed +
+        " tools describe none. Extend the catalog test at " +
+        at(
+          "apps/server/src/mcp/toolkits/agentSurface/discovery.test.ts",
+          /describes every argument of the paths ntpo_call lists/,
+          "describes every argument of the paths ntpo_call lists",
+        ) +
+        ", which fails on an undescribed argument of a path with examples, to every tool.",
+    },
+    ...(n.extraKeys === 0
+      ? []
+      : [
+          {
+            title: "Publish the real argument contract.",
+            body:
+              n.extraKeys +
+              " schemas leave their top level open while the server refuses extra keys. Close them so schema-validating clients reject a bad call before sending it.",
+          },
+        ]),
+    {
+      title: "Retry keys on every mutating tool.",
+      body:
+        n.mutatingWithoutCrid +
+        " mutating tools take no " +
+        code("clientRequestId") +
+        ", so a dropped response leaves an agent unable to retry safely. Start with destructive tools and thread launch.",
+    },
+    {
+      title: "Derive hints from enforcement.",
+      body:
+        "Compute " +
+        code("readOnlyHint") +
+        " from the handler's " +
+        code("McpToolAccess") +
+        " declaration instead of annotating it separately. " +
+        (a.hintMismatch.length + a.actsAsCallerReads.length) +
+        " tools disagree or under-declare today, which misleads clients that auto-approve reads.",
+    },
+    {
+      title: "Ship " + code("ntpo") + " on PATH with the app.",
+      body:
+        "Agents outside ntpo need a stable entry point. Put the launcher on PATH by default with a clear opt-out, and make " +
+        code("ntpo --version") +
+        " the first-run check.",
+    },
+    {
+      title: code("--json") + " on every listed leaf command.",
+      body:
+        "Only " +
+        n.jsonCli +
+        " of " +
+        n.leafCli +
+        " offer it; agents parse human tables otherwise.",
+    },
+    {
+      title: "Examples in help and tool descriptions, executed in tests.",
+      body:
+        n.exampleCli +
+        " CLI commands use " +
+        code("Command.withExamples") +
+        " and " +
+        n.withExamples +
+        " tools show a call. Registry examples are data that ntpo_describe serves and a test decodes against each tool's parameters; render them into CLI help too, and run them in a smoke test.",
+    },
+    {
+      title: "Uniform pagination.",
+      body:
+        "Use one cursor shape everywhere and add it to list tools that lack one (" +
+        (n.unlimitedLists.length ? n.unlimitedLists.map(code).join(", ") : "none today") +
+        ").",
+    },
+    {
+      title: "Move routing policy out of tool descriptions.",
+      body:
+        "The longest description is " +
+        n.longest +
+        " characters, mostly when-to-use guidance. Keep descriptions to what the tool does and its contract, and put policy in the orchestration prompt once.",
+    },
+    {
+      title: "Group tools by resource.",
+      body: "Move queue and pending request tools out of the thread toolkit and thread launch out of the project toolkit, and give scheduled tasks one toolkit, so permissions, docs, and discovery follow the resource an agent is working on.",
+    },
+  ];
+}
+
+if (import.meta.main) {
+  const target = NodePath.join(repoRoot, OUTPUT);
+  const output = render(await collectInventory());
+  const current = NodeFS.existsSync(target) ? NodeFS.readFileSync(target, "utf8") : "";
+  if (!process.argv.includes("--check")) {
+    NodeFS.writeFileSync(target, output);
+    process.stdout.write("Wrote " + OUTPUT + "\n");
+  } else if (current !== output) {
+    process.stderr.write(OUTPUT + " is stale. Run: pnpm agent-surface:audit\n");
+    process.exitCode = 1;
+  }
+  const unresolved = unresolvedCitations(output);
+  if (unresolved.length > 0) {
+    process.stderr.write(
+      unresolved.map((line) => OUTPUT + ":" + line + " cites (not found).\n").join("") +
+        "A cited file or symbol moved. Update its pattern in scripts/agent-surface/audit.ts.\n",
+    );
+    process.exitCode = 1;
+  }
+}

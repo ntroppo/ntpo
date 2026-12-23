@@ -1,0 +1,1095 @@
+import { botToolsRefusal } from "./channelBotTools.ts";
+import { sameRequester } from "./channelRequesterIdentity.ts";
+/**
+ * ChannelDispatcher - the ledger's central decision maker.
+ *
+ * A deterministic service, not a hidden agent thread: it reads one task from the ledger, picks a
+ * project and launch settings within what the requester may use, records that choice, and starts
+ * one coding thread through the normal launch service. When the choice is ambiguous or not
+ * allowed it asks the requester instead of guessing. It also forwards answers to worker threads.
+ *
+ * Launch ids derive from the task and its generation, so a restart re-runs the same launch and
+ * lands on the same thread.
+ *
+ * @module ChannelDispatcher
+ */
+import {
+  type ChannelDispatchTarget,
+  type CommandId,
+  type ChannelRequester,
+  type ChannelTask,
+  type ChannelTaskId,
+  type ModelSelection,
+  ProjectId,
+  resolveProjectProviderInstanceEnabled,
+} from "@ntpo/contracts";
+import { resolveProjectSettings } from "@ntpo/shared/projectSettings";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as FiberMap from "effect/FiberMap";
+import * as Semaphore from "effect/Semaphore";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
+
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
+import * as ServerConfig from "../config.ts";
+import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as UsageLimitSources from "../usage/UsageLimitSources.ts";
+import { lowerRuntimeMode } from "./ChannelGateway.ts";
+import * as ChannelBotSession from "./ChannelBotSession.ts";
+import * as ChannelLedger from "./ChannelLedger.ts";
+import { makeForwardFollowUp } from "./channelForwardFollowUp.ts";
+import * as ChannelChildWork from "./ChannelChildWork.ts";
+import * as ChannelRemoteWorkers from "./ChannelRemoteWorkers.ts";
+import { makeChannelProjectChoices } from "./channelProjectChoices.ts";
+import { channelBotFilesFor } from "./channelBotNotes.ts";
+import { makeSkillProposalAnswers } from "./channelSkillProposals.ts";
+import { answerForwardIdsFor, stopIdsFor, workerLaunchIdsFor } from "./channelIds.ts";
+import { choosePlacement, type PlacementCandidate, usageWindows } from "./channelPlacement.ts";
+import { prepareChannelWorkerWorkspace } from "./channelRoutineOwnWork.ts";
+import {
+  makeDispatchConfirmation,
+  requesterForDispatch,
+  sessionMemoryCeiling,
+  workerMemoryCeiling,
+} from "./channelDispatchAuthority.ts";
+import { canReadChannelBotNotes } from "./channelBotNoteAccess.ts";
+import {
+  PlacementStarted,
+  askRequester,
+  refuseDispatch,
+  routineFailure,
+  unlessMovedOn,
+} from "./channelDispatchFences.ts";
+import { forwardLocalWorkerAnswer } from "./channelForwardAnswer.ts";
+import { sessionExemptsCapacity } from "./channelSessionReceipt.ts";
+import { commitTransition } from "./channelTaskWrites.ts";
+import { chooseBotModel } from "./channelBotModel.ts";
+import * as ChannelBotProfiles from "./ChannelBotProfiles.ts";
+import { freezeLocalWorkerBrief } from "./channelLocalWorkerBrief.ts";
+import {
+  ENDED_RUN_STATUSES,
+  isThreadMissing,
+  STOP_LAUNCH_GRACE_MS,
+} from "./channelWorkerObservation.ts";
+import { derivePendingBackgroundWork } from "@ntpo/shared/orchestrationV2PendingBackgroundWork";
+import * as SlackChannelSettings from "./SlackChannelSettings.ts";
+
+export class ChannelDispatcher extends Context.Service<
+  ChannelDispatcher,
+  {
+    /** Moves a received task to a worker, or re-runs the launch of a task left dispatching. */
+    readonly dispatch: (
+      taskId: ChannelTaskId,
+      owner: string,
+    ) => Effect.Effect<void, ChannelLedger.ChannelLedgerError>;
+    /** Sends a recorded answer to the task's worker thread. */
+    readonly forward: (
+      pending: ChannelLedger.ChannelPendingEvent,
+      owner: string,
+    ) => Effect.Effect<void, ChannelLedger.ChannelLedgerError>;
+  }
+>()("ntpo/channels/ChannelDispatcher") {}
+
+/** How many pieces of one person's work run at once before more wait in the queue. */
+export const WORKERS_PER_REQUESTER = 4;
+
+const withoutKey = <V>(map: ReadonlyMap<string, V>, key: string) => {
+  const next = new Map(map);
+  next.delete(key);
+  return next;
+};
+
+const make = Effect.gen(function* () {
+  const ledger = yield* ChannelLedger.ChannelLedger;
+  const projects = yield* ProjectStore.ProjectStoreV2;
+  const launches = yield* ThreadLaunch.ThreadLaunchService;
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const childWork = yield* ChannelChildWork.ChannelChildWork;
+  const providers = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+  const usageSources = yield* UsageLimitSources.UsageLimitSources;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const profiles = yield* ChannelBotProfiles.ChannelBotProfiles;
+  const session = yield* ChannelBotSession.ChannelBotSession;
+  const environment = yield* ServerEnvironment.ServerEnvironment;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const remoteWorkers = yield* ChannelRemoteWorkers.ChannelRemoteWorkers;
+  const placements = yield* FiberMap.make<string>();
+  const placementGate = yield* Semaphore.make(1);
+  /** Remote dispatches handed off but not yet claimed, by task, with whose work they are. */
+  const remoteReservations = yield* Ref.make<ReadonlyMap<string, ChannelRequester>>(new Map());
+  const slackSettings = yield* SlackChannelSettings.SlackChannelSettings;
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+  const filesFor = (botId: ChannelLedger.ChannelStoredTask["botId"]) =>
+    channelBotFilesFor(path, stateDir, botId);
+  const proposals = yield* makeSkillProposalAnswers;
+
+  /**
+   * The Slack connection's default project and model, for work that came in through it. A
+   * settings failure means no defaults; it never picks a different project.
+   */
+  const originDefaults = (task: ChannelLedger.ChannelStoredTask["task"]) =>
+    task.originAddress.kind !== "slack"
+      ? Effect.succeed(undefined)
+      : slackSettings.defaultTarget(task.originAddress.connectionId).pipe(
+          Effect.map(Option.getOrUndefined),
+          Effect.catch((error) =>
+            Effect.logWarning("Slack default target could not be read", {
+              reason: error.reason,
+            }).pipe(Effect.as(undefined)),
+          ),
+        );
+
+  const projectChoices = (yield* makeChannelProjectChoices).question;
+
+  /** Whether this machine has the provider instance and, when it lists models, that model. */
+  const modelOffered = (selection: ModelSelection) =>
+    Effect.gen(function* () {
+      const instance = yield* providers.getInstance(selection.instanceId);
+      if (instance === undefined) return false;
+      const snapshot = yield* instance.snapshot.getSnapshot;
+      return (
+        snapshot.models.length === 0 ||
+        snapshot.models.some((candidate) => candidate.slug === selection.model)
+      );
+    });
+
+  /**
+   * The configured ntpo bot model when this machine offers it. Dispatched work falls back to it
+   * after the project and server defaults and before the text generation model, so a bot set to
+   * a coding model sends its workers there too. A chosen model this machine no longer offers
+   * falls back with a warning rather than asking, matching the bot turn itself.
+   */
+  const ntpoBotPreferred = Effect.fn("ChannelDispatcher.ntpoBotPreferred")(function* (
+    chosen: ModelSelection | null,
+  ) {
+    if (chosen === null) return undefined;
+    if (yield* modelOffered(chosen)) return chosen;
+    yield* Effect.logWarning(
+      "NTPO Bot model is not available here; using the text generation model",
+      { instanceId: chosen.instanceId, model: chosen.model },
+    );
+    return undefined;
+  });
+
+  /** Channel work already started on this machine, per provider account. */
+  const localTasksByInstance = ledger
+    .listTasksByStatus(["dispatching", "running", "waiting_input"])
+    .pipe(
+      Effect.map((stored) => {
+        const counts = new Map<string, number>();
+        for (const { task } of stored) {
+          const target = task.target;
+          if (target === undefined || target.remote !== undefined) continue;
+          const instanceId = target.modelSelection.instanceId;
+          counts.set(instanceId, (counts.get(instanceId) ?? 0) + 1);
+        }
+        return counts;
+      }),
+      Effect.orElseSucceed(() => new Map<string, number>()),
+    );
+
+  /**
+   * The provider account to run a model on here. Another signed-in account of the same provider
+   * that offers the model can take the work when it has more quota left or less channel work
+   * running; the configured account stays a candidate and wins ties. The reason is for the chip.
+   */
+  const placeLocally = (selection: ModelSelection, projectId: ProjectId) =>
+    Effect.gen(function* () {
+      const configured = yield* providers.getInstance(selection.instanceId);
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      const driver =
+        configured?.driverKind ?? settings.providerInstances[selection.instanceId]?.driver;
+      if (driver === undefined)
+        return {
+          modelSelection: selection,
+          reason: undefined,
+          candidates: [] as Array<PlacementCandidate<ModelSelection>>,
+        };
+      const siblings = (yield* providers.listInstances)
+        .toSorted((left, right) => String(left.instanceId).localeCompare(String(right.instanceId)))
+        .filter(
+          (instance) =>
+            instance.instanceId === selection.instanceId ||
+            (instance.enabled && instance.driverKind === driver),
+        );
+      const load = yield* localTasksByInstance;
+      const candidates = yield* Effect.forEach(siblings, (instance) =>
+        Effect.gen(function* () {
+          const raw = yield* instance.snapshot.getSnapshot;
+          const snapshot = (yield* usageSources.projectProviders([raw]))[0]!;
+          const quotaPool = yield* usageSources.quotaPool;
+          const isConfigured = instance.instanceId === selection.instanceId;
+          const ready =
+            snapshot.enabled &&
+            snapshot.installed &&
+            (snapshot.status === "ready" || snapshot.status === "warning") &&
+            snapshot.auth.status !== "unauthenticated" &&
+            (snapshot.availability ?? "available") === "available";
+          const offers =
+            snapshot.models.length === 0 ||
+            snapshot.models.some((candidate) => candidate.slug === selection.model);
+          if (
+            !(ready && offers) ||
+            !resolveProjectProviderInstanceEnabled(settings, projectId, instance.instanceId)
+          )
+            return [];
+          const windows = usageWindows(snapshot.usageLimits);
+          const candidate: PlacementCandidate<ModelSelection> = {
+            value: isConfigured ? selection : { ...selection, instanceId: instance.instanceId },
+            host: null,
+            providerLabel:
+              instance.displayName ?? snapshot.displayName ?? String(instance.instanceId),
+            preferred: isConfigured,
+            windows,
+            checkedAt: snapshot.usageLimits?.checkedAt,
+            activeTasks: load.get(instance.instanceId) ?? 0,
+            model: selection.model,
+            quotaPool:
+              quotaPool?.producer.homeId === snapshot.usageLimits?.quotaPool?.homeId
+                ? quotaPool?.providers.find(
+                    (item) => item.provider === snapshot.usageLimits?.quotaPool?.provider,
+                  )
+                : undefined,
+          };
+          return [candidate];
+        }),
+      );
+      const pool = candidates.flat();
+      const placed = choosePlacement(pool, DateTime.toEpochMillis(yield* DateTime.now));
+      return {
+        modelSelection: placed?.chosen.value ?? selection,
+        reason: placed?.reason,
+        candidates: pool,
+      };
+    });
+
+  const requesterMemoryCeiling = (task: ChannelTask) =>
+    workerMemoryCeiling(task).pipe(
+      Effect.provideService(ChannelLedger.ChannelLedger, ledger),
+      Effect.provideService(SlackChannelSettings.SlackChannelSettings, slackSettings),
+    );
+
+  /** The launch settings for a task, or the question to ask when they cannot be chosen. */
+  const resolveTarget = (stored: ChannelLedger.ChannelStoredTask, allowRemote = false) =>
+    Effect.gen(function* () {
+      const task = stored.task;
+      const bot = yield* ledger.getBotById(stored.ownerId, stored.botId);
+      const shells = yield* projects.listShells().pipe(Effect.orElseSucceed(() => []));
+      if (task.kind === "turn") return yield* turnTarget(stored, bot?.bot.projectId, shells);
+      const real = shells.filter((shell) => shell.id !== bot?.bot.projectId);
+      const allowed = real.length > 0 ? real : shells;
+      const hostWorkspace = shells.some((shell) => shell.id === bot?.bot.projectId);
+      const defaults = yield* originDefaults(task);
+      // A project named with the work wins over the channel's default project.
+      const projectId = task.projectId ?? defaults?.projectId;
+      // Named work may also go to the bot's own workspace, for work about the machine itself.
+      let chosen = shells.find(
+        (shell) =>
+          shell.id === projectId && (task.routineWork !== true || shell.archivedAt == null),
+      );
+      if (projectId !== undefined && chosen === undefined) {
+        if (task.routineWork === true)
+          return {
+            type: "question" as const,
+            text: "The project configured for this NTPO Bot work trigger is unavailable.",
+          };
+        const choices = yield* projectChoices(allowed, hostWorkspace);
+        return {
+          ...choices,
+          text: "I can't start work in that project. " + choices.text,
+        };
+      }
+      if (chosen === undefined && allowed.length === 1) chosen = allowed[0];
+      if (chosen === undefined) {
+        if (allowed.length === 0) {
+          return {
+            type: "question" as const,
+            text: "There is no project to work in yet. Add one in NTPO, then answer with its name.",
+          };
+        }
+        return yield* projectChoices(allowed, hostWorkspace);
+      }
+      const all = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      const settings = resolveProjectSettings(all, chosen.id).settings;
+      const projectModel =
+        chosen.defaultModelSelection ??
+        settings.defaultModelSelection ??
+        (yield* ntpoBotPreferred(all.ntpoBotModelSelection)) ??
+        settings.textGenerationModelSelection;
+      // The Slack connection's model applies only where it is offered. Slack settings have no
+      // control to change it, so an unavailable one falls back to the project's model with a
+      // warning instead of asking a question the requester cannot act on.
+      const preferred =
+        defaults?.modelSelection === undefined
+          ? undefined
+          : (yield* modelOffered(defaults.modelSelection))
+            ? defaults.modelSelection
+            : undefined;
+      if (defaults?.modelSelection !== undefined && preferred === undefined) {
+        yield* Effect.logWarning("Slack default model is not available here; using the project's", {
+          instanceId: defaults.modelSelection.instanceId,
+          model: defaults.modelSelection.model,
+        });
+      }
+      const modelSelection = preferred ?? projectModel;
+      const isGit = yield* fileSystem
+        .exists(path.join(chosen.workspaceRoot, ".git"))
+        .pipe(Effect.orElseSucceed(() => false));
+      const memoryGrantCeiling = yield* requesterMemoryCeiling(task);
+      const placed = yield* placeLocally(modelSelection, chosen.id);
+      if (!allowRemote && placed.candidates.length === 0)
+        return {
+          type: "question" as const,
+          text: "No ready account offers the requested model. Check the project’s provider settings.",
+        };
+      const target: ChannelDispatchTarget = {
+        environmentId: yield* environment.getEnvironmentId,
+        projectId: chosen.id,
+        modelSelection: placed.modelSelection,
+        runtimeMode: lowerRuntimeMode(
+          task.requester.runtimeModeCeiling,
+          settings.defaultRuntimeMode,
+        ),
+        interactionMode: "default",
+        // Each task in a repository gets its own worktree so two tasks never share a checkout.
+        workspaceStrategy: isGit ? { type: "worktree", baseRef: "HEAD" } : { type: "root" },
+        ...(placed.reason === undefined ? {} : { placementReason: placed.reason }),
+        ...(memoryGrantCeiling === "none" ? {} : { memoryGrantCeiling }),
+      };
+      return { type: "target" as const, target, requestedSelection: modelSelection };
+    });
+
+  /**
+   * A ntpo bot turn runs in the bot's own workspace on this machine, on ntpo bot's model: the
+   * one chosen in settings, else the new-thread default, else the text generation model. A
+   * chosen model this machine no longer offers falls back with a warning rather than asking,
+   * because the person asked a question, not for a model. It runs with full access, capped only
+   * by what the requester may do, so a person linked below full access never gets more through
+   * the bot than the prompt's read-only promise.
+   */
+  const turnTarget = (
+    stored: ChannelLedger.ChannelStoredTask,
+    botProjectId: string | undefined,
+    shells: ReadonlyArray<{ readonly id: ProjectId }>,
+  ) =>
+    Effect.gen(function* () {
+      const home = shells.find((shell) => shell.id === botProjectId);
+      if (home === undefined) {
+        return {
+          type: "question" as const,
+          text: "I can't find my own workspace on this machine. Open NTPO Bot in NTPO once, then ask again.",
+        };
+      }
+      const task = stored.task;
+      const all = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      // The environment's settings, not the bot workspace's: the settings page shows and saves
+      // the bot's model from the same resolution, so what it says is what runs.
+      const own = yield* profiles.modelFor(stored.ownerId, stored.botId).pipe(Effect.orDie);
+      const modelSelection = yield* chooseBotModel(own, all, modelOffered);
+      const memoryGrantCeiling = yield* requesterMemoryCeiling(task);
+      const target: ChannelDispatchTarget = {
+        environmentId: yield* environment.getEnvironmentId,
+        projectId: home.id,
+        modelSelection,
+        runtimeMode: task.requester.runtimeModeCeiling,
+        interactionMode: "default",
+        workspaceStrategy: { type: "root" },
+        ...(memoryGrantCeiling === "none" ? {} : { memoryGrantCeiling }),
+      };
+      return { type: "target" as const, target };
+    });
+
+  const launch = (initial: ChannelLedger.ChannelStoredTask, owner: string) =>
+    Effect.gen(function* () {
+      if (initial.task.target === undefined) return;
+      // A session turn checks its requester itself, after binding any run a pass already sent.
+      if (initial.task.kind === "turn") return yield* Effect.asVoid(session.serve(initial, owner));
+      const requester = yield* dispatchGrant(initial.task);
+      if (requester === undefined) return yield* refuseDispatch(ledger, initial, owner);
+      const botFiles = filesFor(initial.botId);
+      const mayRead = initial.task.routineWork !== true && canReadChannelBotNotes(requester);
+      const mayWrite = mayRead && requester.grantedScopes.includes("memory:write");
+      const identity = yield* profiles.identity(initial.ownerId, initial.botId).pipe(Effect.option);
+      if (Option.isNone(identity)) return yield* refuseDispatch(ledger, initial, owner);
+      const instance = yield* providers.getInstance(initial.task.target.modelSelection.instanceId);
+      const refusal = botToolsRefusal(
+        identity.value,
+        instance?.displayName ?? initial.task.target.modelSelection.instanceId,
+      );
+      if (refusal !== undefined) return yield* refuseDispatch(ledger, initial, owner, refusal);
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      const { standingInstructions } = resolveProjectSettings(
+        settings,
+        initial.task.target.projectId,
+      ).settings;
+      const storedBrief = yield* freezeLocalWorkerBrief(
+        ledger,
+        initial,
+        owner,
+        botFiles,
+        identity.value,
+        standingInstructions,
+        mayRead,
+        mayWrite,
+      ).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
+      const { stored, brief } = storedBrief;
+      const task = stored.task;
+      const target = task.target!;
+      const workspaceStrategy = yield* prepareChannelWorkerWorkspace(
+        task,
+        target,
+        ledger.recordLaunchHead,
+      ).pipe(Effect.provideService(ProjectStore.ProjectStoreV2, projects));
+      const carriesNotes = brief.context.notesPath !== undefined;
+      const canDispatch = dispatchGrant(task).pipe(
+        Effect.map(
+          (current) =>
+            current !== undefined &&
+            (brief.context.notesPath === undefined ||
+              (mayRead &&
+                brief.context.notesPath === botFiles.notes &&
+                canReadChannelBotNotes(current) &&
+                sessionMemoryCeiling(current, target) === (target.memoryGrantCeiling ?? "none"))),
+        ),
+      );
+      if (!(yield* canDispatch)) return yield* refuseDispatch(ledger, stored, owner);
+      const confirmation = yield* makeDispatchConfirmation(
+        task.routineWork === true || carriesNotes,
+        canDispatch,
+      );
+      const ids = workerLaunchIdsFor(task.taskId, task.generation);
+      yield* ledger.preserveInputMemoryPause(ids.threadId, ids.messageId, task.originInputId);
+      yield* ledger.bindWorkerProviderBrief(task, ids.threadId);
+      const launched = yield* launches
+        .launch({
+          commandId: ids.commandId,
+          threadId: ids.threadId,
+          projectId: ProjectId.make(target.projectId),
+          title: task.title,
+          generateTitle: false,
+          modelSelection: target.modelSelection,
+          runtimeMode: target.runtimeMode,
+          interactionMode: target.interactionMode,
+          workspaceStrategy,
+          ...confirmation.options,
+          initialMessage: {
+            messageId: ids.messageId,
+            text: task.instruction,
+            attachments: [],
+            ...(target.memoryGrantCeiling === undefined
+              ? {}
+              : { memoryGrantCeiling: target.memoryGrantCeiling }),
+          },
+          createdBy: "system",
+          creationSource: "server",
+        })
+        .pipe(Effect.result);
+      if (launched._tag === "Failure") {
+        if (carriesNotes && (yield* confirmation.refused))
+          return yield* refuseDispatch(ledger, stored, owner);
+        yield* Effect.logWarning("channel worker launch failed", {
+          taskId: task.taskId,
+          cause: launched.failure,
+        });
+        yield* commitTransition(
+          ledger,
+          stored,
+          {
+            type: "task.failed",
+            payload: {
+              generation: task.generation,
+              reason: "launch_failed",
+              summary:
+                (yield* routineFailure(ledger, task)) ?? "The coding thread could not start.",
+            },
+          },
+          { owner, narrate: true },
+        );
+        return;
+      }
+      const run = launched.success.projection.runs.find(
+        (candidate) => candidate.userMessageId === ids.messageId,
+      );
+      yield* commitTransition(
+        ledger,
+        stored,
+        {
+          type: "task.worker.bound",
+          payload: {
+            worker: {
+              environmentId: target.environmentId,
+              threadId: launched.success.threadId,
+              ...(run === undefined ? {} : { runId: run.id }),
+              generation: task.generation,
+            },
+          },
+        },
+        { owner },
+      );
+    });
+
+  /**
+   * What a task on another machine falls back to from this one: the named project's model and
+   * runtime mode, and its title and repository key to find the same project there.
+   */
+  const remoteHints = (stored: ChannelLedger.ChannelStoredTask) =>
+    Effect.gen(function* () {
+      const task = stored.task;
+      const defaults = yield* originDefaults(task);
+      const shells = yield* projects.listShells().pipe(Effect.orElseSucceed(() => []));
+      // The project named with the work, else the Slack connection's default, finds its
+      // counterpart on the other machine.
+      const named = shells.find((shell) => shell.id === (task.projectId ?? defaults?.projectId));
+      // A default project that is gone must not let the other machine's only project stand in
+      // for it: the remote side asks until the requester names one.
+      const defaultProjectGone =
+        task.projectId === undefined && defaults?.projectId !== undefined && named === undefined;
+      const identities = yield* Effect.serviceOption(
+        RepositoryIdentityResolver.RepositoryIdentityResolver,
+      );
+      const identity =
+        named === undefined || identities._tag === "None"
+          ? null
+          : yield* identities.value.resolve(named.workspaceRoot);
+      const all = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      const settings = resolveProjectSettings(all, named?.id ?? null).settings;
+      const bot = yield* ledger.getBotById(stored.ownerId, stored.botId);
+      return {
+        ...(defaultProjectGone ? { requireNamedProject: true } : {}),
+        memoryGrantCeiling: yield* requesterMemoryCeiling(task),
+        localProjects: shells
+          .filter((shell) => shell.id !== bot?.bot.projectId)
+          .map((shell) => ({ id: shell.id, title: shell.title })),
+        modelSelection:
+          named?.defaultModelSelection ??
+          settings.defaultModelSelection ??
+          all.ntpoBotModelSelection ??
+          settings.textGenerationModelSelection,
+        runtimeMode: lowerRuntimeMode(
+          task.requester.runtimeModeCeiling,
+          settings.defaultRuntimeMode,
+        ),
+        ...(defaults?.modelSelection === undefined
+          ? {}
+          : { preferredModelSelection: defaults.modelSelection }),
+        ...(named === undefined ? {} : { title: named.title }),
+        ...(identity === null ? {} : { canonicalKey: identity.canonicalKey }),
+      };
+    });
+
+  const autoPlace = Effect.fn("ChannelDispatcher.autoPlace")(function* (
+    initial: ChannelLedger.ChannelStoredTask,
+    owner: string,
+  ) {
+    const requester = yield* requesterForDispatch(initial.task).pipe(
+      Effect.provideService(ChannelLedger.ChannelLedger, ledger),
+      Effect.provideService(SlackChannelSettings.SlackChannelSettings, slackSettings),
+    );
+    if (requester === undefined) return;
+    const stored = initial;
+    const resolved = yield* resolveTarget({ ...stored, task: { ...stored.task, requester } }, true);
+    if (resolved.type === "question")
+      return yield* askRequester(
+        ledger,
+        stored,
+        resolved.text,
+        owner,
+        "choices" in resolved ? { choices: resolved.choices } : {},
+      );
+    if (!("requestedSelection" in resolved)) return;
+    const shells = yield* projects.listShells();
+    const project = shells.find((shell) => shell.id === resolved.target.projectId);
+    const identities = yield* Effect.serviceOption(
+      RepositoryIdentityResolver.RepositoryIdentityResolver,
+    );
+    const identity =
+      project === undefined || Option.isNone(identities)
+        ? null
+        : yield* identities.value.resolve(project.workspaceRoot);
+    const provider = yield* providers.getInstance(resolved.requestedSelection.instanceId);
+    const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    const driver =
+      provider?.driverKind ??
+      settings.providerInstances[resolved.requestedSelection.instanceId]?.driver;
+    const candidates =
+      identity === null || driver === undefined
+        ? []
+        : yield* remoteWorkers.placementCandidates(
+            stored,
+            { ...resolved.target, modelSelection: resolved.requestedSelection },
+            identity.canonicalKey,
+            driver,
+            owner,
+          );
+    const claimed = yield* Effect.gen(function* () {
+      const current = yield* ledger.getTask(stored.task.taskId);
+      if (
+        current === undefined ||
+        current.task.status !== "received" ||
+        current.task.generation !== stored.task.generation ||
+        current.task.version !== stored.task.version
+      )
+        return;
+      const who = yield* requesterForDispatch(current.task).pipe(
+        Effect.provideService(ChannelLedger.ChannelLedger, ledger),
+        Effect.provideService(SlackChannelSettings.SlackChannelSettings, slackSettings),
+      );
+      if (who === undefined) {
+        yield* commitTransition(
+          ledger,
+          current,
+          {
+            type: "task.failed",
+            payload: {
+              generation: current.task.generation,
+              reason: "permission_changed",
+              summary: "The requester’s permission to start this work changed.",
+            },
+          },
+          { owner, narrate: true },
+        );
+        return;
+      }
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      const local = yield* placeLocally(resolved.requestedSelection, resolved.target.projectId);
+      const pool = [
+        ...local.candidates.map((candidate): PlacementCandidate<ChannelDispatchTarget> => ({
+          ...candidate,
+          value: { ...resolved.target, modelSelection: candidate.value },
+        })),
+        ...(settings.channelAutoPlacement ? candidates : []),
+      ];
+      const busy = yield* ledger.listTasksByStatus(["dispatching", "running", "waiting_input"]);
+      if (
+        (yield* ledger.countBusyTasks({ ownerId: who.ownerId, principalId: who.principalId })) >=
+        WORKERS_PER_REQUESTER
+      )
+        return;
+      const placed = choosePlacement(
+        pool.map((candidate) => ({
+          ...candidate,
+          activeTasks: busy.filter(
+            ({ task }) =>
+              task.kind !== "turn" &&
+              (task.status !== "waiting_input" || task.worker !== undefined) &&
+              task.target !== undefined &&
+              (task.target.remote?.host ?? null) === candidate.host,
+          ).length,
+        })),
+        DateTime.toEpochMillis(yield* DateTime.now),
+      );
+      if (placed === undefined)
+        return yield* askRequester(
+          ledger,
+          current,
+          "No ready account on an eligible machine offers the requested model.",
+          owner,
+        ).pipe(Effect.as(undefined));
+      const memory = yield* requesterMemoryCeiling({ ...current.task, requester: who });
+      const target: ChannelDispatchTarget = {
+        ...placed.chosen.value,
+        ...(placed.chosen.value.remote?.automatic === undefined
+          ? {}
+          : {
+              remote: {
+                ...placed.chosen.value.remote,
+                automatic: {
+                  ...placed.chosen.value.remote.automatic,
+                  runtimeModeCeiling: who.runtimeModeCeiling,
+                },
+              },
+            }),
+        runtimeMode: lowerRuntimeMode(placed.chosen.value.runtimeMode, who.runtimeModeCeiling),
+        memoryGrantCeiling: memory,
+        placementReason:
+          (placed.reason ?? "This machine · usage not reported") +
+          (settings.channelAutoPlacement && candidates.length === 0
+            ? " · no verified remote candidate for this repository"
+            : ""),
+      };
+      // An auto probe uses the same authority as its launch; a narrowed grant invalidates it.
+      if (
+        target.remote !== undefined &&
+        (who.runtimeModeCeiling !== requester.runtimeModeCeiling ||
+          memory !== (resolved.target.memoryGrantCeiling ?? "none"))
+      )
+        return;
+      return yield* commitTransition(
+        ledger,
+        current,
+        {
+          type: "task.dispatch.claimed",
+          payload: {
+            generation: current.task.generation,
+            target,
+            leaseExpiresAt: DateTime.formatIso(yield* DateTime.now),
+          },
+        },
+        { owner, narrate: true },
+      );
+    }).pipe(placementGate.withPermit);
+    if (claimed === undefined) return;
+    if (claimed.target?.remote !== undefined)
+      return yield* remoteWorkers.launch(claimed.taskId, owner);
+    const current = yield* ledger.getTask(claimed.taskId);
+    if (current !== undefined) yield* launch(current, owner);
+  });
+
+  const dispatchGrant = (task: ChannelTask) =>
+    requesterForDispatch(task).pipe(
+      Effect.provideService(ChannelLedger.ChannelLedger, ledger),
+      Effect.provideService(SlackChannelSettings.SlackChannelSettings, slackSettings),
+    );
+  const dispatch: ChannelDispatcher["Service"]["dispatch"] = (taskId, owner) =>
+    Effect.gen(function* () {
+      const stored = yield* ledger.getTask(taskId);
+      if (stored === undefined) return;
+      if (stored.task.skillProposal !== undefined) return yield* proposals.advance(stored, owner);
+      let dispatchRequester = stored.task.requester;
+      if (stored.task.status === "received") {
+        const requester = yield* dispatchGrant(stored.task);
+        if (requester === undefined) return yield* refuseDispatch(ledger, stored, owner);
+        dispatchRequester = requester;
+      }
+      // A generation that may already run on another machine never starts anywhere else.
+      if (stored.task.status === "received" || stored.task.status === "dispatching") {
+        // An automatic placement in flight owns the task until it claims or gives up; its own
+        // remote attempt must not read as an attempt elsewhere.
+        if (yield* FiberMap.has(placements, taskId)) return;
+        // A placement that ended after the read above moved the task on; the next pass reads it.
+        const current = yield* ledger.getTask(taskId);
+        if (current === undefined || current.task.version !== stored.task.version) return;
+        const elsewhere = yield* remoteWorkers.attemptedElsewhere(current);
+        if (elsewhere !== undefined) {
+          yield* unlessMovedOn(
+            commitTransition(
+              ledger,
+              current,
+              {
+                type: "task.failed",
+                payload: {
+                  generation: current.task.generation,
+                  reason: "launch_uncertain",
+                  summary: ChannelRemoteWorkers.REMOTE_COPY.launchUncertain(elsewhere),
+                },
+              },
+              { owner, narrate: true },
+            ),
+          );
+          return;
+        }
+      }
+      if (stored.task.status === "dispatching") {
+        if (stored.task.target?.remote !== undefined) {
+          return yield* remoteWorkers.launch(taskId, owner);
+        }
+        return yield* launch(stored, owner);
+      }
+      if (stored.task.status !== "received") return;
+      // At most this many pieces of a person's work hold a worker at once; the rest wait as
+      // received and the runtime, going oldest first, dispatches them as earlier work ends. A
+      // remote dispatch claims the task only after it resolves the machine, so the ones handed
+      // off but not yet claimed count too.
+      const requester = stored.task.requester;
+      let inFlight = 0;
+      for (const [reservedId, who] of yield* Ref.get(remoteReservations)) {
+        if (reservedId === taskId || !sameRequester(who, requester)) continue;
+        const current = yield* ledger.getTask(reservedId as ChannelTaskId);
+        if (current?.task.status === "received") inFlight += 1;
+        else yield* Ref.update(remoteReservations, (map) => withoutKey(map, reservedId));
+      }
+      const busy =
+        (yield* ledger.countBusyTasks({
+          ownerId: requester.ownerId,
+          principalId: requester.principalId,
+        })) + inFlight;
+      if (busy >= WORKERS_PER_REQUESTER && !(yield* sessionExemptsCapacity(ledger, stored.task)))
+        return;
+      if (
+        stored.task.kind !== "turn" &&
+        stored.task.routineWork !== true &&
+        stored.task.host === undefined &&
+        (yield* serverSettings.getSettings.pipe(Effect.orDie)).channelAutoPlacement
+      ) {
+        yield* Ref.update(remoteReservations, (map) => new Map(map).set(taskId, requester));
+        const placement = yield* FiberMap.run(
+          placements,
+          taskId,
+          autoPlace(stored, owner).pipe(
+            Effect.catchCause(() =>
+              Effect.logWarning("channel automatic placement failed", { taskId }),
+            ),
+            Effect.ensuring(Ref.update(remoteReservations, (map) => withoutKey(map, taskId))),
+          ),
+          { onlyIfMissing: true },
+        );
+        yield* (yield* PlacementStarted)(placement);
+        return;
+      }
+      if (stored.task.host !== undefined) {
+        yield* Ref.update(remoteReservations, (map) => new Map(map).set(taskId, requester));
+        return yield* remoteWorkers.dispatch(
+          taskId,
+          owner,
+          yield* remoteHints({ ...stored, task: { ...stored.task, requester: dispatchRequester } }),
+        );
+      }
+      const resolved = yield* resolveTarget({
+        ...stored,
+        task: { ...stored.task, requester: dispatchRequester },
+      });
+      if (resolved.type === "question") {
+        if (stored.task.routineWork === true)
+          return yield* unlessMovedOn(
+            commitTransition(
+              ledger,
+              stored,
+              {
+                type: "task.failed",
+                payload: {
+                  generation: stored.task.generation,
+                  reason: "launch_failed",
+                  summary: resolved.text,
+                },
+              },
+              { owner, narrate: true },
+            ),
+          ).pipe(Effect.asVoid);
+        return yield* askRequester(
+          ledger,
+          stored,
+          resolved.text,
+          owner,
+          "choices" in resolved ? { choices: resolved.choices } : {},
+        );
+      }
+      const claimedAt = DateTime.formatIso(yield* DateTime.now);
+      const claimed = yield* unlessMovedOn(
+        commitTransition(
+          ledger,
+          stored,
+          {
+            type: "task.dispatch.claimed",
+            payload: {
+              generation: stored.task.generation,
+              target: resolved.target,
+              leaseExpiresAt: claimedAt,
+            },
+          },
+          { owner, narrate: resolved.target.placementReason !== undefined },
+        ),
+      );
+      if (claimed === undefined) return;
+      const reread = yield* ledger.getTask(taskId);
+      if (reread !== undefined) yield* launch(reread, owner);
+    });
+
+  /**
+   * Sends a recorded follow-up to its task's worker: into the running run when it can take
+   * steering, else as the thread's next run. The ids come from the input, so a resend after a
+   * restart lands on the same message. The task then binds to the run that took it and the
+   * completion fence set with the follow-up is lifted in the same write, so the task settles on
+   * that run and never on the one before it.
+   */
+  const forwardFollowUp = yield* makeForwardFollowUp();
+
+  /**
+   * Stops the worker of a task a person stopped from chat: a full thread stop, which also holds
+   * anything queued behind the run, then every subagent the worker started. The ids come from the
+   * stop event, so replaying the forward after a crash stops once. A worker on another machine is
+   * stopped there. A launch that was in flight when the stop was asked lands on the thread id the
+   * task's generation derives, so that thread is stopped too once it exists. Each step that fails
+   * stays pending and is retried.
+   */
+  const stopWorker = (pending: ChannelLedger.ChannelPendingEvent, owner: string) =>
+    Effect.gen(function* () {
+      const stored = yield* ledger.getTask(pending.event.taskId);
+      const done = ledger.completeForward({ owner, sequence: pending.sequence });
+      if (stored === undefined) return yield* done;
+      const task = stored.task;
+      if (task.worker?.host !== undefined || task.target?.remote !== undefined) {
+        return yield* remoteWorkers.stop(pending, owner);
+      }
+      // Never claimed for a launch: the ledger write was the whole stop.
+      if (task.target === undefined) return yield* done;
+      const threadId =
+        task.worker?.threadId ?? workerLaunchIdsFor(task.taskId, task.generation).threadId;
+      const ids = stopIdsFor(pending.event.eventId);
+      const attempt = yield* ledger.stopAttempt(pending.event.eventId);
+      const read = yield* threads
+        .getThreadRecords(threadId, ["runs", "providerThreads", "turnItems"], {
+          turnItemStatuses: ["pending", "running", "waiting"],
+        })
+        .pipe(Effect.result);
+      if (read._tag === "Failure") {
+        // A read that failed says nothing; only a thread that does not exist may be a launch
+        // that never landed, and only once the grace for one in flight has passed.
+        if (!isThreadMissing(read.failure)) return;
+        const age =
+          DateTime.toEpochMillis(yield* DateTime.now) - Date.parse(pending.event.occurredAt);
+        if (age <= STOP_LAUNCH_GRACE_MS) return;
+        // The worker thread is gone, but its recorded thread children live independently of
+        // it, so the stop below still has to reach them before the forward may complete.
+      } else {
+        const records = { value: read.success };
+        // Anything not yet ended is alive: queued, preparing, starting, running, waiting, or a
+        // finished run whose provider still works in the background or in the cloud.
+        const runs = records.value.runs;
+        const latestRun = runs.findLast((run) => run.status !== "queued");
+        const background =
+          latestRun !== undefined &&
+          derivePendingBackgroundWork({
+            latestRun,
+            providerThreads: records.value.providerThreads,
+            turnItems: records.value.turnItems,
+            activeProviderThreadId: records.value.thread.activeProviderThreadId,
+            runs,
+          }).length > 0;
+        // A cloud task still running or being submitted keeps working whatever the runs say, as
+        // the orchestrator's own stop treats it.
+        const cloud = records.value.providerThreads.some(
+          (thread) =>
+            thread.cloudTask?.status === "running" || thread.cloudTask?.status === "submitting",
+        );
+        const live =
+          runs.findLast((run) => !ENDED_RUN_STATUSES.has(run.status)) ??
+          (background || cloud ? latestRun : undefined);
+        const stopThread = (commandId: CommandId) =>
+          threads
+            .dispatch({
+              type: "thread.stop",
+              commandId,
+              threadId,
+              stopDelegatedTasks: false,
+              reason: "Stopped from NTPO Bot.",
+            })
+            .pipe(Effect.result);
+        const refusedFor = (failure: unknown) => {
+          const tag = (failure as { readonly _tag?: string })._tag;
+          return (
+            tag === "OrchestratorCommandRejectedError" ||
+            tag === "OrchestratorCommandPreviouslyRejectedError"
+          );
+        };
+        // A refused command id is refused for good, so each refusal while something still runs
+        // moves the stop to a new attempt id; the next pass tries that one.
+        const stopped = yield* stopThread(
+          attempt === 0
+            ? ids.interrupt
+            : stopIdsFor(pending.event.eventId, "attempt-" + attempt).interrupt,
+        );
+        if (stopped._tag === "Failure" && refusedFor(stopped.failure) && live !== undefined) {
+          yield* ledger.advanceStopAttempt({
+            eventId: pending.event.eventId,
+            from: attempt,
+            now: DateTime.formatIso(yield* DateTime.now),
+          });
+        }
+        if (stopped._tag === "Failure") {
+          // A refused stop is done only if nothing is left running there.
+          if (!refusedFor(stopped.failure) || live !== undefined) {
+            yield* Effect.logWarning("channel worker stop failed; retrying", {
+              taskId: task.taskId,
+              cause: stopped.failure,
+            });
+            return;
+          }
+        }
+        const subagents = yield* threads
+          .stopDelegatedTasks({
+            threadId,
+            commandId: ids.subagents,
+            reason: "Stopped from NTPO Bot.",
+          })
+          .pipe(Effect.result);
+        if (subagents._tag === "Failure") {
+          yield* Effect.logWarning("channel subagent stop failed; retrying", {
+            taskId: task.taskId,
+            cause: subagents.failure,
+          });
+          return;
+        }
+      }
+      // Launched thread children sit outside the delegated-task cascade; the ownership records
+      // drive their stop. Anything incomplete keeps the stop pending for the next pass.
+      const children = yield* childWork
+        .cancelForTask({
+          taskId: task.taskId,
+          generation: task.generation,
+          stopEventId: pending.event.eventId,
+          attempt,
+          reason: "Stopped from NTPO Bot.",
+        })
+        .pipe(Effect.result);
+      if (children._tag === "Failure" || children.success === "retry") {
+        yield* Effect.logWarning("channel child-work stop incomplete; retrying", {
+          taskId: task.taskId,
+        });
+        return;
+      }
+      yield* done;
+    });
+
+  const forward: ChannelDispatcher["Service"]["forward"] = (pending, owner) =>
+    Effect.gen(function* () {
+      // ntpo bot sessions route by run: a stop or follow-up must reach only its own task's run.
+      if (yield* session.forward(pending, owner)) return;
+      if (!(yield* ledger.isForwardPending(pending.sequence))) return;
+      const event = pending.event;
+      if (event.type === "task.followup.received") {
+        return yield* forwardFollowUp(pending, event, owner);
+      }
+      if (event.type === "task.cancelled") return yield* stopWorker(pending, owner);
+      const stored = yield* ledger.getTask(event.taskId);
+      const worker = stored?.task.worker;
+      if (
+        event.type === "task.question.answered" &&
+        stored !== undefined &&
+        (stored.task.status === "completed" ||
+          stored.task.status === "failed" ||
+          stored.task.status === "cancelled")
+      ) {
+        yield* ledger.completeForward({
+          owner,
+          sequence: pending.sequence,
+          clearPendingAnswerMessageId: answerForwardIdsFor(event.eventId).messageId,
+        });
+        return;
+      }
+      if (worker?.host !== undefined) return yield* remoteWorkers.forward(pending, owner);
+      const projectId = stored?.task.target?.projectId;
+      if (
+        event.type !== "task.question.answered" ||
+        stored === undefined ||
+        worker === undefined ||
+        projectId === undefined
+      ) {
+        yield* ledger.completeForward({ owner, sequence: pending.sequence });
+        return;
+      }
+      return yield* forwardLocalWorkerAnswer(
+        { ledger, threads, slackSettings },
+        stored,
+        worker.threadId,
+        projectId,
+        event,
+        pending.sequence,
+        owner,
+      );
+    });
+
+  return ChannelDispatcher.of({ dispatch, forward });
+});
+
+export const layer = Layer.effect(ChannelDispatcher, make);

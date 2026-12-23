@@ -1,0 +1,58 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { nondeterministic, renderComparison, runOnce } from "./render-metrics.ts";
+
+vi.mock("node:child_process", () => ({
+  spawnSync: (
+    _command: string,
+    _args: string[],
+    options: { env: { NTPO_RENDER_REPORT_DIR: string } },
+  ) => {
+    NodeFS.writeFileSync(
+      NodePath.join(options.env.NTPO_RENDER_REPORT_DIR, "mount.json"),
+      JSON.stringify({ commits: 2, renders: 10, components: { Row: 10 } }),
+    );
+    return { status: 0 };
+  },
+}));
+
+it("collects reports when the home cache directory is missing (#28274)", () => {
+  const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "ntpo-render-test-"));
+  vi.stubEnv("HOME", home);
+  vi.stubEnv("USERPROFILE", home);
+  try {
+    expect(runOnce()).toEqual({ mount: { commits: 2, renders: 10, components: { Row: 10 } } });
+    expect(NodeFS.readdirSync(NodePath.join(home, ".cache"))).toEqual([]);
+  } finally {
+    vi.unstubAllEnvs();
+    NodeFS.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+describe("nondeterministic", () => {
+  it("names only the scenarios whose counts differ between runs", () => {
+    const stable = { commits: 2, renders: 10, components: { Row: 10 } };
+    expect(
+      nondeterministic([
+        { mount: stable, type: { commits: 1, renders: 4, components: { Editor: 4 } } },
+        { mount: stable, type: { commits: 1, renders: 5, components: { Editor: 5 } } },
+      ]),
+    ).toEqual(["type"]);
+  });
+});
+
+describe("renderComparison", () => {
+  it("prints per-scenario deltas and the components that moved most", () => {
+    const output = renderComparison(
+      { stream: { commits: 40, renders: 400, components: { Row: 300, Header: 100 } } },
+      { stream: { commits: 30, renders: 250, components: { Row: 150, Header: 100 } } },
+    );
+    expect(output).toContain("| stream | 40 → 30 (-10, -25%) | 400 → 250 (-150, -37%) |");
+    expect(output).toContain("| `Row` | 300 → 150 (-150, -50%) |");
+    expect(output).not.toContain("`Header`");
+  });
+});

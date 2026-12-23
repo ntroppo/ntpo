@@ -1,0 +1,223 @@
+name: ntpo local review
+on:
+  workflow_dispatch:
+    inputs:
+      windows_upgrade:
+        description: Verify a one-click upgrade between the last two passing Windows QA builds
+        type: boolean
+        default: false
+      target:
+        description: Package targets after the Linux offline checks
+        type: choice
+        options: [both, macos, windows]
+        default: both
+permissions:
+  contents: read
+jobs:
+  windows-upgrade:
+    if: inputs.windows_upgrade && github.ref == 'refs/heads/integration/windows-qa'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "26.12.1"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - run: pnpm install --frozen-lockfile
+      - name: Upgrade the previous QA install through the real Settings button
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NTPO_TELEMETRY_ENABLED: "false"
+          NTPO_DEV_SEED: "0"
+        run: ./.github/scripts/verify-windows-upgrade.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: qa-upgrade-screen
+          path: ${{ runner.temp }}/qa-*.png
+          retention-days: 7
+  # Uploads may fail: the artifact storage quota is shared by the whole account and fills up.
+  offline:
+    if: ${{ !inputs.windows_upgrade }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "26.12.1"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -C packages/research-workbench-core exec vp test run --maxWorkers=1
+      - run: pnpm -C apps/server exec vp test run src/research/workbench --maxWorkers=1
+      - run: pnpm -C apps/desktop exec vp test run src/workbench --maxWorkers=1
+      - run: node scripts/workbench-durability.mjs
+      - run: pnpm run build:desktop
+      - run: pnpm -C apps/desktop run ensure:electron
+      - run: xvfb-run -a -s "-screen 0 2048x1200x24" node apps/desktop/scripts/workbench-smoke.mjs
+      - run: xvfb-run -a -s "-screen 0 2048x1200x24" pnpm test:review
+        env:
+          REVIEW_EVIDENCE: review-evidence
+      - name: Prepare both synthetic projects for manual desktop checks
+        id: examples
+        run: echo "folder=$(node apps/desktop/scripts/workbench-fixtures.mjs)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        continue-on-error: true
+        with:
+          name: ntpo-review-samples
+          path: ${{ steps.examples.outputs.folder }}/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        continue-on-error: true
+        if: always()
+        with:
+          name: ntpo-review-evidence-linux
+          path: review-evidence/
+          retention-days: 7
+  ssh-runtime:
+    if: ${{ !inputs.windows_upgrade && inputs.target != 'windows' }}
+    uses: ./.github/workflows/ssh-runtime.yml
+  macos:
+    runs-on: macos-15
+    needs: [offline, ssh-runtime]
+    if: inputs.target != 'windows'
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "26.12.1"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - run: sw_vers && uname -m && test "$(uname -m)" = arm64
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -C apps/server exec vp test run src/research/workbench --maxWorkers=1
+      - run: pnpm -C apps/desktop exec vp test run src/workbench --maxWorkers=1
+      - run: node scripts/workbench-durability.mjs
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ssh-runtime-${{ github.run_id }}-x64
+          path: ssh-runtime
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ssh-runtime-${{ github.run_id }}-arm64
+          path: ssh-runtime
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - run: pnpm dist:desktop:mac:arm64 --output-dir review-dist
+        env:
+          NTPO_DESKTOP_SSH_RUNTIME_ARCHIVE_DIR: ssh-runtime
+          NTPO_DESKTOP_SSH_RUNTIME_BUNDLE_OPTIONAL: "true"
+          NTPO_DESKTOP_SIGNED: "false"
+      - name: Verify ad-hoc signatures and run both extracted apps offline
+        run: bash scripts/test-review-macos.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        continue-on-error: true
+        if: always()
+        with:
+          name: ntpo-review-evidence-macos-arm64
+          path: review-evidence/
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        continue-on-error: true
+        if: always()
+        with:
+          name: ntpo-review-macos-arm64
+          path: |
+            review-dist/*.dmg
+            review-dist/*.zip
+            review-evidence/SHA256SUMS
+          retention-days: 7
+  windows:
+    runs-on: windows-latest
+    needs: offline
+    if: inputs.target != 'macos'
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "26.12.1"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - run: rustup target add x86_64-pc-windows-msvc
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -C apps/server exec vp test run src/research/workbench --maxWorkers=1
+      - run: pnpm -C apps/desktop exec vp test run src/workbench --maxWorkers=1
+      - run: node scripts/workbench-durability.mjs
+      - name: Ensure the x64 Spectre libraries required by the desktop builder
+        shell: pwsh
+        run: |
+          $vs = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer"
+          $install = & "$vs\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$install) { throw "Missing C++ build tools" }
+          $toolset = Get-ChildItem "$install\VC\Tools\MSVC" -Directory | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+          if (!(Test-Path "$($toolset.FullName)\lib\spectre\x64")) {
+            $argsList = @('modify', '--installPath', ('"' + $install + '"'), '--add', 'Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre', '--quiet', '--norestart')
+            $result = Start-Process "$vs\setup.exe" -ArgumentList $argsList -WorkingDirectory $env:RUNNER_TEMP -Wait -PassThru
+            if ($result.ExitCode -notin 0,3010) { throw "Spectre libraries setup failed with $($result.ExitCode)" }
+          }
+      - run: pnpm dist:desktop:win:x64 --output-dir review-dist
+        env:
+          # Review-only preview. Release builds still require the three matching SSH CLI archives.
+          NTPO_DESKTOP_SSH_RUNTIME_BUNDLE_OPTIONAL: "true"
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installer = Get-ChildItem review-dist/*.exe
+          $zip = Get-ChildItem review-dist/*.zip
+          if ($installer.Count -ne 1 -or $zip.Count -ne 1) { throw "Missing or ambiguous Windows build" }
+          $root = Join-Path $env:RUNNER_TEMP "ntpo 한글 경로"
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $root
+          $binary = Get-Item (Join-Path $root "ntpo.exe")
+          $env:REVIEW_BINARY = $binary.FullName
+          $env:REVIEW_EVIDENCE = (New-Item -ItemType Directory -Path review-evidence -Force).FullName
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,OSArchitecture | Tee-Object review-evidence/os.txt
+          Get-CimInstance Win32_Processor | Select-Object Name,Architecture | Tee-Object -Append review-evidence/os.txt
+          @($installer, $zip, $binary) | ForEach-Object {
+            [pscustomobject]@{ file=$_.Name; version=$binary.VersionInfo.ProductVersion; sha256=(Get-FileHash $_.FullName -Algorithm SHA256).Hash; signature=(Get-AuthenticodeSignature $_.FullName).Status.ToString() }
+          } | ConvertTo-Json | Set-Content review-dist/checksums.json
+          Copy-Item review-dist/checksums.json review-evidence/checksums.json
+          Get-Content review-dist/checksums.json
+          node scripts/verify-review-package.mjs | Tee-Object review-evidence/package.log
+          if ($LASTEXITCODE) { throw "Invalid Windows payload" }
+          node apps/desktop/scripts/workbench-acceptance.mjs 2>&1 | Tee-Object review-evidence/acceptance.log
+          if ($LASTEXITCODE) { throw "Offline acceptance failed" }
+          node apps/desktop/scripts/workbench-smoke.mjs 2>&1 | Tee-Object review-evidence/smoke.log
+          if ($LASTEXITCODE) { throw "Offline smoke failed" }
+          node apps/desktop/scripts/workbench-switch.mjs 2>&1 | Tee-Object review-evidence/switch.log
+          if ($LASTEXITCODE) { throw "Isolated mode transition failed" }
+          node scripts/workbench-perf.mjs 2>&1 | Tee-Object review-evidence/performance.log
+          if ($LASTEXITCODE) { throw "CSV performance check failed" }
+          '설치판은 Windows 설정의 설치된 앱에서 ntpo를 제거하세요. 압축판은 종료 후 압축을 푼 폴더를 지우세요. 검토 자료는 별도 보관됩니다. 삭제 전 앱에서 백업하세요.' | Set-Content review-dist/removal.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        continue-on-error: true
+        if: always()
+        with:
+          name: ntpo-review-evidence-windows-x64
+          path: review-evidence/
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        continue-on-error: true
+        if: always()
+        with:
+          name: ntpo-review-windows-x64
+          path: |
+            review-dist/*.exe
+            review-dist/*.zip
+            review-dist/checksums.json
+            review-dist/removal.txt
+          retention-days: 7

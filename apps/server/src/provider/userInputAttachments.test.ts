@@ -1,0 +1,984 @@
+import {
+  documentAlternateContentFixtures,
+  documentHiddenTextFixtures,
+  documentLineBreakFixtures,
+  documentRtfCases,
+  documentMainPartFixtures,
+  documentEmptyNotesFixture,
+  documentIndexFixture,
+} from "./documentTextFixtures.testkit.ts";
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as ServerConfig from "../config.ts";
+import * as DocumentText from "./DocumentText.ts";
+import { extractDocumentText } from "./documentTextWorker.ts";
+import * as Cleanup from "../orchestration-v2/ResourceCleanupService.ts";
+import * as CleanupTestkit from "../orchestration-v2/ResourceCleanupService.testkit.ts";
+import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import * as NodeZlib from "node:zlib";
+import { appendUserInputAttachmentPaths } from "./userInputAttachments.ts";
+
+const layer = Layer.merge(
+  ServerConfig.layerTest(process.cwd(), { prefix: "ntpo-answer-paths-" }),
+  DocumentText.layer,
+).pipe(Layer.provideMerge(NodeServices.layer));
+const attachment = {
+  type: "file" as const,
+  id: "thread-1-00000000-0000-4000-8000-0000000000aa-txt",
+  name: 'spec "final".txt',
+  mimeType: "text/plain",
+  sizeBytes: 4,
+};
+describe("question answer paths", () => {
+  it.effect.each(documentRtfCases)("extracts RTF text: %s", ([name, source, expected]) =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const path = NodePath.join(config.attachmentsDir, `${name}.rtf`);
+      NodeFS.writeFileSync(path, source);
+      expect(yield* Effect.promise(() => extractDocumentText(path, ".rtf"))).toBe(expected);
+      expect(yield* (yield* DocumentText.DocumentText).ensure(path)).toBe(path + ".txt");
+      expect(NodeFS.readFileSync(path + ".txt", "utf8")).toBe(expected);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("extracts notebook cells and outputs once and keeps both readable paths", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const file = {
+        ...attachment,
+        id: attachment.id.replace(/txt$/, "ipynb"),
+        name: "survey.ipynb",
+        mimeType: "application/x-ipynb+json",
+      };
+      const path = NodePath.join(config.attachmentsDir, `${file.id}.ipynb`);
+      const rawSource = String.raw`\begin{tabular}{lr} North & 120 \\ \end{tabular}`;
+      const notebook = JSON.stringify({
+        cells: [
+          { cell_type: "markdown", source: ["# Survey\n", "Vessel: Larkspur"] },
+          {
+            cell_type: "code",
+            source: ["print(43 * 7)"],
+            outputs: [
+              { output_type: "stream", name: "stdout", text: "\u001b[32m301\u001b[0m\n" },
+              {
+                output_type: "display_data",
+                data: { "text/plain": ["\u001b[", "33m42\u001b[0m\n", "Next line"] },
+                metadata: {},
+              },
+              {
+                output_type: "error",
+                ename: "ZeroDivisionError",
+                evalue: "division by zero",
+                traceback: [
+                  "\u001b[32mCell In[1], line 1\u001b[0m",
+                  "\u001b[31m----> 1 1 / 0\u001b[0m",
+                  "ZeroDivisionError: division by zero",
+                ],
+              },
+            ],
+          },
+          { cell_type: "raw", source: [rawSource] },
+        ],
+      });
+      NodeFS.writeFileSync(path, notebook);
+      const answers = yield* appendUserInputAttachmentPaths({
+        answers: { q: "Read this" },
+        attachmentsDir: config.attachmentsDir,
+        attachmentsByQuestionId: { q: [file] },
+      });
+      expect(answers.q).toContain(`text extracted to: ${JSON.stringify(path + ".txt")}`);
+      expect(NodeFS.readFileSync(`${path}.txt`, "utf8")).toContain("Vessel: Larkspur");
+      const extracted = NodeFS.readFileSync(`${path}.txt`, "utf8");
+      expect(extracted).toContain("Output:\n301\n");
+      expect(extracted).toContain("42\nNext line");
+      expect(extracted).toContain(`## Cell 3 (raw)\n${rawSource}`);
+      expect(extracted).toContain(
+        "ZeroDivisionError: division by zero\nCell In[1], line 1\n----> 1 1 / 0\nZeroDivisionError: division by zero",
+      );
+      expect(extracted).not.toContain("\u001b");
+      expect(NodeFS.readFileSync(path, "utf8")).toBe(notebook);
+      const before = NodeFS.statSync(path + ".txt").mtimeMs;
+      // A changed binary would fail parsing if the cached extraction were not reused.
+      NodeFS.writeFileSync(path, "invalid notebook");
+      const documents = yield* DocumentText.DocumentText;
+      const results = yield* Effect.all([documents.ensure(path), documents.ensure(path)], {
+        concurrency: "unbounded",
+      });
+      expect(results).toEqual([path + ".txt", path + ".txt"]);
+      expect(NodeFS.statSync(path + ".txt").mtimeMs).toBe(before);
+      yield* Effect.gen(function* () {
+        const cleanup = yield* Cleanup.ResourceCleanupService;
+        yield* cleanup.cleanupAttachments([file.id]);
+        expect(NodeFS.existsSync(path)).toBe(false);
+        expect(NodeFS.existsSync(path + ".txt")).toBe(false);
+        NodeFS.writeFileSync(path + ".txt", "orphaned extraction");
+        yield* cleanup.cleanupAttachments([file.id]);
+        expect(NodeFS.existsSync(path + ".txt")).toBe(false);
+      }).pipe(
+        Effect.provide(
+          CleanupTestkit.layerWithStubbedHosts.pipe(
+            Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
+          ),
+        ),
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "preserves corrupt documents, PDFs and unknown binaries without an extracted path",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        for (const extension of ["docx", "ipynb", "zip", "pdf"]) {
+          const file = {
+            ...attachment,
+            id: attachment.id.replace(/txt$/, extension),
+            name: `broken.${extension}`,
+          };
+          const path = NodePath.join(config.attachmentsDir, `${file.id}.${extension}`);
+          NodeFS.writeFileSync(path, "invalid document");
+          const answers = yield* appendUserInputAttachmentPaths({
+            answers: {},
+            attachmentsDir: config.attachmentsDir,
+            attachmentsByQuestionId: { q: [file] },
+          });
+          expect(answers.q).toContain(JSON.stringify(path));
+          expect(answers.q).not.toContain("text extracted");
+          expect(NodeFS.existsSync(`${path}.txt`)).toBe(false);
+          expect(NodeFS.readFileSync(path, "utf8")).toBe("invalid document");
+        }
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("preserves office structure and EPUB reading order with bounded archives", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const cases = [
+        {
+          ext: "docx",
+          bounded: true,
+          parts: {
+            "word/document.xml": "<document><p>Readable despite embedded media</p></document>",
+            "word/media/black.bmp": "\0".repeat(64 * 1024),
+            "word/embeddings/unused.bin": "\0".repeat(33 * 1024 * 1024),
+          },
+          expected: ["Readable despite embedded media"],
+          absent: ["[Extracted text truncated"],
+        },
+        ...documentMainPartFixtures,
+        ...[false, true].map((deep) => ({
+          ext: "docx",
+          bounded: true,
+          parts: {
+            "word/document.xml": `<document>${deep ? "<div>".repeat(129) + "Lost" + "</div>".repeat(129) : "<p/>".repeat(200_001)}</document>`,
+          },
+          expected: ["[Extracted text truncated at document extraction limits.]"],
+          absent: ["Lost"],
+        })),
+        ...["ods", "odt", "odp", "docx"].flatMap((ext) =>
+          [false, true].map((rows) => ({
+            ext,
+            bounded: true,
+            parts: {
+              [ext === "docx" ? "word/document.xml" : "content.xml"]:
+                `<document><page><table><table-row${rows ? ' number-rows-repeated="10001"' : ""}><table-cell${rows ? "" : ' number-columns-repeated="513"'}><p>Repeated value</p></table-cell></table-row></table></page></document>`,
+            },
+            expected: [
+              "Repeated value",
+              "[Extracted text truncated at document extraction limits.]",
+            ],
+            occurrences: { text: "Repeated value", count: rows ? 10_000 : 512 },
+          })),
+        ),
+        ...["ods", "odt", "odp", "docx"].map((ext) => ({
+          ext,
+          bounded: true,
+          parts: {
+            [ext === "docx" ? "word/document.xml" : "content.xml"]:
+              `<document><page><table><table-row><table-cell><p>Kept</p></table-cell><table-cell number-columns-repeated="16383"> \n <p> \t </p> <s c="1048575"/> </table-cell></table-row><table-row number-rows-repeated="1048575"><table-cell> \n <p> \t </p> </table-cell></table-row></table></page></document>`,
+          },
+          expected: ["Kept"],
+          absent: ["[Extracted text truncated", "\t"],
+        })),
+        ...["ods", "odt", "odp"].map((ext) => ({
+          ext,
+          bounded: true,
+          parts: {
+            "content.xml": `<document><page><table><table-row>
+              <table-cell office:value-type="string" office:string-value="Harbor"/>
+              <table-cell office:value-type="boolean" office:boolean-value="false"/>
+              <table-cell office:value-type="date" office:date-value="2026-10-20"/>
+              <table-cell office:value-type="time" office:time-value="PT2H30M"/>
+              <table-cell office:value-type="currency" office:value="125.50" office:currency="USD"/>
+              <table-cell office:value-type="percentage" office:value="0.25"/>
+              <table-cell office:value-type="float" office:value="0"/>
+              <table-cell office:value-type="string" office:string-value="Fallback"><p> \n </p></table-cell>
+              <table-cell office:value-type="string" office:string-value="Unshown"><p>Displayed</p></table-cell>
+              <table-cell office:value-type="void" office:value="Unshown"/>
+              <table-cell office:value-type="currency" office:value=" " office:currency="Unshown"/>
+              <table-cell office:value-type="percentage" office:value=" "/>
+            </table-row></table></page></document>`,
+          },
+          expected: [
+            "Harbor\tfalse\t2026-10-20\tPT2H30M\t125.50 USD\t0.25 [ODF value-type=percentage]\t0\tFallback\tDisplayed",
+          ],
+          absent: ["Unshown", "[Extracted text truncated"],
+        })),
+        ...[false, true].map((rows) => ({
+          ext: "xlsx",
+          bounded: true,
+          parts: {
+            "xl/workbook.xml": '<workbook><sheet name="Limited" r:id="a"/></workbook>',
+            "xl/_rels/workbook.xml.rels":
+              '<Relationships><Relationship Id="a" Target="worksheets/a.xml"/></Relationships>',
+            "xl/worksheets/a.xml": `<worksheet>${rows ? "<row><c><v>7</v></c></row>".repeat(10_001) : '<row><c r="A1"><v>7</v></c><c r="SS1"><v>Beyond</v></c></row>'}</worksheet>`,
+          },
+          expected: ["7", "[Extracted text truncated at document extraction limits.]"],
+          absent: ["Beyond"],
+        })),
+        {
+          ext: "xlsx",
+          bounded: true,
+          parts: {
+            "xl/workbook.xml": '<workbook><sheet name="Padding" r:id="a"/></workbook>',
+            "xl/_rels/workbook.xml.rels":
+              '<Relationships><Relationship Id="a" Target="worksheets/a.xml"/></Relationships>',
+            "xl/sharedStrings.xml": "<sst><si><t> \n </t></si><si><t>Present</t></si></sst>",
+            "xl/worksheets/a.xml": `<worksheet>${'<row><c t="s"><v>0</v></c><c r="XFD1" t="inlineStr"><is><t> \t </t></is></c></row>'.repeat(10_001)}<row><c t="s"><v>0</v></c><c t="s"><v>1</v></c><c r="XFD2"><v> \n </v></c></row></worksheet>`,
+          },
+          expected: ["Present"],
+          absent: ["[Extracted text truncated"],
+        },
+        {
+          ext: "epub",
+          parts: {
+            "META-INF/container.xml": '<container><rootfile full-path="book.opf"/></container>',
+            "book.opf":
+              '<package><item id="bad" href="ch%ZZ.xhtml"/><item id="good" href="good.svg"/><itemref idref="bad"/><itemref idref="good"/></package>',
+            "good.svg":
+              '<svg xmlns="http://www.w3.org/2000/svg"><text>Readable SVG chapter</text></svg>',
+          },
+          expected: [
+            "Readable SVG chapter",
+            "[Skipped document part: chapter 1 (missing or invalid XML).]",
+          ],
+          absent: ["[Extracted text truncated"],
+        },
+        ...[false, true].flatMap((bom) =>
+          [false, true].map((bigEndian) => {
+            const encode = (source: string) => {
+              const data = Buffer.from(`${bom ? "\ufeff" : ""}${source}`, "utf16le");
+              return bigEndian ? data.swap16() : data;
+            };
+            return {
+              ext: "epub",
+              parts: {
+                "META-INF/container.xml": encode(
+                  '<?xml version="1.0" encoding="UTF-16"?><container><rootfile full-path="book.opf"/></container>',
+                ),
+                "book.opf": encode(
+                  '<?xml version="1.0" encoding="UTF-16"?><package><item id="a" href="a.xhtml"/><itemref idref="a"/></package>',
+                ),
+                "a.xhtml": encode(
+                  '<?xml version="1.0" encoding="UTF-16"?><html><p>UTF-16 chapter: café 日本語</p></html>',
+                ),
+              },
+              expected: ["UTF-16 chapter: café 日本語"],
+              absent: ["[Skipped document part", "[Extracted text truncated"],
+            };
+          }),
+        ),
+        {
+          ext: "epub",
+          bounded: true,
+          parts: {
+            "META-INF/container.xml": '<container><rootfile full-path="book.opf"/></container>',
+            "book.opf":
+              '<package><item id="bad" href="bad.xhtml"/><item id="good" href="good.xhtml"/><itemref idref="bad"/><itemref idref="good"/></package>',
+            "bad.xhtml": "<html><p>Discard this broken chapter</html>",
+            "good.xhtml":
+              '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd"><html><p>North&nbsp;Harbor &NotEqualTilde; &CounterClockwiseContourIntegral; &amp; &lt;tag&gt; &quot;quoted&quot;</p><p><![CDATA[Literal &nbsp;]]></p><table><tr><td>&nbsp; </td></tr><tr><td>Kept&nbsp;cell</td></tr></table></html>',
+          },
+          expected: [
+            "## Chapter 2",
+            'North\u00a0Harbor ≂̸ ∳ & <tag> "quoted"',
+            "Literal &nbsp;",
+            "Kept cell",
+            "[Skipped document part: bad.xhtml (missing or invalid XML).]",
+          ],
+          absent: ["Discard this broken chapter", "[Extracted text truncated"],
+        },
+        ...["pptx", "xlsx"].map((ext) => ({
+          ext,
+          bounded: true,
+          parts:
+            ext === "pptx"
+              ? {
+                  "ppt/presentation.xml":
+                    '<presentation><sldIdLst><sldId r:id="bad"/><sldId r:id="good"/></sldIdLst></presentation>',
+                  "ppt/_rels/presentation.xml.rels":
+                    '<Relationships><Relationship Id="bad" Target="bad.xml"/><Relationship Id="good" Target="good.xml"/></Relationships>',
+                  "ppt/bad.xml": "<slide><p>Discard</slide>",
+                  "ppt/good.xml": "<slide><p>Healthy part</p></slide>",
+                }
+              : {
+                  "xl/workbook.xml":
+                    '<workbook><sheet name="Bad" r:id="bad"/><sheet name="Good" r:id="good"/></workbook>',
+                  "xl/_rels/workbook.xml.rels":
+                    '<Relationships><Relationship Id="bad" Target="bad.xml"/><Relationship Id="good" Target="good.xml"/></Relationships>',
+                  "xl/bad.xml": "<worksheet><row>Discard</worksheet>",
+                  "xl/good.xml":
+                    '<worksheet><row><c t="inlineStr"><is><t>Healthy part</t></is></c></row></worksheet>',
+                },
+          expected: [
+            "Healthy part",
+            `[Skipped document part: ${ext === "pptx" ? "ppt" : "xl"}/bad.xml (missing or invalid XML).]`,
+          ],
+          absent: ["Discard", "[Extracted text truncated"],
+        })),
+        {
+          ext: "odt",
+          bounded: true,
+          parts: { "content.xml": '<document><p>Start<s c="1000001"/>Unneeded</p></document>' },
+          expected: ["Start", "[Extracted text truncated at document extraction limits.]"],
+          absent: ["Unneeded"],
+        },
+        ...documentAlternateContentFixtures,
+        {
+          ext: "docx",
+          bounded: true,
+          parts: {
+            "word/document.xml":
+              '<w:document xmlns:w="urn:w"><w:body><w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>Report &amp; totals</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>North</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>12</w:t></w:r></w:p><w:p><w:r><w:t>34</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:sdt><w:sdtPr><w:alias w:val="Title"/></w:sdtPr><w:sdtContent><w:tc><w:p><w:r><w:t>Annual report</w:t></w:r></w:p></w:tc></w:sdtContent></w:sdt><w:tc><w:p><w:r><w:t>Draft</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>Before</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Inner</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>After</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Neighbor</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:noBreakHyphen/></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:noBreakHyphen/></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>',
+          },
+          expected: [
+            "## Report & totals",
+            "North\t12 34",
+            "Annual report\tDraft",
+            "Before Inner After\tNeighbor\t\u2011\n\u2011",
+          ],
+        },
+        ...documentLineBreakFixtures,
+        ...documentHiddenTextFixtures,
+        {
+          ext: "docx",
+          bounded: true,
+          parts: {
+            "word/document.xml": `<w:document><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:t>${"A".repeat(1_000_000)}</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Later cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>`,
+          },
+          expected: ["A".repeat(32), "[Extracted text truncated at document extraction limits.]"],
+        },
+        {
+          ext: "xlsx",
+          bounded: true,
+          parts: {
+            "xl/workbook.xml": '<workbook><sheet name="Formulas" r:id="a"/></workbook>',
+            "xl/_rels/workbook.xml.rels":
+              '<Relationships><Relationship Id="a" Target="worksheets/a.xml"/></Relationships>',
+            "xl/styles.xml": '<styleSheet><cellXfs><xf numFmtId="9"/></cellXfs></styleSheet>',
+            "xl/worksheets/a.xml":
+              "<worksheet><row><c><f>SUM(11,22)</f><v/></c></row><row><c><f>SUM(33,44)</f><v> \n </v></c></row><row><c><f>SUM(55,66)</f></c></row><row><c><f>SUM(11,22)</f><v>33</v></c><c><f>SUM(0,0)</f><v>0</v></c></row></worksheet>",
+          },
+          expected: [
+            "SUM(11,22)\nSUM(33,44)\nSUM(55,66)",
+            "33 [Excel numFmtId=9; date system 1900]\t0 [Excel numFmtId=9; date system 1900]",
+          ],
+          absent: ["SUM(0,0)", "[Extracted text truncated"],
+        },
+        {
+          ext: "xlsx",
+          bounded: true,
+          parts: {
+            "xl/workbook.xml": '<workbook><sheet name="Flags" r:id="a"/></workbook>',
+            "xl/_rels/workbook.xml.rels":
+              '<Relationships><Relationship Id="a" Target="worksheets/a.xml"/></Relationships>',
+            "xl/worksheets/a.xml":
+              '<worksheet><row><c r="A1" t="b"><v>1</v></c><c r="B1" t="b"><v>0</v></c><c r="C1" t="n"><v>1</v></c><c r="D1" t="b"><v>2</v></c></row></worksheet>',
+          },
+          expected: ["true\tfalse\t1\t2"],
+        },
+        {
+          ext: "xlsx",
+          parts: {
+            "xl/workbook.xml":
+              '<workbook><sheets><sheet name="Inventory" r:id="a"/><sheet name="Budget" r:id="b"/></sheets></workbook>',
+            "xl/_rels/workbook.xml.rels":
+              '<Relationships><Relationship Id="a" Target="worksheets/second.xml"/><Relationship Id="b" Target="worksheets/first.xml"/></Relationships>',
+            "xl/sharedStrings.xml": "<sst><si><t>Lantern</t></si></sst>",
+            "xl/styles.xml":
+              '<styleSheet><numFmts><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="9"/><xf numFmtId="164"/></cellXfs></styleSheet>',
+            "xl/worksheets/second.xml":
+              '<worksheet><sheetData><row><c r="A1" t="s"><v>0</v></c><c r="C1"><v>37</v></c></row></sheetData></worksheet>',
+            "xl/worksheets/first.xml":
+              '<worksheet><sheetData><row><c t="inlineStr"><is><t>Ferry</t></is></c><c><v>628</v></c><c s="1"><v>45292</v></c><c s="2"><v>0.25</v></c><c s="3"><v>45293</v></c></row></sheetData></worksheet>',
+          },
+          expected: [
+            "## Sheet: Inventory",
+            "Lantern\t\t37",
+            "## Sheet: Budget",
+            "Ferry\t628",
+            "45292 [Excel numFmtId=14; date system 1900]",
+            "0.25 [Excel numFmtId=9; date system 1900]",
+            "45293 [Excel numFmtId=164; format=yyyy-mm-dd; date system 1900]",
+          ],
+        },
+        {
+          ext: "xlsx",
+          bounded: true,
+          parts: {
+            "xl/workbook.xml": '<workbook><sheet name="Phonetics" r:id="a"/></workbook>',
+            "xl/_rels/workbook.xml.rels":
+              '<Relationships><Relationship Id="a" Target="worksheets/a.xml"/></Relationships>',
+            "xl/sharedStrings.xml":
+              '<sst><si><t>東京</t><rPh sb="0" eb="2"><t>とうきょう</t></rPh></si></sst>',
+            "xl/worksheets/a.xml":
+              '<worksheet><row><c t="s"><v>0</v></c><c t="inlineStr"><is><t>東京</t><rPh sb="0" eb="2"><t>とうきょう</t></rPh></is></c></row></worksheet>',
+          },
+          expected: ["## Sheet: Phonetics", "東京\t東京"],
+          absent: ["とうきょう"],
+        },
+        {
+          ext: "xlsx",
+          bounded: true,
+          parts: {
+            "xl/workbook.xml": '<workbook><sheet name="Escapes" r:id="a"/></workbook>',
+            "xl/_rels/workbook.xml.rels":
+              '<Relationships><Relationship Id="a" Target="worksheets/a.xml"/></Relationships>',
+            "xl/sharedStrings.xml":
+              "<sst><si><t>first_x000D_\nsecond</t></si><si><t>_x005F_x0041_</t></si><si><t>_x005F_x005F_x0041_</t></si><si><r><t>Bold_x000D_</t></r><r><t>_x005F_x000D_</t></r></si><si><t>&amp;_xnothex_ cap_X0041_ _x000d_ tail</t></si></sst>",
+            "xl/worksheets/a.xml":
+              '<worksheet><row><c t="s"><v>0</v></c><c t="s"><v>1</v></c><c t="s"><v>2</v></c><c t="s"><v>3</v></c><c t="s"><v>4</v></c></row><row><c t="inlineStr"><is><t>_x005F_x005F_</t></is></c><c t="inlineStr"><is><t>first_x000D_second</t></is></c><c t="str"><f>A1</f><v>Total_x000D_due</v></c></row></worksheet>',
+          },
+          expected: [
+            "## Sheet: Escapes\nfirst second\t_x0041_\t_x005F_x0041_\tBold _x000D_\t&_xnothex_ cap_X0041_ tail\n_x005F_\tfirst second\tTotal due",
+          ],
+        },
+        {
+          ext: "xlsx",
+          bounded: true,
+          parts: {
+            "xl/workbook.xml":
+              '<workbook><workbookPr date1904="true"/><sheets><sheet name="Dates" r:id="a"/></sheets></workbook>',
+            "xl/_rels/workbook.xml.rels":
+              '<Relationships><Relationship Id="a" Target="worksheets/dates.xml"/></Relationships>',
+            "xl/styles.xml": '<styleSheet><cellXfs><xf numFmtId="14"/></cellXfs></styleSheet>',
+            "xl/worksheets/dates.xml":
+              "<worksheet><sheetData><row><c><v>1</v></c></row></sheetData></worksheet>",
+          },
+          expected: ["## Sheet: Dates", "1 [Excel numFmtId=14; date system 1904]"],
+        },
+        {
+          ext: "xlsx",
+          bounded: true,
+          parts: {
+            "xl/workbook.xml":
+              '<workbook><sheets><sheet name="Repeated" r:id="a"/><sheet name="Unneeded" r:id="missing"/></sheets></workbook>',
+            "xl/_rels/workbook.xml.rels":
+              '<Relationships><Relationship Id="a" Target="worksheets/repeated.xml"/></Relationships>',
+            "xl/sharedStrings.xml": `<sst><si><t>${"A".repeat(1_000_000 - "## Sheet: Repeated\n".length)}</t></si></sst>`,
+            "xl/worksheets/repeated.xml": `<worksheet><sheetData>${'<row><c t="s"><v>0</v></c><c t="s"><v>0</v></c></row>'.repeat(1_500)}</sheetData></worksheet>`,
+          },
+          expected: [
+            "## Sheet: Repeated",
+            "A".repeat(32),
+            "[Extracted text truncated at document extraction limits.]",
+          ],
+        },
+        {
+          ext: "pptx",
+          bounded: true,
+          parts: {
+            "ppt/presentation.xml": `<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+              xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+              xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main">
+              <p:sldIdLst><p:sldId id="256" r:id="b"/><p:sldId id="257" r:id="a"/></p:sldIdLst>
+              <p:extLst><p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}"><p14:sectionLst>
+                <p14:section name="Schedule" id="{01F07B81-39E6-4BBB-9B89-66EA253FBD29}">
+                  <p14:sldIdLst><p14:sldId id="256"/><p14:sldId id="257"/></p14:sldIdLst>
+                </p14:section>
+              </p14:sectionLst></p:ext></p:extLst>
+            </p:presentation>`,
+            "ppt/_rels/presentation.xml.rels":
+              '<Relationships><Relationship Id="a" Target="slides/slide1.xml"/><Relationship Id="b" Target="slides/slide2.xml"/></Relationships>',
+            "ppt/slides/slide1.xml": "<p:sld><a:p><a:r><a:t>Departure</a:t></a:r></a:p></p:sld>",
+            "ppt/slides/slide2.xml": "<p:sld><a:p><a:r><a:t>Juniper Pier</a:t></a:r></a:p></p:sld>",
+            "ppt/slides/_rels/slide2.xml.rels":
+              '<Relationships><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../notesSlides/ignored.xml"/><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" TargetMode="External" Target="https://example.com/notes.xml"/><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notes7.xml"/></Relationships>',
+            "ppt/slides/_rels/slide1.xml.rels":
+              '<Relationships><Relationship Type="http://purl.oclc.org/ooxml/officeDocument/relationships/notesSlide" Target="/ppt/notesSlides/notes3.xml"/></Relationships>',
+            "ppt/notesSlides/notes7.xml":
+              '<p:notes><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type="sldImg"/></p:nvPr></p:nvSpPr></p:sp><p:sp><p:nvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>evacuation code ORCHID-81</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:nvPr><p:ph type="hdr" sz="quarter"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>Harbor briefing</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:nvPr><p:ph type="dt" idx="1"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:fld type="datetime1"><a:t>11/21/2026</a:t></a:fld></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:nvPr><p:ph type="ftr" sz="quarter" idx="4"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>Crew only</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:nvPr><p:ph type="sldNum" sz="quarter" idx="5"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:fld type="slidenum"><a:t>57</a:t></a:fld></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>',
+            "ppt/notesSlides/notes3.xml":
+              "<p:notes><a:p><a:r><a:t>Board at gate 4</a:t></a:r></a:p></p:notes>",
+            "ppt/notesSlides/ignored.xml": "<p:notes><a:p>Unrelated notes</a:p></p:notes>",
+          },
+          expected: [
+            "## Slide 1",
+            "Juniper Pier\nNotes:\nevacuation code ORCHID-81",
+            "## Slide 2",
+            "Departure\nNotes:\nBoard at gate 4",
+          ],
+          occurrences: { text: "## Slide ", count: 2 },
+          absent: [
+            "Unrelated notes",
+            "Harbor briefing",
+            "11/21/2026",
+            "Crew only",
+            "57",
+            "[Skipped document part",
+            "[Extracted text truncated",
+          ],
+        },
+        documentEmptyNotesFixture,
+        documentIndexFixture,
+        ...[false, true].map((missing) => ({
+          ext: "pptx",
+          bounded: true,
+          parts: {
+            "ppt/presentation.xml":
+              '<presentation><sldIdLst><sldId r:id="a"/></sldIdLst></presentation>',
+            "ppt/_rels/presentation.xml.rels":
+              '<Relationships><Relationship Id="a" Target="slides/a.xml"/></Relationships>',
+            "ppt/slides/a.xml": "<slide><p>Slide text</p></slide>",
+            "ppt/slides/_rels/a.xml.rels": `<Relationships><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/${missing ? "missing" : "bad"}.xml"/></Relationships>`,
+            "ppt/notesSlides/bad.xml": "<notes><p>Discard broken notes</notes>",
+          },
+          expected: [
+            "Slide text",
+            `[Skipped document part: ppt/notesSlides/${missing ? "missing" : "bad"}.xml (missing or invalid XML).]`,
+          ],
+          absent: ["Discard broken notes", "[Extracted text truncated"],
+        })),
+        {
+          ext: "pptx",
+          bounded: true,
+          parts: {
+            "ppt/presentation.xml":
+              '<presentation><sldIdLst><sldId r:id="a"/><sldId r:id="b"/></sldIdLst></presentation>',
+            "ppt/_rels/presentation.xml.rels":
+              '<Relationships><Relationship Id="a" Target="slides/a.xml"/><Relationship Id="b" Target="slides/b.xml"/></Relationships>',
+            "ppt/slides/a.xml": `<slide><p>${"A".repeat(600_000)}</p></slide>`,
+            "ppt/slides/b.xml": "<slide><p>Unneeded slide</p></slide>",
+            "ppt/slides/_rels/a.xml.rels":
+              '<Relationships><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/a.xml"/></Relationships>',
+            "ppt/notesSlides/a.xml": `<notes><p>evacuation code ORCHID-81 ${"B".repeat(600_000)} Unneeded notes</p></notes>`,
+          },
+          expected: [
+            "## Slide 1",
+            "A".repeat(32),
+            "Notes:\nevacuation code ORCHID-81",
+            "B".repeat(32),
+            "[Extracted text truncated at document extraction limits.]",
+          ],
+          absent: ["Unneeded notes", "Unneeded slide", "## Slide 2"],
+        },
+        documentIndexFixture,
+        {
+          ext: "ods",
+          parts: {
+            "content.xml":
+              '<office:document><table:table table:name="Cargo"><table:table-row><table:table-cell><text:p>Violet</text:p></table:table-cell><table:table-cell office:value="19"/><table:table-cell office:value="27"><text:p/></table:table-cell></table:table-row></table:table></office:document>',
+          },
+          expected: ["## Sheet: Cargo", "Violet\t19\t27"],
+        },
+        {
+          ext: "ods",
+          bounded: true,
+          parts: {
+            "content.xml":
+              '<office:document><table:table table:name="Padded rows"><table:table-row><table:table-cell><text:p>Left</text:p></table:table-cell><table:table-cell table:number-columns-repeated="2"/><table:table-cell><text:p>Right</text:p></table:table-cell></table:table-row><table:table-row table:number-rows-repeated="1048575"><table:table-cell/></table:table-row></table:table></office:document>',
+          },
+          expected: ["## Sheet: Padded rows", "Left\t\t\tRight"],
+          absent: ["[Extracted text truncated"],
+        },
+        {
+          ext: "ods",
+          bounded: true,
+          parts: {
+            "content.xml":
+              '<office:document><table:table table:name="Padded"><table:table-row><table:table-cell><text:p>Populated</text:p></table:table-cell><table:table-cell table:number-columns-repeated="16383"/></table:table-row><table:table-row table:number-rows-repeated="1048575"><table:table-cell table:number-columns-repeated="16384"><text:p/></table:table-cell></table:table-row></table:table></office:document>',
+          },
+          expected: ["## Sheet: Padded", "Populated"],
+          absent: ["[Extracted text truncated", "\t"],
+        },
+        {
+          ext: "ods",
+          bounded: true,
+          parts: {
+            "content.xml": `<office:document><table:table table:name="Repeated"><table:table-row><table:table-cell table:number-columns-repeated="512"><text:p>Lead ${"a".repeat(600_000)} Tail</text:p></table:table-cell></table:table-row></table:table></office:document>`,
+          },
+          expected: [
+            "## Sheet: Repeated",
+            "Lead ",
+            " Tail\tLead ",
+            "[Extracted text truncated at document extraction limits.]",
+          ],
+        },
+        {
+          ext: "odp",
+          parts: {
+            "content.xml":
+              "<office:document>" +
+              "<draw:page><draw:frame><draw:text-box><text:p>\n  First\n\t  slide </text:p></draw:text-box></draw:frame>" +
+              "<svg:title>Overview</svg:title>" +
+              "<presentation:notes><draw:frame><draw:text-box><text:p>Speaker only</text:p></draw:text-box></draw:frame></presentation:notes></draw:page>" +
+              "<draw:page><text:p>Second</text:p><presentation:notes><draw:g><draw:page-thumbnail>" +
+              "<svg:title>Slide preview</svg:title><svg:desc>Thumbnail metadata</svg:desc>" +
+              "</draw:page-thumbnail></draw:g></presentation:notes></draw:page>" +
+              "<draw:page><text:p>Third</text:p><presentation:notes><draw:frame><draw:text-box>" +
+              '<table:table><table:table-column/><table:table-row><table:table-cell office:value-type="float" office:value="42"/></table:table-row></table:table>' +
+              "</draw:text-box></draw:frame></presentation:notes></draw:page></office:document>",
+          },
+          expected: [
+            "## Slide 1\nFirst slide\nOverview\nNotes:\nSpeaker only\n\n## Slide 2\nSecond\n\n## Slide 3\nThird\n\nNotes:\n42",
+          ],
+        },
+        {
+          ext: "ods",
+          bounded: true,
+          parts: {
+            "content.xml": `<office:document>${Array.from(
+              { length: 256 },
+              (_, index) =>
+                `<table:table table:name="${index === 0 ? "Shared" : "Unneeded"}"><table:table-row><table:table-cell table:number-columns-repeated="512"><text:p>${"B".repeat(4096)}</text:p></table:table-cell></table:table-row></table:table>`,
+            ).join("")}</office:document>`,
+          },
+          expected: [
+            "## Sheet: Shared",
+            "B".repeat(32),
+            "[Extracted text truncated at document extraction limits.]",
+          ],
+          absent: ["## Sheet: Unneeded"],
+        },
+        {
+          ext: "odt",
+          bounded: true,
+          parts: {
+            "content.xml": `<office:document><text:p>Before whitespace</text:p><table:table><table:table-row table:number-rows-repeated="10000"><table:table-cell table:number-columns-repeated="512"><text:p>${" ".repeat(10_000)}</text:p></table:table-cell></table:table-row></table:table><text:p>Unneeded</text:p></office:document>`,
+          },
+          expected: ["Before whitespace", "Unneeded"],
+          absent: ["[Extracted text truncated"],
+        },
+        ...["odt", "odp", "ods"].flatMap((ext) =>
+          [false, true].map((rows) => ({
+            ext,
+            bounded: true,
+            parts: {
+              "content.xml": `<office:document><draw:page>${Array.from(
+                { length: 256 },
+                () =>
+                  `<table:table><table:table-row${rows ? ' table:number-rows-repeated="10000"' : ""}><table:table-cell table:number-columns-repeated="512"><text:p>${"Budget ".repeat(rows ? 160 : 585)}</text:p></table:table-cell></table:table-row></table:table>`,
+              ).join(
+                "",
+              )}</draw:page><draw:page><text:p>Unneeded</text:p></draw:page></office:document>`,
+            },
+            expected: ["Budget ", "[Extracted text truncated at document extraction limits.]"],
+            absent: ["Unneeded"],
+          })),
+        ),
+        {
+          ext: "docx",
+          bounded: true,
+          parts: {
+            "word/document.xml": `<w:document><w:p><w:t>${"A".repeat(1_000_100)}</w:t></w:p><w:p><w:t>Unneeded</w:t></w:p></w:document>`,
+          },
+          expected: ["A".repeat(32), "[Extracted text truncated at document extraction limits.]"],
+          absent: ["Unneeded"],
+        },
+        {
+          ext: "pptx",
+          bounded: true,
+          parts: {
+            "ppt/presentation.xml":
+              '<p:presentation><p:sldIdLst><p:sldId r:id="a"/><p:sldId r:id="missing"/></p:sldIdLst></p:presentation>',
+            "ppt/_rels/presentation.xml.rels":
+              '<Relationships><Relationship Id="a" Target="slides/slide.xml"/></Relationships>',
+            "ppt/slides/slide.xml": `<p:sld><a:p><a:t>${"A".repeat(1_000_100)}</a:t></a:p></p:sld>`,
+          },
+          expected: [
+            "## Slide 1",
+            "A".repeat(32),
+            "[Extracted text truncated at document extraction limits.]",
+          ],
+          absent: ["## Slide 2"],
+        },
+        {
+          ext: "epub",
+          bounded: true,
+          parts: {
+            "META-INF/container.xml": '<container><rootfile full-path="book.opf"/></container>',
+            "book.opf":
+              '<package><item id="a" href="a.xhtml"/><itemref idref="a"/><itemref idref="missing"/></package>',
+            "a.xhtml": `<html><body><p>${"A".repeat(1_000_100)}</p></body></html>`,
+          },
+          expected: [
+            "## Chapter 1",
+            "A".repeat(32),
+            "[Extracted text truncated at document extraction limits.]",
+          ],
+          absent: ["## Chapter 2"],
+        },
+        {
+          ext: "epub",
+          parts: {
+            "META-INF/container.xml":
+              '<container><rootfile full-path="OEBPS/book.opf"/></container>',
+            "OEBPS/book.opf":
+              '<package><manifest><item id="a" href="a.xhtml"/><item id="b" href="b.xhtml"/></manifest><spine><itemref idref="b"/><itemref idref="a"/></spine></package>',
+            "OEBPS/a.xhtml":
+              '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd"><html><body><p>Last chapter</p><p>Price <s>10</s> 8 <del>old</del></p></body></html>',
+            "OEBPS/b.xhtml":
+              "<!DOCTYPE html><html><body><h1>First chapter</h1><p>Larkspur</p><div>Direct div<section>Direct section<li>Direct item <em>emphasis</em> trailing</li></section></div><div>Account: A<br/>Balance: 731<line-break/>Currency: USD</div><table><thead><tr><th>Heading</th><th>Total</th></tr></thead><tbody><tr><td>Important value</td><td>731</td></tr><tr><td>Before<table><tr><td>Inner</td></tr></table>After</td><td>Neighbor</td></tr></tbody></table></body></html>",
+          },
+          expected: [
+            "## Chapter 1",
+            "# First chapter",
+            "Larkspur",
+            "Direct div",
+            "Direct section",
+            "Direct item emphasis trailing",
+            "Account: A\nBalance: 731\nCurrency: USD",
+            "Heading\tTotal",
+            "Important value\t731",
+            "Before Inner After\tNeighbor",
+            "## Chapter 2",
+            "Last chapter",
+            "Price 10 8 old",
+          ],
+        },
+      ];
+      for (const [caseIndex, item] of cases.entries()) {
+        const local: Buffer[] = [];
+        const central: Buffer[] = [];
+        let offset = 0;
+        for (const [name, content] of Object.entries(item.parts)) {
+          const data = Buffer.from(content!);
+          const compressed = /\.(bmp|bin)$/.test(name) ? NodeZlib.deflateRawSync(data) : data;
+          const filename = Buffer.from(name);
+          const header = Buffer.alloc(30);
+          header.writeUInt32LE(0x04034b50);
+          header.writeUInt16LE(20, 4);
+          header.writeUInt16LE(compressed === data ? 0 : 8, 8);
+          header.writeUInt32LE(NodeZlib.crc32(data), 14);
+          header.writeUInt32LE(compressed.length, 18);
+          header.writeUInt32LE(data.length, 22);
+          header.writeUInt16LE(filename.length, 26);
+          const directory = Buffer.alloc(46);
+          directory.writeUInt32LE(0x02014b50);
+          directory.writeUInt16LE(20, 4);
+          directory.writeUInt16LE(20, 6);
+          directory.writeUInt16LE(compressed === data ? 0 : 8, 10);
+          directory.writeUInt32LE(NodeZlib.crc32(data), 16);
+          directory.writeUInt32LE(compressed.length, 20);
+          directory.writeUInt32LE(data.length, 24);
+          directory.writeUInt16LE(filename.length, 28);
+          directory.writeUInt32LE(offset, 42);
+          local.push(header, filename, compressed);
+          central.push(directory, filename);
+          offset += header.length + filename.length + compressed.length;
+        }
+        const end = Buffer.alloc(22);
+        end.writeUInt32LE(0x06054b50);
+        end.writeUInt16LE(central.length / 2, 8);
+        end.writeUInt16LE(central.length / 2, 10);
+        end.writeUInt32LE(Buffer.concat(central).length, 12);
+        end.writeUInt32LE(offset, 16);
+        const path = NodePath.join(config.attachmentsDir, `structure-${caseIndex}.${item.ext}`);
+        NodeFS.writeFileSync(path, Buffer.concat([...local, ...central, end]));
+        const extracted = yield* Effect.promise(() => extractDocumentText(path, `.${item.ext}`));
+        let previous = -1;
+        for (const expected of item.expected) {
+          const index = extracted.indexOf(expected);
+          expect(index, `${item.ext}: ${expected} in ${extracted.slice(0, 500)}`).toBeGreaterThan(
+            previous,
+          );
+          previous = index;
+        }
+        if ("occurrences" in item)
+          expect(extracted.split(item.occurrences.text).length - 1).toBe(item.occurrences.count);
+        if ("absent" in item)
+          for (const absent of item.absent) expect(extracted).not.toContain(absent);
+        if (("bounded" in item && item.bounded) || item.ext === "epub") {
+          expect(extracted.length).toBeLessThan(1_000_100);
+          expect(extracted.match(/\[Extracted text truncated/g)?.length ?? 0).toBeLessThanOrEqual(
+            1,
+          );
+          const documents = yield* DocumentText.DocumentText;
+          expect(yield* documents.ensure(path)).toBe(path + ".txt");
+          expect(NodeFS.readFileSync(path + ".txt", "utf8")).toBe(extracted);
+        }
+        if (item.ext === "docx") {
+          end.writeUInt16LE(2049, 8);
+          end.writeUInt16LE(2049, 10);
+          NodeFS.writeFileSync(path, Buffer.concat([...local, ...central, end]));
+          yield* Effect.promise(async () => {
+            expect(await extractDocumentText(path, ".docx")).toContain("[Extracted text truncated");
+          });
+          end.writeUInt16LE(central.length / 2, 8);
+          end.writeUInt16LE(central.length / 2, 10);
+          central[0]!.writeUInt16LE(8, 10);
+          central[0]!.writeUInt32LE(33 * 1024 * 1024, 24);
+          NodeFS.writeFileSync(path, Buffer.concat([...local, ...central, end]));
+          yield* Effect.promise(async () => {
+            expect(await extractDocumentText(path, ".docx")).toContain("[Extracted text truncated");
+          });
+        }
+      }
+      const path = NodePath.join(config.attachmentsDir, "unicode.rtf");
+      NodeFS.writeFileSync(
+        path,
+        String.raw`{\rtf1\ansi{\fonttbl hidden}Hello\tab world\par Unicode \u945?{\*\secret hidden}}`,
+      );
+      const extracted = yield* Effect.promise(() => extractDocumentText(path, ".rtf"));
+      expect(extracted).toContain("Hello\tworld\nUnicode α");
+      expect(extracted).not.toContain("hidden");
+
+      for (const [name, content, expected] of [
+        [
+          "cyrillic-escaped",
+          String.raw`{\rtf1\ansi\ansicpg1251 \'cf\'f0\'e8\'e2\'e5\'f2 {\ansicpg1252 \'e9} \'cc\'ee\'f1\'ea\'e2\'e0}`,
+          "Привет é Москва",
+        ],
+        [
+          "cyrillic-raw",
+          Buffer.concat([
+            Buffer.from(String.raw`{\rtf1\ansi\ansicpg1251 `),
+            Buffer.from([0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2]),
+            Buffer.from("}"),
+          ]),
+          "Привет",
+        ],
+      ] as const) {
+        const encodedPath = NodePath.join(config.attachmentsDir, `${name}.rtf`);
+        NodeFS.writeFileSync(encodedPath, content);
+        expect(yield* Effect.promise(() => extractDocumentText(encodedPath, ".rtf"))).toBe(
+          expected,
+        );
+        const documents = yield* DocumentText.DocumentText;
+        expect(yield* documents.ensure(encodedPath)).toBe(encodedPath + ".txt");
+        expect(NodeFS.readFileSync(encodedPath + ".txt", "utf8")).toBe(expected);
+      }
+      const notebookPath = NodePath.join(config.attachmentsDir, "limited.ipynb");
+      NodeFS.writeFileSync(
+        notebookPath,
+        JSON.stringify({ cells: Array.from({ length: 10_001 }, () => ({ source: "Kept" })) }),
+      );
+      const notebookLimited = yield* Effect.promise(() =>
+        extractDocumentText(notebookPath, ".ipynb"),
+      );
+      expect(notebookLimited).toContain("## Cell 10000");
+      expect(notebookLimited).not.toContain("## Cell 10001");
+      expect(notebookLimited.match(/\[Extracted text truncated/g)).toHaveLength(1);
+      expect(yield* (yield* DocumentText.DocumentText).ensure(notebookPath)).toBe(
+        notebookPath + ".txt",
+      );
+      expect(NodeFS.readFileSync(notebookPath + ".txt", "utf8")).toBe(notebookLimited);
+      const errorPath = NodePath.join(config.attachmentsDir, "limited-error.ipynb");
+      NodeFS.writeFileSync(
+        errorPath,
+        JSON.stringify({
+          cells: [
+            {
+              cell_type: "code",
+              source: "1 / 0",
+              outputs: [
+                {
+                  output_type: "error",
+                  ename: "ZeroDivisionError",
+                  evalue: "division by zero",
+                  traceback: ["\u001b[31m" + "trace".repeat(250_000) + "\u001b[0m", "After limit"],
+                },
+              ],
+            },
+          ],
+        }),
+      );
+      const errorLimited = yield* Effect.promise(() => extractDocumentText(errorPath, ".ipynb"));
+      expect(errorLimited).toContain("ZeroDivisionError: division by zero\ntrace");
+      expect(errorLimited.length).toBeLessThan(1_000_100);
+      expect(errorLimited.match(/\[Extracted text truncated/g)).toHaveLength(1);
+      expect(errorLimited).not.toContain("After limit");
+      expect(errorLimited).not.toContain("\u001b");
+      const deepPath = NodePath.join(config.attachmentsDir, "deep.rtf");
+      NodeFS.writeFileSync(
+        deepPath,
+        String.raw`{\rtf1 Kept` + "{".repeat(128) + "Lost" + "}".repeat(129),
+      );
+      const deepLimited = yield* Effect.promise(() => extractDocumentText(deepPath, ".rtf"));
+      expect(deepLimited).toBe("Kept\n\n[Extracted text truncated at document extraction limits.]");
+      const unsupportedPath = NodePath.join(config.attachmentsDir, "unsupported-codepage.rtf");
+      NodeFS.writeFileSync(unsupportedPath, String.raw`{\rtf1\ansi\ansicpg932 \'82\'a0}`);
+      yield* Effect.promise(async () => {
+        await expect(extractDocumentText(unsupportedPath, ".rtf")).rejects.toThrow(
+          "Unsupported RTF code page",
+        );
+      });
+      expect(yield* (yield* DocumentText.DocumentText).ensure(unsupportedPath)).toBeUndefined();
+      expect(NodeFS.existsSync(unsupportedPath + ".txt")).toBe(false);
+      NodeFS.writeFileSync(
+        path,
+        String.raw`{\rtf1 ` + "x".repeat(999_999) + String.raw`\u-10179?\u-8576? After}`,
+      );
+      const unicodeTruncated = yield* Effect.promise(() => extractDocumentText(path, ".rtf"));
+      expect(unicodeTruncated).toContain("[Extracted text truncated");
+      expect(unicodeTruncated.isWellFormed()).toBe(true);
+      expect(unicodeTruncated.startsWith("x".repeat(999_999))).toBe(true);
+      NodeFS.writeFileSync(path, String.raw`{\rtf1 First` + " ".repeat(1_000_100) + "Last}");
+      const whitespaceTruncated = yield* Effect.promise(() => extractDocumentText(path, ".rtf"));
+      expect(whitespaceTruncated).toBe(
+        "First\n\n[Extracted text truncated at document extraction limits.]",
+      );
+      const documents = yield* DocumentText.DocumentText;
+      expect(yield* documents.ensure(path)).toBe(path + ".txt");
+      expect(NodeFS.readFileSync(path + ".txt", "utf8")).toBe(whitespaceTruncated);
+      NodeFS.truncateSync(path, 17 * 1024 * 1024);
+      yield* Effect.promise(async () => {
+        expect(await extractDocumentText(path, ".rtf")).toContain("[Extracted text truncated");
+      });
+    }).pipe(Effect.provide(layer)),
+  );
+  it.effect("keeps selected values intact and appends an actual readable server path", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const path = NodePath.join(config.attachmentsDir, `${attachment.id}.txt`);
+      NodeFS.writeFileSync(path, "spec");
+      const original = { q: ["First", "Second"], other: "No file" };
+      const answers = yield* appendUserInputAttachmentPaths({
+        answers: original,
+        attachmentsDir: config.attachmentsDir,
+        attachmentsByQuestionId: { q: [attachment] },
+      });
+      expect(answers.q).toEqual([
+        "First",
+        "Second",
+        `Attached file "spec \\"final\\".txt": ${JSON.stringify(path)}`,
+      ]);
+      expect(answers.other).toBe("No file");
+      expect(original.q).toEqual(["First", "Second"]);
+      expect(NodeFS.readFileSync(path, "utf8")).toBe("spec");
+      const specialKey = yield* appendUserInputAttachmentPaths({
+        answers: {},
+        attachmentsDir: config.attachmentsDir,
+        attachmentsByQuestionId: { ["__proto__"]: [attachment] },
+      });
+      expect(Object.keys(specialKey)).toEqual(["__proto__"]);
+      expect(specialKey["__proto__"]).toContain(JSON.stringify(path));
+    }).pipe(Effect.provide(layer)),
+  );
+  it.effect("does not send an unavailable attachment path", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const result = yield* appendUserInputAttachmentPaths({
+        answers: { q: "" },
+        attachmentsDir: config.attachmentsDir,
+        attachmentsByQuestionId: { q: [attachment] },
+      }).pipe(Effect.result);
+      expect(result._tag).toBe("Failure");
+    }).pipe(Effect.provide(layer)),
+  );
+});

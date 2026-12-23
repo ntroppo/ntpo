@@ -1,0 +1,142 @@
+import { useState } from "react";
+import { PlusIcon } from "~/components/solar";
+import { desktopSshHostsStateAtom } from "~/state/desktopSshHosts";
+import { useEnvironmentQuery } from "~/state/query";
+import { useRegisteredAliases } from "~/state/registeredSshHosts";
+import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
+import {
+  Dialog,
+  DialogPopup,
+  DialogTitle,
+  DialogHeader,
+  DialogFooter,
+  DialogPanel,
+  DialogTrigger,
+} from "../ui/dialog";
+import { Input } from "../ui/input";
+
+export function RegisterDevices({ ko, saved }: { ko: boolean; saved: readonly string[] }) {
+  const [open, setOpen] = useState(false);
+  const title = ko ? "기기 추가" : "Add device";
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label={title} />}>
+        <PlusIcon className="size-4" />
+      </DialogTrigger>
+      <DialogPopup className="max-w-md">
+        {open ? <RegistrationForm ko={ko} saved={saved} close={() => setOpen(false)} /> : null}
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+function RegistrationForm({
+  ko,
+  saved,
+  close,
+}: {
+  ko: boolean;
+  saved: readonly string[];
+  close: () => void;
+}) {
+  const { data, refresh, error, isPending } = useEnvironmentQuery(desktopSshHostsStateAtom);
+  const [aliases, save] = useRegisteredAliases();
+  const [search, setSearch] = useState("");
+  const [picked, pick] = useState<ReadonlySet<string>>(new Set());
+  const known = new Set([...aliases, ...saved]);
+  const names = Array.from(
+    new Set(
+      (data ?? [])
+        .filter((h) => h.source === "ssh-config" && !known.has(h.alias))
+        .map((h) => h.alias),
+    ),
+  );
+  const visible = names.filter((n) => n.toLowerCase().includes(search.trim().toLowerCase()));
+  const valid = names.filter((n) => picked.has(n));
+  const placeholder = ko ? "SSH 기기 이름 검색" : "Search SSH aliases";
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{ko ? "등록할 기기를 선택하세요" : "Choose devices to add"}</DialogTitle>
+      </DialogHeader>
+      <DialogPanel>
+        <div className="relative">
+          <Input
+            autoFocus
+            type="search"
+            aria-label={placeholder}
+            placeholder={placeholder}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <div className="my-3 max-h-[45dvh] overflow-y-auto">
+          {error ? (
+            <div role="alert">
+              {ko ? "SSH 설정을 읽지 못했어요." : "Could not read SSH configuration."}{" "}
+              <Button variant="ghost" onClick={refresh}>
+                {ko ? "다시 시도" : "Retry"}
+              </Button>
+            </div>
+          ) : visible.length ? (
+            visible.map((name) => (
+              <label
+                key={name}
+                className="flex min-h-10 cursor-pointer items-center gap-3 rounded-md px-2 py-2 hover:bg-accent"
+              >
+                <Checkbox
+                  checked={picked.has(name)}
+                  onCheckedChange={(checked) =>
+                    pick((current) => {
+                      const next = new Set(current);
+                      if (checked) next.add(name);
+                      else next.delete(name);
+                      return next;
+                    })
+                  }
+                />
+                <span className="min-w-0 wrap-anywhere text-sm">{name}</span>
+              </label>
+            ))
+          ) : (
+            <p className="py-4 text-center text-detail text-muted-foreground">
+              {isPending
+                ? ko
+                  ? "기기 확인 중…"
+                  : "Checking devices…"
+                : search
+                  ? ko
+                    ? "검색 결과가 없어요."
+                    : "No matches."
+                  : ko
+                    ? "SSH 설정에 추가할 기기가 없어요."
+                    : "No more devices in your SSH config."}
+            </p>
+          )}
+        </div>
+        <p className="text-meta text-muted-foreground">
+          {ko ? "등록해도 바로 접속하지 않아요." : "Adding devices does not connect to them."}
+        </p>
+      </DialogPanel>
+      <DialogFooter>
+        <Button variant="ghost-muted" onClick={close}>
+          {ko ? "취소" : "Cancel"}
+        </Button>
+        <Button
+          disabled={!!error || !valid.length || isPending}
+          onClick={() => {
+            save((previous) => Array.from(new Set([...previous, ...valid])));
+            close();
+          }}
+        >
+          {ko
+            ? valid.length
+              ? valid.length + "대 등록"
+              : "선택한 기기 등록"
+            : "Add selected (" + valid.length + ")"}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}

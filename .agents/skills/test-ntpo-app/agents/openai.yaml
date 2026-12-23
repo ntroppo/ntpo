@@ -1,0 +1,4 @@
+interface:
+  display_name: "ntpo App Testing"
+  short_description: "Test web and desktop in ntpo's Browser panel"
+  default_prompt: "Use $test-ntpo-app to verify the affected web or desktop flow through ntpo's Browser panel."

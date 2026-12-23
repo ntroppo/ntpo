@@ -1,0 +1,55 @@
+import { it, expect } from "vite-plus/test";
+import { verifyMasterAnalysis, type MasterBundle, masterPrompt } from "./master.ts";
+const bundle: MasterBundle = {
+  projectId: "p",
+  versionId: "v",
+  claim: { id: "c", kind: "general", quote: "4 ms", text: "not evidence 57" },
+  evidence: [
+    { id: "abc", file: "a.csv", locatorLabel: "2", role: "support", excerpt: "3.5% -2e3" },
+  ],
+  comparisons: [{ question: "general", status: "comparable", checks: [], mathSummary: "1,500" }],
+  openQuestions: [],
+};
+const raw = {
+  observations: [{ text: "4 ms 3.5% -2e3 1,500", evidenceIds: ["abc"] }],
+  interpretations: [],
+  counterarguments: [{ text: "대안", checkExperiment: "재검증", evidenceIds: ["abc"] }],
+  questions: [{ text: "기간?" }],
+};
+it("retains a complete sourced analysis", () => {
+  const result = verifyMasterAnalysis(bundle, JSON.stringify(raw));
+  expect(result).toMatchObject({ ...raw, interrupted: false, droppedCitations: [] });
+  if (!result.interrupted) expect(result.observations[0]?.unverifiedNumbers).toBeUndefined();
+  expect(masterPrompt(bundle)).toContain(JSON.stringify(bundle));
+});
+it("drops invented citations across sections", () => {
+  const item = { text: "a", evidenceIds: ["alien", "abc"] };
+  expect(
+    verifyMasterAnalysis(bundle, { ...raw, questions: [item], interpretations: [item] }),
+  ).toMatchObject({
+    droppedCitations: ["alien"],
+    questions: [{ evidenceIds: ["abc"] }],
+    interpretations: [{ evidenceIds: ["abc"] }],
+  });
+});
+it("treats unsupported numeric tokens as unverified, including numbers only in paraphrases", () => {
+  expect(
+    verifyMasterAnalysis(bundle, {
+      ...raw,
+      observations: [{ text: "57 / -4.5, 3.5%", evidenceIds: [] }],
+    }),
+  ).toMatchObject({ observations: [{ unverifiedNumbers: ["57", "-4.5"] }] });
+});
+it("recovers truncated, missing and malformed fields", () => {
+  for (const bad of [
+    '{"observations":[',
+    {},
+    null,
+    { ...raw, questions: undefined },
+    { ...raw, counterarguments: [{}] },
+  ])
+    expect(verifyMasterAnalysis(bundle, bad)).toMatchObject({
+      interrupted: true,
+      rawFallback: expect.any(String),
+    });
+});

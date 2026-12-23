@@ -1,0 +1,43 @@
+:root {
+  --ntpo-bot-wait: #d97706;
+  --ntpo-bot-done: #059669;
+  --ntpo-bot-fail: #dc2626;
+}
+
+.dark,
+:root.dark {
+  --ntpo-bot-wait: #f59e0b;
+  --ntpo-bot-done: #10b981;
+  --ntpo-bot-fail: #ef4444;
+}
+
+[data-bot-mark] {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+[data-bot-mask="keep"] {
+  fill: #ffffff;
+}
+
+[data-bot-mask="cut"] {
+  fill: #000000;
+}
+
+[data-bot-mask="cut-stroke"] {
+  fill: none;
+  stroke: #000000;
+}
+
+[data-bot-badge-glyph] {
+  fill: none;
+  stroke: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-bot-mark] *,
+  [data-bot-mark] {
+    animation: none !important;
+  }
+}

@@ -1,0 +1,1523 @@
+import { isNtpoFeatureEnabled } from "@ntpo/shared/ntpoFeatures";
+import { useMemoryStatusLabel } from "./useMemoryStatusLabel";
+import { msg, useGT, useMessages } from "gt-react";
+import { MemoryForgetControl } from "./MemoryForgetControl";
+import { MemoryMoveControl } from "./MemoryMoveControl";
+import { MemoryRecordsError, MemorySearchControls } from "./MemorySearchControls";
+import {
+  MemoryOriginPicker,
+  useWebMemoryBatch,
+  WebMemorySuggestions,
+  MemoryStatusRows,
+  EMPTY_MEMORY_LIST,
+  type MemoryListLayout,
+  memoryListPageIdentity,
+  measureMemoryListRow,
+} from "./MemoryErgonomics";
+import {
+  MemoryOverviewFilter,
+  MemoryOverviewSection,
+  MemorySavedLine,
+  type MemoryOverviewCell,
+  useScopeTitle,
+} from "./MemoryOverview";
+import { MemoryHubDiagnosticsSettings } from "./MemoryHubDiagnosticsSettings";
+import { MemoryPages } from "./MemoryPages";
+import { MemoryReportControl } from "./MemoryReportControl";
+import { MemoryImportSettings } from "./MemoryImportSettings";
+import { MemoryAgentAccessSettings } from "./MemoryAgentAccessSettings";
+import { MemoryGenerationSettings } from "./MemoryGenerationSettings";
+import { MemorySourceControl } from "./MemorySourceControl";
+import { MemoryReportRetrySettings } from "./MemoryReportRetrySettings";
+import { MemoryBodyGapNotice, MemoryEditor, useMemoryEditSession } from "./MemoryEditor";
+import { XIcon } from "../solar";
+import { MemoryAdministration } from "./MemorySharingSettings";
+import { randomUUID } from "../../lib/utils";
+import { RegistryContext, useAtomSubscribe, useAtomValue } from "@effect/atom-react";
+import { LegendList } from "@legendapp/list/react";
+import {
+  AuthMemoryReadScope,
+  EnvironmentId,
+  MemoryOperationId,
+  MemorySpaceId,
+  type MemoryHistoryPage,
+  type MemoryRevisionId,
+  type MemoryRevertResolutionInput,
+  type MemoryRevertResult,
+  type ScopedThreadRef,
+  type MemoryItem,
+  type MemorySyncStatus,
+  type MemoryScope,
+} from "@ntpo/contracts";
+import {
+  memoryBrowseInput,
+  memoryMoveCandidate,
+  memoryMoveCandidateCurrent,
+  memorySearchInput,
+  memoryProjectScope,
+  memoryPreview,
+  memoryHiddenSelectionLabel,
+  memorySelectionPreview,
+  memoryScopeLabel,
+  presentMemoryPage,
+} from "@ntpo/client-runtime/memory-browsing";
+import {
+  presentMemoryItem,
+  presentMemoryResolution,
+  presentMemoryRevert,
+  memoryLocalSpace,
+  presentMemoryRevertResult,
+  presentMemorySync,
+  presentMemoryCoverage,
+  memoryHoldRefreshDelayMs,
+} from "@ntpo/client-runtime/memory-presentation";
+import { useNavigate } from "@tanstack/react-router";
+import * as Option from "effect/Option";
+import { useContext, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { MemoryQuarantineFilter } from "./MemoryQuarantineFilter";
+import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { useEnvironment, useEnvironments } from "../../state/environments";
+import { configuredMemoryModelSelection } from "@ntpo/shared/serverSettings";
+import { useProjects } from "../../state/entities";
+import { useEnvironmentShellStatus } from "../../state/shell";
+import { memorySaveMessage } from "@ntpo/client-runtime/state/memory";
+import {
+  readPreparedConnection,
+  useEnvironmentScope,
+  usePreparedConnection,
+} from "../../state/session";
+import { useEnvironmentQuery } from "../../state/query";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { memoryEnvironment } from "../../state/memory";
+import { Button } from "../ui/button";
+import { Badge } from "../ui/badge";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+
+import { formatTimestamp } from "../../timestampFormat";
+import { SettingsPageContainer, SettingsSection, SettingsRow } from "./settingsLayout";
+import {
+  isMemoryEnvironmentAvailable,
+  memorySettingsDestination,
+  validateMemorySettingsSearch,
+  type MemorySettingsSearch,
+} from "./MemorySettings.logic";
+
+export { memoryListPageIdentity, measureMemoryListRow } from "./MemoryErgonomics";
+
+/** Navigation only. A missing space opens the explicit destination chooser. */
+export function MemorySettingsEntry({
+  environmentId,
+  reference,
+  label = "Memory",
+}: {
+  environmentId: EnvironmentId;
+  reference?: unknown;
+  label?: string;
+}) {
+  const environment = useEnvironment(environmentId);
+  const canRead = useEnvironmentScope(environmentId, AuthMemoryReadScope);
+  const navigate = useNavigate();
+  const target =
+    reference === undefined
+      ? validateMemorySettingsSearch({ environmentId })
+      : memorySettingsDestination(reference);
+  if (
+    !target ||
+    target.environmentId !== environmentId ||
+    !canRead ||
+    !isMemoryEnvironmentAvailable(environment?.serverConfig?.environment.capabilities)
+  )
+    return null;
+  return (
+    <Button
+      size="xs"
+      variant="ghost"
+      onClick={() => void navigate({ to: "/settings/memory", search: target, hash: "" })}
+    >
+      {label}
+    </Button>
+  );
+}
+
+export function MemorySettings({ target }: { target: MemorySettingsSearch }) {
+  const { environments } = useEnvironments();
+  const environment = useEnvironment(target.environmentId ?? null);
+  const navigate = useNavigate();
+  if (!target.environmentId)
+    return (
+      <SettingsPageContainer>
+        <SettingsSection title="Memory">
+          <SettingsRow
+            title="Choose a device"
+            description="Select the device whose memory you want to manage."
+          />
+          {environments
+            .filter((item) =>
+              isMemoryEnvironmentAvailable(item.serverConfig?.environment.capabilities),
+            )
+            .map((item) => (
+              <SettingsRow
+                key={item.environmentId}
+                title={item.label}
+                control={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      void navigate({
+                        to: "/settings/memory",
+                        search: validateMemorySettingsSearch({ environmentId: item.environmentId }),
+                        hash: "",
+                      })
+                    }
+                  >
+                    Open Memory
+                  </Button>
+                }
+              />
+            ))}
+        </SettingsSection>
+      </SettingsPageContainer>
+    );
+  if (!isMemoryEnvironmentAvailable(environment?.serverConfig?.environment.capabilities))
+    return (
+      <SettingsPageContainer>
+        <SettingsSection title="Memory">
+          <SettingsRow
+            title="Memory unavailable"
+            description="Update or reconnect the selected environment to use Memory."
+          />
+        </SettingsSection>
+      </SettingsPageContainer>
+    );
+  return (
+    <MemoryDestination
+      key={`${target.environmentId}:${target.memorySpaceId ?? ""}`}
+      target={target}
+      environmentId={target.environmentId}
+    />
+  );
+}
+
+function MemoryDestination({
+  target,
+  environmentId,
+}: {
+  target: MemorySettingsSearch;
+  environmentId: EnvironmentId;
+}) {
+  const canRead = useEnvironmentScope(environmentId, AuthMemoryReadScope);
+  const prepared = usePreparedConnection(environmentId);
+  // Reconnection drops all open forms and command results; no prior destination survives.
+  const connection = Option.getOrNull(prepared);
+  const [identity, setIdentity] = useState({ value: connection, key: 0 });
+  if (identity.value !== connection) setIdentity({ value: connection, key: identity.key + 1 });
+  return (
+    <SettingsPageContainer>
+      {connection === null ? (
+        <SettingsSection title="Memory">
+          <SettingsRow
+            title="Device disconnected"
+            description="Reconnect this environment to continue."
+          />
+        </SettingsSection>
+      ) : (
+        <MemoryDestinationContent
+          key={`${identity.key}:${canRead}`}
+          target={target}
+          environmentId={environmentId}
+          canRead={canRead}
+        />
+      )}
+    </SettingsPageContainer>
+  );
+}
+
+/** Metadata commands have no body cache. Revoke/disconnect unmounts their owning content. */
+function MemoryDestinationContent({
+  target,
+  environmentId,
+  canRead,
+}: {
+  target: MemorySettingsSearch;
+  environmentId: EnvironmentId;
+  canRead: boolean;
+}) {
+  const gt = useGT();
+  const statusLabel = useMemoryStatusLabel();
+  const canAdmin = useAtomValue(memoryEnvironment.hubSettingsGet.permissionAtom(environmentId));
+  const canSync = useAtomValue(memoryEnvironment.syncStatus.permissionAtom(environmentId));
+  const getSync = useAtomCommand(memoryEnvironment.syncStatus, { reportFailure: false });
+  const [sync, setSync] = useState<MemorySyncStatus | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncReload, setSyncReload] = useState(0);
+  const refreshSync = () => {
+    setSyncError(null);
+    setSyncReload((value) => value + 1);
+  };
+
+  // Turning memory off or a new effective memory model clears a pause, so status is read again.
+  // Resolved as the server does when it reports the pause; the string keeps re-renders to
+  // changes of these two values.
+  const memoryModel = useEnvironmentSettings(environmentId, (settings) =>
+    JSON.stringify([settings.memoryEnabled, configuredMemoryModelSelection(settings)]),
+  );
+  const [syncRequest, setSyncRequest] = useState({
+    canSync,
+    environmentId,
+    syncReload,
+    memoryModel,
+  });
+  if (
+    syncRequest.canSync !== canSync ||
+    syncRequest.environmentId !== environmentId ||
+    syncRequest.syncReload !== syncReload ||
+    syncRequest.memoryModel !== memoryModel
+  ) {
+    setSyncRequest({ canSync, environmentId, syncReload, memoryModel });
+    setSyncError(null);
+    if (!canSync) setSync(null);
+  }
+  useEffect(() => {
+    if (!syncRequest.canSync) return;
+    let current = true;
+    void getSync({ environmentId: syncRequest.environmentId, input: {} }).then((result) => {
+      if (!current) return;
+      if (result._tag === "Success") setSync(result.value);
+      else {
+        setSync(null);
+        setSyncError("Could not load memory sharing status.");
+      }
+    });
+    return () => {
+      current = false;
+    };
+  }, [getSync, syncRequest]);
+  const generationHold = sync?.generationHold;
+  useEffect(() => {
+    const delay = memoryHoldRefreshDelayMs(generationHold, Date.now());
+    if (delay === null) return;
+    const timer = setTimeout(() => setSyncReload((value) => value + 1), delay);
+    return () => clearTimeout(timer);
+  }, [generationHold]);
+  const refreshBootstrap = () => setSyncReload((value) => value + 1);
+  const readySpace = memoryLocalSpace(sync);
+  const [savedSpace, setSavedSpace] = useState<MemorySpaceId | null>(null);
+  if (readySpace && readySpace !== savedSpace) setSavedSpace(readySpace);
+  const memorySpaceId = target.memorySpaceId ?? readySpace ?? savedSpace;
+  const capabilities = useEnvironment(environmentId)?.serverConfig?.environment.capabilities.memory;
+  const memoryEnabled =
+    sync !== null && sync.state !== "disabled" && sync.state !== "bootstrapping";
+  const bootstrap =
+    canRead && sync?.state === "bootstrapping" && sync.memorySpaceId ? (
+      <MemoryBootstrapRefresh
+        environmentId={environmentId}
+        memorySpaceId={sync.memorySpaceId}
+        onChange={refreshBootstrap}
+      />
+    ) : null;
+
+  if (capabilities?.timeline && !isNtpoFeatureEnabled("advancedMemory"))
+    return (
+      <>
+        {bootstrap}
+        <MemoryPages
+          target={target}
+          environmentId={environmentId}
+          memorySpaceId={memorySpaceId}
+          sync={sync}
+          syncError={syncError}
+          onRefreshSync={refreshSync}
+          canRead={canRead}
+          canAdmin={canAdmin}
+          renderDetails={
+            target.memoryId && memorySpaceId
+              ? (onNotice) => (
+                  <MemoryDetails
+                    key={target.memoryId}
+                    target={{ ...target, view: "records" }}
+                    environmentId={environmentId}
+                    memorySpaceId={memorySpaceId}
+                    memoryEnabled={memoryEnabled}
+                    scopeMoves={capabilities.scopeMoves === true}
+                    onForgotten={onNotice}
+                  />
+                )
+              : null
+          }
+        />
+      </>
+    );
+  return (
+    <>
+      <MemoryGenerationSettings environmentId={environmentId} />
+      <MemoryAgentAccessSettings environmentId={environmentId} />
+      {sync ? <MemoryStatusRows sync={sync} /> : null}
+      {sync ? (
+        <MemoryHubDiagnosticsSettings
+          environmentId={environmentId}
+          sync={sync}
+          onRefresh={refreshBootstrap}
+        />
+      ) : null}
+      {bootstrap}
+      {canAdmin ? (
+        <MemoryAdministration
+          environmentId={environmentId}
+          onSharingRefresh={refreshSync}
+          sync={sync}
+        />
+      ) : (
+        <SettingsSection title={gt("Sharing")}>
+          <SettingsRow
+            title={gt("Sharing unavailable")}
+            description={gt("Settings write permission is required to manage sharing.")}
+          />
+        </SettingsSection>
+      )}
+      {syncError ? (
+        <SettingsSection title={gt("Memory status")}>
+          <SettingsRow
+            title={gt("Could not load memory status")}
+            description={<span role="alert">{syncError}</span>}
+            control={
+              <Button size="sm" variant="outline" onClick={refreshSync}>
+                {gt("Retry")}
+              </Button>
+            }
+          />
+        </SettingsSection>
+      ) : null}
+      {memorySpaceId && canRead && isNtpoFeatureEnabled("advancedMemory") ? (
+        <MemoryImportSettings
+          key={`import:${memorySpaceId}`}
+          environmentId={environmentId}
+          memorySpaceId={memorySpaceId}
+        />
+      ) : null}
+      {!memorySpaceId ? (
+        <SettingsSection title={gt("Memories")} id="memory-records">
+          <SettingsRow
+            title={
+              sync?.state === "disabled"
+                ? gt("Turn on memory to see and save memories.")
+                : gt("Memory is getting ready.")
+            }
+            description={
+              sync && sync.state !== "disabled"
+                ? statusLabel(presentMemorySync(sync).label)
+                : undefined
+            }
+          />
+        </SettingsSection>
+      ) : canRead ? (
+        <MemoryRecords
+          key={memorySpaceId}
+          target={target}
+          environmentId={environmentId}
+          memorySpaceId={memorySpaceId}
+          memoryEnabled={memoryEnabled}
+          hasQuarantined={(sync?.quarantined ?? 0) > 0}
+        />
+      ) : (
+        <SettingsSection title={gt("Memories")}>
+          <SettingsRow
+            title={gt("Memory read permission required")}
+            description={gt(
+              "Memory read permission is required to view records. Write permission does not grant read access.",
+            )}
+          />
+        </SettingsSection>
+      )}
+    </>
+  );
+}
+
+/** Bootstrap commits emit memory resets. Follow those signals instead of polling status. */
+function MemoryBootstrapRefresh({
+  environmentId,
+  memorySpaceId,
+  onChange,
+}: {
+  environmentId: EnvironmentId;
+  memorySpaceId: MemorySpaceId;
+  onChange: () => void;
+}) {
+  useAtomSubscribe(
+    memoryEnvironment.exposureAtom({ environmentId, input: { memorySpaceId } }),
+    onChange,
+    { immediate: true },
+  );
+  return null;
+}
+
+export { MemoryAdministration } from "./MemorySharingSettings";
+
+function MemoryRecords({
+  environmentId,
+  memorySpaceId,
+  ...props
+}: {
+  target: MemorySettingsSearch;
+  environmentId: EnvironmentId;
+  memorySpaceId: MemorySpaceId;
+  memoryEnabled: boolean;
+  hasQuarantined: boolean;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const projects = useProjects().filter((project) => project.environmentId === environmentId);
+  const projectStatus = useEnvironmentShellStatus(environmentId);
+  const navigate = useNavigate();
+  const getBinding = useAtomCommand(memoryEnvironment.projectBindingGet, { reportFailure: false });
+  const canGetBinding = useAtomValue(
+    memoryEnvironment.projectBindingGet.permissionAtom(environmentId),
+  );
+  const [selection, setSelection] = useState<string | null>("user");
+  const [scope, setScope] = useState<MemoryScope | null>({ kind: "user" });
+  const selectedProject = projects.find((project) => `project:${project.id}` === selection);
+  const [selectedTitle, setSelectedTitle] = useState<string | undefined>();
+  const projectMissing = selection?.startsWith("project:") && !selectedProject;
+  const projectSyncing = projectStatus === "synchronizing";
+  const projectRemoved = projectMissing && !projectSyncing;
+  const scopeTitle =
+    selectedProject?.title ?? (projectSyncing || selection === "saved" ? selectedTitle : undefined);
+  const [cell, setCell] = useState<MemoryOverviewCell | null>(null);
+  const hasOverview =
+    useEnvironment(environmentId)?.serverConfig?.environment.capabilities.memory?.overview === true;
+  const browseScope = projectRemoved ? null : scope;
+  const [error, setError] = useState<string | null>(null);
+  const generation = useRef(0);
+  useEffect(
+    () => () => {
+      generation.current += 1;
+    },
+    [],
+  );
+  function clearMemorySelection() {
+    void navigate({
+      to: "/settings/memory",
+      // Keep an implicit space implicit: adding its resolved ID changes the parent's key.
+      search: validateMemorySettingsSearch({
+        environmentId,
+        memorySpaceId: props.target.memorySpaceId,
+      }),
+      hash: "",
+    });
+  }
+  function narrowTo(next: MemoryOverviewCell) {
+    generation.current += 1;
+    setSelection(next.scope.kind === "user" ? "user" : "saved");
+    setSelectedTitle(next.title);
+    setError(null);
+    setScope(next.scope);
+    setCell(next);
+    clearMemorySelection();
+  }
+  async function choose(project: (typeof projects)[number] | null) {
+    const attempt = ++generation.current;
+    setSelection(project ? `project:${project.id}` : "user");
+    setSelectedTitle(project?.title);
+    setCell(null);
+    setError(null);
+    setScope(project ? null : { kind: "user" });
+    clearMemorySelection();
+    if (!project) return;
+    const result = await getBinding({
+      environmentId,
+      input: {
+        memorySpaceId,
+        project: { environmentId, projectId: project.id },
+      },
+    });
+    if (generation.current !== attempt) return;
+    if (result._tag !== "Success") {
+      setSelection(null);
+      setError(msg("Could not load project memory scope. Choose the project again to retry."));
+      return;
+    }
+    const next = memoryProjectScope(result.value, project.repositoryIdentity);
+    setScope(next);
+    if (!next) {
+      setSelection(null);
+      setError(msg("This project needs a repository or an explicit shared memory key."));
+    }
+  }
+  const scopePicker = (
+    <Select
+      value={selection}
+      onValueChange={(value) => {
+        if (value === "user") void choose(null);
+        else {
+          const project = projects.find((item) => `project:${item.id}` === value);
+          if (project && canGetBinding) void choose(project);
+        }
+      }}
+    >
+      <SelectTrigger variant="soft" aria-label={gt("Memory scope")}>
+        <SelectValue placeholder={gt("Choose memory scope")}>
+          {selection === "user" ? gt("Shared by all projects") : scopeTitle}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectPopup align="end" alignItemWithTrigger={false}>
+        <SelectItem value="user">{gt("Shared by all projects")}</SelectItem>
+        {projects.map((project) => (
+          <SelectItem key={project.id} value={`project:${project.id}`} disabled={!canGetBinding}>
+            {project.title}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
+  const scopeMessage = error ? (
+    <span role="alert">{m(error)}</span>
+  ) : projectRemoved ? (
+    gt("The selected project is no longer available. Choose a memory scope.")
+  ) : !scope ? (
+    gt("Loading project memory scope")
+  ) : !canGetBinding && projects.length > 0 ? (
+    gt("Project scope requires memory write permission to look up its shared key.")
+  ) : undefined;
+  const advanced = isNtpoFeatureEnabled("advancedMemory");
+  // Summaries are also saved per project, so those stay reachable from the list itself.
+  const inlinePicker =
+    !advanced && (projects.length > 0 || selection === "saved") ? scopePicker : undefined;
+  return (
+    <>
+      {hasOverview ? (
+        <MemoryOverviewSection
+          environmentId={environmentId}
+          memorySpaceId={memorySpaceId}
+          selected={cell}
+          onSelect={narrowTo}
+        />
+      ) : null}
+      {advanced ? (
+        <SettingsSection title={gt("Memory scope")} id="memory-browse-scope">
+          <SettingsRow title={gt("Scope")} description={scopeMessage} control={scopePicker} />
+        </SettingsSection>
+      ) : null}
+      {browseScope ? (
+        <ScopedMemoryRecords
+          key={JSON.stringify([browseScope, cell?.environmentId])}
+          cell={cell}
+          onClearCell={() => setCell(null)}
+          {...props}
+          environmentId={environmentId}
+          memorySpaceId={memorySpaceId}
+          scope={browseScope}
+          scopePicker={inlinePicker}
+          scopeLabel={
+            scopeTitle ??
+            (browseScope.kind === "user"
+              ? gt("Shared by all projects")
+              : memoryScopeLabel(browseScope))
+          }
+        />
+      ) : advanced ? null : (
+        <SettingsSection title={gt("Memories")} id="memory-records" headerAction={scopePicker}>
+          <SettingsRow title={scopeMessage} />
+        </SettingsSection>
+      )}
+    </>
+  );
+}
+
+function ScopedMemoryRecords({
+  target,
+  environmentId,
+  memorySpaceId,
+  memoryEnabled,
+  hasQuarantined,
+  scope,
+  scopeLabel,
+  scopePicker,
+  cell,
+  onClearCell,
+}: {
+  target: MemorySettingsSearch;
+  environmentId: EnvironmentId;
+  memorySpaceId: MemorySpaceId;
+  memoryEnabled: boolean;
+  hasQuarantined: boolean;
+  scope: MemoryScope;
+  scopeLabel?: string;
+  /** Shown beside the list title when the page has no separate scope section. */
+  scopePicker?: ReactNode;
+  /** The number chosen in the overview; the list shows only that device's memories. */
+  cell: MemoryOverviewCell | null;
+  onClearCell: () => void;
+}) {
+  const gt = useGT();
+  const statusLabel = useMemoryStatusLabel();
+  const advanced = isNtpoFeatureEnabled("advancedMemory");
+  const capabilities = useEnvironment(environmentId)?.serverConfig?.environment.capabilities.memory;
+  const linkedOrigin = target.originThreadId
+    ? { environmentId, threadId: target.originThreadId }
+    : undefined;
+  const [origin, setOrigin] = useState<ScopedThreadRef | undefined>(linkedOrigin);
+  const [queryInput, setQueryInput] = useState("");
+  const [query, setQuery] = useState("");
+  const [cursor, setCursor] = useState<string | undefined>();
+  const [adding, setAdding] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const writePermission = useAtomValue(memoryEnvironment.upsert.permissionAtom(environmentId));
+  const canWrite = writePermission && memoryEnabled;
+  const [quarantine, setQuarantine] = useState(false);
+  const searching = query !== "";
+  const navigate = useNavigate();
+  if (!canWrite && adding) setAdding(false);
+  const input = memoryBrowseInput({
+    memorySpaceId,
+    scope,
+    limit: 40,
+    ...(capabilities?.originFilter && origin ? { origin } : {}),
+    ...(capabilities?.scopeMoves ? { includeScopeVersion: true } : {}),
+    ...(cursor ? { cursor } : {}),
+  });
+  const atom = searching
+    ? memoryEnvironment.search({ environmentId, input: memorySearchInput(input, query) })
+    : memoryEnvironment.list({
+        environmentId,
+        input: {
+          ...input,
+          ...(cell ? { savedBy: cell.environmentId } : {}),
+          includeQuarantined: quarantine,
+        },
+      });
+  const registry = useContext(RegistryContext);
+  const page = useEnvironmentQuery(atom);
+  const value = page.data ? Option.getOrNull(page.data) : null;
+  const items = value?.items ?? EMPTY_MEMORY_LIST;
+  const pageLabel = value && items.length === 0 ? presentMemoryPage(value, searching) : null;
+  const coverage = value?.indexCoverage
+    ? presentMemoryCoverage(value.indexCoverage, items.length)
+    : null;
+  const batch = useWebMemoryBatch(
+    environmentId,
+    advanced && (capabilities?.originFilter === true || capabilities?.scopeMoves === true),
+    memoryEnabled && capabilities?.scopeMoves === true,
+    memorySpaceId,
+    JSON.stringify([scope, query, origin, cursor, quarantine]),
+    page.refresh,
+    items,
+    () => {
+      const current = registry.get(atom);
+      return current._tag === "Success"
+        ? (Option.getOrNull(current.value)?.items ?? EMPTY_MEMORY_LIST)
+        : EMPTY_MEMORY_LIST;
+    },
+  );
+  const listPage = memoryListPageIdentity(items);
+  const [listLayout, setListLayout] = useState<MemoryListLayout | null>(null);
+  function select(item: MemoryItem) {
+    void navigate({
+      to: "/settings/memory",
+      search: validateMemorySettingsSearch({
+        environmentId,
+        memorySpaceId,
+        originThreadId: target.originThreadId,
+        memoryId: item.memoryId,
+      }),
+      hash: "",
+    });
+  }
+  return (
+    <>
+      {capabilities?.saveSuggestions ? (
+        <WebMemorySuggestions
+          environmentId={environmentId}
+          memorySpaceId={memorySpaceId}
+          onSaved={page.refresh}
+        />
+      ) : null}
+      <SettingsSection
+        title={gt("Memories")}
+        id="memory-records"
+        headerAction={
+          cell && !searching ? (
+            <MemoryOverviewFilter
+              {...{ environmentId, memorySpaceId, cell }}
+              onClear={onClearCell}
+            />
+          ) : (
+            scopePicker
+          )
+        }
+      >
+        <SettingsRow
+          title={gt("Save a memory")}
+          description={
+            memoryEnabled
+              ? gt("Add something you want this device to remember.")
+              : gt("Saved memories stay. Turn on memory to save new memories.")
+          }
+          control={
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!canWrite}
+              onClick={() => setAdding(true)}
+            >
+              {gt("Remember something")}
+            </Button>
+          }
+        />
+        {adding && canWrite ? (
+          <SettingsRow title={gt("New memory")}>
+            <MemoryEditor
+              scope={scope}
+              scopeLabel={scopeLabel ?? memoryScopeLabel(scope)}
+              environmentId={environmentId}
+              memorySpaceId={memorySpaceId}
+              onSaveSettled={(status) =>
+                status === "pending" && setNotice(memorySaveMessage.pending)
+              }
+              onClose={() => {
+                setAdding(false);
+                page.refresh();
+              }}
+            />
+          </SettingsRow>
+        ) : null}
+        <MemorySearchControls
+          value={queryInput}
+          canClear={Boolean(queryInput || query)}
+          onChange={setQueryInput}
+          onSearch={() => {
+            setCursor(undefined);
+            setQuery(queryInput.trim());
+          }}
+          onClear={() => {
+            setQueryInput("");
+            setQuery("");
+            setCursor(undefined);
+          }}
+        />
+        {capabilities?.originFilter && (advanced || linkedOrigin) ? (
+          <MemoryOriginPicker
+            environmentId={environmentId}
+            {...(origin ? { origin } : {})}
+            {...(linkedOrigin ? { fromLink: linkedOrigin } : {})}
+            onChange={(value) => {
+              setOrigin(value);
+              setCursor(undefined);
+            }}
+          />
+        ) : null}
+        {batch.controls}
+        {advanced || hasQuarantined || quarantine ? (
+          <MemoryQuarantineFilter
+            checked={quarantine}
+            searching={searching}
+            onCheckedChange={(checked) => {
+              setQuarantine(checked);
+              setCursor(undefined);
+            }}
+          />
+        ) : null}
+        {page.error ? (
+          <MemoryRecordsError
+            searching={Boolean(query)}
+            error={page.error}
+            onRetry={page.refresh}
+          />
+        ) : null}
+        {items.length > 0 && coverage && coverage.status !== "available" ? (
+          <SettingsRow title={statusLabel(coverage.label)} />
+        ) : null}
+        {notice ? <SettingsRow title={<span role="status">{notice}</span>} /> : null}
+        {!value && !page.error ? (
+          <SettingsRow
+            title={gt("Loading memories")}
+            description={gt("Reconnect this device if records do not appear.")}
+          />
+        ) : !value ? null : items.length === 0 ? (
+          <SettingsRow
+            title={pageLabel && statusLabel(pageLabel)}
+            description={
+              coverage?.status === "unavailable"
+                ? statusLabel(coverage.label)
+                : !query
+                  ? gt("Memories saved on this device will appear here.")
+                  : undefined
+            }
+          />
+        ) : (
+          <LegendList
+            data={items}
+            extraData={batch.rowState}
+            keyExtractor={(item) => item.memoryId}
+            estimatedItemSize={72}
+            style={{
+              height:
+                listLayout?.page === listPage
+                  ? listLayout.height
+                  : Math.min(320, items.length * 88),
+            }}
+            onItemSizeChanged={({ itemKey, size }) => {
+              setListLayout((previous) => measureMemoryListRow(previous, listPage, itemKey, size));
+            }}
+            renderItem={({ item }) => (
+              <SettingsRow
+                title={
+                  batch.selecting ? (
+                    (memorySelectionPreview(item) ?? memoryHiddenSelectionLabel(item.memoryId))
+                  ) : item.status === "active" ? (
+                    memoryPreview(item.payload.text)
+                  ) : item.status === "forgotten" ? (
+                    <span className="text-muted-foreground">{gt("Forgotten memory")}</span>
+                  ) : (
+                    presentMemoryItem(item).label
+                  )
+                }
+                description={
+                  item.status === "forgotten" ? (
+                    gt("Forgotten {date}. Content has been removed.", {
+                      date: formatTimestamp(item.tombstone.deletedAtUtc, "locale"),
+                    })
+                  ) : (
+                    <>
+                      <MemorySavedLine item={item} />
+                      {presentMemoryItem(item).syncLabel}
+                      {presentMemoryItem(item).provenanceLabel ? (
+                        <Badge variant="secondary">{presentMemoryItem(item).provenanceLabel}</Badge>
+                      ) : null}
+                    </>
+                  )
+                }
+                control={
+                  batch.selecting ? (
+                    batch.row(item)
+                  ) : (
+                    <Button size="sm" variant="ghost" onClick={() => select(item)}>
+                      {gt("Open")}
+                    </Button>
+                  )
+                }
+              />
+            )}
+          />
+        )}
+        {batch.hiddenRows}
+        {cursor || value?.nextCursor ? (
+          <SettingsRow
+            title={gt("Browse memories")}
+            control={
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={cursor === undefined}
+                  onClick={() => setCursor(undefined)}
+                >
+                  {gt("First page")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!value?.nextCursor}
+                  onClick={() => {
+                    if (value?.nextCursor) setCursor(value.nextCursor);
+                  }}
+                >
+                  {gt("Next page")}
+                </Button>
+              </div>
+            }
+          />
+        ) : null}
+      </SettingsSection>
+      {target.memoryId ? (
+        <MemoryDetails
+          key={target.memoryId}
+          target={target}
+          environmentId={environmentId}
+          memorySpaceId={memorySpaceId}
+          memoryEnabled={memoryEnabled}
+          scopeMoves={capabilities?.scopeMoves === true}
+          onMoved={page.refresh}
+          onForgotten={(message) => {
+            setNotice(message);
+            page.refresh();
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+export function MemoryDetails({
+  target,
+  environmentId,
+  memorySpaceId,
+  onForgotten,
+  onMoved,
+  memoryEnabled,
+  scopeMoves = false,
+}: {
+  target: MemorySettingsSearch;
+  environmentId: EnvironmentId;
+  memorySpaceId: MemorySpaceId;
+  onForgotten: (message: string) => void;
+  onMoved?: () => void;
+  scopeMoves?: boolean;
+  memoryEnabled: boolean;
+}) {
+  const gt = useGT();
+  const statusLabel = useMemoryStatusLabel();
+  const scopeTitle = useScopeTitle();
+  const registry = useContext(RegistryContext);
+  const { environments } = useEnvironments();
+  const deviceName = (id: EnvironmentId) =>
+    environments.find((e) => e.environmentId === id)?.label ?? gt("Unknown device");
+  const memoryId = target.memoryId!;
+  const view = target.view;
+  const writePermission = useAtomValue(memoryEnvironment.upsert.permissionAtom(environmentId));
+  const canWrite = writePermission && memoryEnabled;
+  const moveAllowed = useAtomValue(memoryEnvironment.move.permissionAtom(environmentId));
+  const readAtom = memoryEnvironment.read({
+    environmentId,
+    input: { memorySpaceId, memoryId, ...(scopeMoves ? { includeScopeVersion: true } : {}) },
+  });
+  const read = useEnvironmentQuery(readAtom);
+  const [cursor, setCursor] = useState<string | undefined>();
+  const [moved, setMoved] = useState(false);
+  const history = useEnvironmentQuery(
+    memoryEnvironment.history({
+      environmentId,
+      input: { memorySpaceId, memoryId, limit: 40, ...(cursor ? { cursor } : {}) },
+    }),
+  );
+  const item = read.data ? Option.getOrNull(read.data) : null;
+  const canMove = memoryEnabled && scopeMoves && moveAllowed;
+  const move = canMove && item ? memoryMoveCandidate(item) : null;
+  const edit = useMemoryEditSession({
+    environmentId,
+    memorySpaceId,
+    memoryId,
+    item,
+    canWrite,
+    refresh: () => {
+      read.refresh();
+      history.refresh();
+    },
+  });
+  const value = history.data ? Option.getOrNull(history.data) : null;
+  const navigate = useNavigate();
+  const leaveForgotten = useEffectEvent(() => {
+    onForgotten(
+      "Closed because this memory is no longer available. A related memory may have been forgotten.",
+    );
+    void navigate({
+      to: "/settings/memory",
+      search: validateMemorySettingsSearch({ environmentId, memorySpaceId, view }),
+      hash: "",
+    });
+  });
+  useEffect(() => {
+    if (edit.gap === "forgotten") leaveForgotten();
+  }, [edit.gap]);
+  const detailsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    detailsRef.current?.scrollIntoView?.({ block: "start" });
+    detailsRef.current?.focus({ preventScroll: true });
+  }, []);
+  return (
+    <SettingsSection title={gt("Memory details")} id="memory-details">
+      <SettingsRow
+        title={item?.status === "forgotten" ? gt("Forgotten memory") : gt("Memory")}
+        control={
+          <div className="flex items-center justify-end gap-2">
+            {item?.status === "active" && canWrite ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={edit.start !== null || edit.needsReview || edit.ownRequest === "pending"}
+                onClick={() => edit.begin(item)}
+              >
+                {gt("Edit")}
+              </Button>
+            ) : null}
+            {canMove && !edit.start ? (
+              <MemoryMoveControl
+                environmentId={environmentId}
+                memorySpaceId={memorySpaceId}
+                candidates={move ? [move] : []}
+                isCurrent={(candidate) => {
+                  const current = registry.get(readAtom);
+                  const live = current._tag === "Success" ? Option.getOrNull(current.value) : null;
+                  return live !== null && memoryMoveCandidateCurrent(candidate, [live]);
+                }}
+                onMoved={(allMoved) => {
+                  if (allMoved) setMoved(true);
+                  read.refresh();
+                  history.refresh();
+                  onMoved?.();
+                }}
+              />
+            ) : null}
+            <MemoryForgetControl
+              environmentId={environmentId}
+              item={item}
+              label={gt("Forget")}
+              onForgotten={(message) => {
+                onForgotten(message);
+                void navigate({
+                  to: "/settings/memory",
+                  search: validateMemorySettingsSearch({ environmentId, memorySpaceId, view }),
+                  hash: "",
+                });
+              }}
+            />
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label={gt("Close details")}
+              onClick={() =>
+                void navigate({
+                  to: "/settings/memory",
+                  search: validateMemorySettingsSearch({ environmentId, memorySpaceId, view }),
+                  hash: "",
+                })
+              }
+            >
+              <XIcon />
+            </Button>
+          </div>
+        }
+      >
+        <div ref={detailsRef} tabIndex={-1} aria-label={gt("Memory details")} className="space-y-3">
+          {read.error || history.error ? <p role="alert">{read.error ?? history.error}</p> : null}
+          {moved ? <p role="status">{gt("Memory moved.")}</p> : null}
+          {edit.notice ? <p role="status">{statusLabel(edit.notice)}</p> : null}
+          {!edit.start && edit.saveMessage ? (
+            <p role="status">{statusLabel(edit.saveMessage)}</p>
+          ) : null}
+          {!edit.start && edit.needsReview && canWrite ? (
+            <Button size="sm" variant="outline" onClick={edit.reviewLatest}>
+              {gt("Review latest memory")}
+            </Button>
+          ) : null}
+          {item ? (
+            <>
+              {presentMemoryItem(item).provenanceLabel ? (
+                <Badge variant="secondary">
+                  {statusLabel(presentMemoryItem(item).provenanceLabel ?? "")}
+                </Badge>
+              ) : null}
+              {item.status !== "active" ? (
+                <p>
+                  {item.status === "forgotten"
+                    ? gt("Content has been removed. Forgotten {time}.", {
+                        time: formatTimestamp(item.tombstone.deletedAtUtc, "locale"),
+                      })
+                    : statusLabel(presentMemoryItem(item).label)}
+                </p>
+              ) : null}
+              <p>
+                {statusLabel(presentMemoryItem(item).syncLabel ?? "")}{" "}
+                {statusLabel(presentMemoryItem(item).cleanupLabel ?? "")}
+              </p>
+              {item.status === "active" ? (
+                <>
+                  <p className="whitespace-pre-wrap break-words">{item.payload.text}</p>
+                  <p>{gt("Scope: {scope}", { scope: scopeTitle(item.scope) })}</p>
+                  {edit.reviewing && edit.ownRequest !== "pending" ? (
+                    <p>Current revision: {item.revision.revisionId}</p>
+                  ) : null}
+                </>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <MemoryBodyGapNotice session={edit} />
+              {canMove && edit.gap === "unchanged" ? (
+                <p>{gt("Show the memory again to move it.")}</p>
+              ) : null}
+            </>
+          )}
+          {edit.start && canWrite ? (
+            <MemoryEditor
+              key={edit.start.revisionId}
+              environmentId={environmentId}
+              memorySpaceId={memorySpaceId}
+              start={edit.start}
+              seedText={item?.status === "active" ? item.payload.text : undefined}
+              {...edit.editorEvents}
+              onReviewLatest={edit.reviewLatest}
+              onClose={edit.close}
+            />
+          ) : null}
+          {item && item.status !== "forgotten" && value ? (
+            <>
+              {value.resolutions.length > 0 ? (
+                <div>
+                  <h3 className="text-sm font-medium">Resolution history</h3>
+                  <p className="text-xs leading-normal text-muted-foreground/80">
+                    History updates live. Start at the first page to see new changes.
+                  </p>
+                </div>
+              ) : null}
+              {value.resolutions.map((entry) => {
+                const display = presentMemoryResolution(entry);
+                return (
+                  <MemoryHistorySection
+                    key={entry.resolution.resolutionId}
+                    title="Resolution"
+                    description={`${display.label} · ${display.providerLabel} · ${formatTimestamp(display.appliedAtUtc, "locale")}`}
+                  >
+                    <p>Effective model: {display.effectiveModel}</p>
+                    <p>Resolved on {deviceName(display.resolvingEnvironmentId)}</p>
+                    <p>Revert deadline: {formatTimestamp(display.revertDeadlineUtc, "locale")}</p>
+                    <p>{entry.payload?.judgment ?? "Retained judgment unavailable."}</p>
+                    {item?.status === "active" &&
+                    memoryEnabled &&
+                    item.revision.revisionId === entry.resolution.resultRevisionId &&
+                    entry.resolution.revertsResolutionId === undefined ? (
+                      <MemoryRevertControl
+                        environmentId={environmentId}
+                        item={item}
+                        entry={entry}
+                        history={value}
+                        onSettled={edit.showAgain}
+                      />
+                    ) : null}
+                  </MemoryHistorySection>
+                );
+              })}
+              {value.revisions.length > 0 ? (
+                <h3 className="text-sm font-medium">{gt("History")}</h3>
+              ) : null}
+              {value.revisions.map((entry, index) => (
+                <MemoryHistorySection
+                  key={entry.revision.revisionId}
+                  title={
+                    value.resolutions.some(({ resolution }) =>
+                      resolution.inputRevisionIds.includes(entry.revision.revisionId),
+                    )
+                      ? gt("Original {number}", { number: index + 1 })
+                      : gt("Version {number}", { number: index + 1 })
+                  }
+                  description={formatTimestamp(entry.revision.createdAtUtc, "locale")}
+                >
+                  <p className="whitespace-pre-wrap break-words">
+                    {entry.payload?.text ?? gt("Version unavailable.")}
+                  </p>
+                  <p>
+                    {gt("Saved on {device}", {
+                      device: deviceName(entry.revision.provenance.environmentId),
+                    })}
+                  </p>
+                  {entry.payload?.evidence
+                    .filter(
+                      (evidence) =>
+                        evidence.sourceThread !== undefined && evidence.messageIds.length > 0,
+                    )
+                    .map((evidence) => (
+                      <MemorySourceControl
+                        key={`${evidence.sourceThread!.environmentId}:${evidence.sourceThread!.threadId}:${evidence.messageIds.join(",")}`}
+                        environmentId={environmentId}
+                        memorySpaceId={memorySpaceId}
+                        memoryId={memoryId}
+                        sourceThread={evidence.sourceThread!}
+                        messageIds={evidence.messageIds}
+                      />
+                    ))}
+                </MemoryHistorySection>
+              ))}
+              {value.revertResults.map((result) => (
+                <p key={result.operationId}>{presentMemoryRevertResult(result).label}</p>
+              ))}
+              {value.reports.length > 0 ? (
+                <MemoryReportRetrySettings
+                  environmentId={environmentId}
+                  memorySpaceId={memorySpaceId}
+                  reports={value.reports}
+                  onSettled={history.refresh}
+                />
+              ) : null}
+              {value.reports.map((report) => (
+                <MemoryReportControl key={report.reportId} report={report} />
+              ))}
+              {cursor || value.nextCursor ? (
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={!cursor}
+                    onClick={() => setCursor(undefined)}
+                  >
+                    {gt("First history page")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!value.nextCursor}
+                    onClick={() => {
+                      if (value.nextCursor) setCursor(value.nextCursor);
+                    }}
+                  >
+                    {gt("Next history page")}
+                  </Button>
+                </div>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      </SettingsRow>
+    </SettingsSection>
+  );
+}
+
+function MemoryHistorySection({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  return (
+    <section>
+      <SettingsRow title={title} description={description} />
+      <div className="space-y-3 px-4 pb-4 text-sm">{children}</div>
+    </section>
+  );
+}
+/** Revalidate the selected original and live destination at admission and settlement. */
+export function MemoryRevertControl({
+  environmentId,
+  item,
+  entry,
+  history,
+  onSettled,
+}: {
+  environmentId: EnvironmentId;
+  item: MemoryItem;
+  entry: MemoryHistoryPage["resolutions"][number];
+  history: Pick<
+    MemoryHistoryPage,
+    "revertResults" | "revisions" | "nextCursor" | "restorableRevisionIds"
+  >;
+  onSettled: () => void;
+}) {
+  const { environments } = useEnvironments();
+  const registry = useContext(RegistryContext);
+  const canWrite = useAtomValue(memoryEnvironment.revertResolution.permissionAtom(environmentId));
+  const connection = Option.getOrNull(usePreparedConnection(environmentId));
+  const revert = useAtomCommand(memoryEnvironment.revertResolution, { reportFailure: false });
+  const supportsInputs =
+    environments.find((environment) => environment.environmentId === environmentId)?.serverConfig
+      ?.environment.capabilities.memory?.resolutionInputs === true;
+  const [originalCursor, setOriginalCursor] = useState<string | undefined>();
+  const originals = useEnvironmentQuery(
+    memoryEnvironment.history({
+      environmentId,
+      input: {
+        memorySpaceId: item.memorySpaceId,
+        memoryId: item.memoryId,
+        ...(supportsInputs ? { resolutionInputsFor: entry.resolution.resolutionId } : {}),
+        limit: 20,
+        ...(originalCursor ? { cursor: originalCursor } : {}),
+      },
+    }),
+  );
+  const originalPage = originals.data ? Option.getOrNull(originals.data) : null;
+  const revertHistory = supportsInputs
+    ? {
+        ...history,
+        revisions: originalPage?.revisions ?? [],
+        restorableRevisionIds: originalPage?.restorableRevisionIds ?? [],
+      }
+    : history;
+  const refreshOriginals = originals.refresh;
+  const previousHistory = useRef(history);
+  useEffect(() => {
+    if (previousHistory.current !== history) refreshOriginals();
+    previousHistory.current = history;
+  }, [history, refreshOriginals]);
+  const [selected, setSelected] = useState<MemoryRevisionId | null>(null);
+  const [intent, setIntent] = useState<MemoryRevertResolutionInput | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<MemoryRevertResult | null>(null);
+  const [openedAt] = useState(Date.now);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const display = presentMemoryRevert({
+    item,
+    entry,
+    history: revertHistory,
+    requireCompleteHistory: !supportsInputs,
+    now: openedAt,
+    ...(selected ? { restoredRevisionId: selected } : {}),
+  });
+  const available = canWrite && connection !== null && display.canRevert;
+  if (
+    (!available ||
+      (intent &&
+        (item.status !== "active" || intent.expectedHeads[0] !== item.revision.revisionId))) &&
+    selected !== null
+  ) {
+    setSelected(null);
+    setIntent(null);
+    setError(null);
+  }
+  function liveDestination() {
+    return (
+      mounted.current &&
+      connection !== null &&
+      readPreparedConnection(environmentId) === connection &&
+      registry.get(memoryEnvironment.revertResolution.permissionAtom(environmentId))
+    );
+  }
+  async function submit() {
+    if (
+      !selected ||
+      busy ||
+      (result && result.status !== "refused") ||
+      !liveDestination() ||
+      item.status !== "active"
+    )
+      return;
+    const eligibility = presentMemoryRevert({
+      item,
+      entry,
+      history: revertHistory,
+      requireCompleteHistory: !supportsInputs,
+      restoredRevisionId: selected,
+      now: Date.now(),
+    });
+    if (!eligibility.canRevert) return;
+    const input = intent ?? {
+      operationId: MemoryOperationId.make(randomUUID()),
+      memorySpaceId: item.memorySpaceId,
+      memoryId: item.memoryId,
+      resolutionId: entry.resolution.resolutionId,
+      restoredRevisionId: selected,
+      expectedHeads: [item.revision.revisionId],
+    };
+    setIntent(input);
+    setBusy(true);
+    setError(null);
+    const response = await revert({ environmentId, input });
+    if (!mounted.current) return;
+    setBusy(false);
+    if (!liveDestination()) return;
+    if (response._tag === "Failure") {
+      setError("Revert request failed. Try again to continue this request.");
+      return;
+    }
+    setResult(response.value);
+    setSelected(null);
+    setIntent(null);
+    originals.refresh();
+    onSettled();
+  }
+  return (
+    <div>
+      <p>{display.windowLabel}</p>
+      {display.timeNotice ? <p>{display.timeNotice}</p> : null}
+      {display.notice ? (
+        <p className="text-xs leading-normal text-muted-foreground/80" role="status">
+          {display.notice}
+        </p>
+      ) : null}
+      {display.reason ? <p>{display.reason}</p> : null}
+      {supportsInputs && originals.error ? (
+        <p role="alert">Could not load retained originals.</p>
+      ) : null}
+      {originalCursor ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => {
+            setOriginalCursor(undefined);
+            setSelected(null);
+            setIntent(null);
+          }}
+        >
+          First originals page
+        </Button>
+      ) : null}
+      {supportsInputs && originalPage?.nextCursor ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => {
+            setOriginalCursor(originalPage.nextCursor!);
+            setSelected(null);
+            setIntent(null);
+          }}
+        >
+          Next originals page
+        </Button>
+      ) : null}
+      {!canWrite ? <p>Memory write permission is required to revert.</p> : null}
+      {result ? <p role="status">{presentMemoryRevertResult(result).label}</p> : null}
+      {error ? <p role="alert">{error}</p> : null}
+      {(!result || result.status === "refused") && available ? (
+        <div role="group" aria-label="Revert confirmation">
+          <p>Choose the retained original to restore.</p>
+          {display.restorableRevisionIds.map((revisionId) => {
+            const index = revertHistory.revisions.findIndex(
+              (entry) => entry.revision.revisionId === revisionId,
+            );
+            const original = revertHistory.revisions[index]!;
+            return (
+              <label key={revisionId} className="block space-x-2">
+                <input
+                  type="radio"
+                  name={`revert-${entry.resolution.resolutionId}`}
+                  value={revisionId}
+                  checked={selected === revisionId}
+                  disabled={busy || intent !== null}
+                  onChange={() => setSelected(revisionId)}
+                />
+                <span>
+                  Original {index + 1} · {formatTimestamp(original.revision.createdAtUtc, "locale")}{" "}
+                  ·{" "}
+                  {environments.find(
+                    (device) => device.environmentId === original.revision.provenance.environmentId,
+                  )?.label ?? "Unknown device"}
+                </span>
+                <p className="whitespace-pre-wrap break-words">
+                  {original.payload?.text ?? "Retained original is too large to preview."}
+                </p>
+              </label>
+            );
+          })}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!selected || busy}
+            onClick={() => void submit()}
+          >
+            Revert resolution
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => {
+              setSelected(null);
+              setIntent(null);
+              setError(null);
+            }}
+          >
+            Cancel
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}

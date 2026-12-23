@@ -1,0 +1,218 @@
+import { createMemoryHistory } from "@tanstack/react-router";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ProviderThreadId,
+  type OrchestrationV2ProviderThread,
+  type OrchestrationV2Command,
+} from "@ntpo/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@ntpo/contracts/settings";
+import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import { AppRoot } from "~/AppRoot";
+// The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
+// takes 6-11s; importing it here keeps that out of the test's timeout.
+import "~/components/ChatView";
+import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { getRouter } from "~/router";
+import {
+  CLAUDE_PROVIDER,
+  CODEX_PROVIDER,
+  emitThreadEvent,
+  ENVIRONMENT_ID,
+  installFakeEnvironment,
+  threadWithHistory,
+  type FakeDriver,
+} from "../../test/fakeEnvironment";
+import { act, render } from "../../test/render";
+
+// The socket is the only fake layer; see test/appScenarios.renders.tsx.
+vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
+  const [actual, { fakeDriver }, Layer] = await Promise.all([
+    importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
+    import("../../test/fakeEnvironment"),
+    import("effect/Layer"),
+  ]);
+  return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+});
+
+vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
+  ...(await original()),
+  trackRpcRequestSent: () => {},
+}));
+
+const CLAUDE = ProviderInstanceId.make("claudeAgent");
+const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
+
+/** A Claude thread whose context went cold long ago, with its native thread kept for handoff. */
+function coldClaudeThread(usedTokens = 250_000, threadId = "thread-claude") {
+  const thread = threadWithHistory(threadId, 3, {
+    instanceId: CLAUDE,
+    model: "claude-opus-4-6",
+  });
+  const at = DateTime.makeUnsafe("2026-03-17T19:12:28.000Z");
+  const providerThread: OrchestrationV2ProviderThread = {
+    id: ProviderThreadId.make(`provider-${threadId}`),
+    driver: CLAUDE_DRIVER,
+    providerInstanceId: CLAUDE,
+    providerSessionId: null,
+    appThreadId: thread.id,
+    ownerNodeId: null,
+    nativeThreadRef: { driver: CLAUDE_DRIVER, nativeId: "native-claude", strength: "strong" },
+    nativeConversationHeadRef: null,
+    status: "idle",
+    firstRunOrdinal: 1,
+    lastRunOrdinal: 3,
+    handoffIds: [],
+    forkedFrom: null,
+    pendingBackgroundTasks: [],
+    contextUsage: { usedTokens, maxTokens: 1_000_000 },
+    nativeMetadata: null,
+    goal: null,
+    createdAt: at,
+    updatedAt: at,
+  };
+  return { ...thread, providerThreads: [providerThread] };
+}
+
+it.each([
+  { used: 900_000, hidden: false, inline: false },
+  { used: 910_000, hidden: false, inline: true },
+  { used: 910_000, hidden: true, inline: false },
+])(
+  "shows high context usage and respects visibility ($used, hidden=$hidden)",
+  async ({ used, hidden, inline }) => {
+    const thread = coldClaudeThread(used, `context-${used}-${hidden}`);
+    const dispatched: OrchestrationV2Command[] = [];
+    using _environment = installFakeEnvironment([thread], {
+      providers: [CLAUDE_PROVIDER, CODEX_PROVIDER],
+      capabilities: { serverResolvedCommandContext: true },
+      onCommand: async (command) => {
+        dispatched.push(command);
+        return { sequence: 2 };
+      },
+    });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      contextWindowMeterHidden: hidden,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const router = getRouter(
+      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+    );
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, {
+      // AppRoot brings its own router.
+      router: false,
+    });
+    await expect.element(page.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
+    const meter = page.getByRole("button", { name: /^Context window/ });
+    if (inline) await expect.element(meter).toBeVisible();
+    else await expect.element(meter).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Chat tools" }).click();
+    const tools = page.getByRole("dialog", { name: "Chat tools" });
+    await expect.element(tools.getByRole("button", { name: "Record voice input" })).toBeVisible();
+    const usage = tools.getByRole("button", { name: /^Context window/ });
+    if (hidden) {
+      await expect.element(usage).not.toBeInTheDocument();
+    } else {
+      await usage.click();
+      const compact = page.getByRole("button", { name: "Compact context" });
+      await expect.element(compact).toBeEnabled();
+      expect(dispatched.some((command) => command.type === "message.dispatch")).toBe(false);
+      await compact.click();
+      await vi.waitFor(() =>
+        expect(
+          dispatched
+            .filter((command) => command.type === "message.dispatch")
+            .map((command) => command.text),
+        ).toEqual(["/compact"]),
+      );
+    }
+  },
+);
+
+it("sends a Codex follow-up on a cold Claude thread without compacting first", async () => {
+  const thread = coldClaudeThread();
+  const dispatched: OrchestrationV2Command[] = [];
+  using _environment = installFakeEnvironment([thread], {
+    capabilities: { serverResolvedCommandContext: true },
+    onCommand: async (command) => {
+      dispatched.push(command);
+      return { sequence: 2 };
+    },
+    providers: [CLAUDE_PROVIDER, CODEX_PROVIDER],
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
+  const compactAndSend = page.getByRole("button", { name: "Compact and send" });
+  await expect.element(compactAndSend).toBeVisible();
+
+  await page.getByRole("button", { name: "Claude Opus 4.6", exact: true }).click();
+  // The picker lists only the active provider's models until you search.
+  await userEvent.type(page.getByPlaceholder("Search models..."), "GPT-5.4");
+  await page.getByRole("option", { name: "GPT-5.4", exact: false }).click();
+  await expect.element(page.getByRole("button", { name: "GPT-5.4", exact: true })).toBeVisible();
+  await expect.element(compactAndSend).not.toBeInTheDocument();
+  // Picking a model leaves the composer's settings menu open.
+  await userEvent.keyboard("{Escape}");
+
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await userEvent.type(editor, "keep going");
+  await userEvent.keyboard("{Enter}");
+
+  const messages = () =>
+    dispatched.flatMap((command) =>
+      command.type === "message.dispatch"
+        ? [{ text: command.text, instanceId: command.modelSelection?.instanceId }]
+        : [],
+    );
+  const sent = { text: "keep going", instanceId: CODEX_PROVIDER.instanceId };
+  await vi.waitFor(() => expect(messages()).toContainEqual(sent));
+  expect(messages()).toEqual([sent]);
+});
+
+it("/compact stays in the slash menu while a turn runs, since a typed command queues", async () => {
+  const history = threadWithHistory("compact-mid-turn", 2, {
+    instanceId: CLAUDE,
+    model: "claude-opus-4-6",
+  });
+  using _environment = installFakeEnvironment([history], { providers: [CLAUDE_PROVIDER] });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${history.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText(`Answer 1 for ${history.id}.`)).toBeVisible();
+  const compact = page.getByRole("option", { name: /^\/compact/ });
+
+  await userEvent.type(page.getByTestId("composer-editor"), "/compact");
+  await expect.element(compact).toBeVisible();
+
+  const running = { ...history.runs[1]!, status: "running" as const, completedAt: null };
+  await act(() => emitThreadEvent(history.id, { type: "run.updated", payload: running }));
+  await expect.element(page.getByRole("button", { name: "Steer message" })).toBeVisible();
+  await expect.element(compact).toBeVisible();
+});
