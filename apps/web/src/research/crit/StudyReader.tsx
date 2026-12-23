@@ -37,6 +37,7 @@ import { StudyProvenance } from "./StudyProvenance";
 import { StudyRunRow } from "../study/StudyRunRow";
 import { StudyRunMatrix } from "../study/StudyRunMatrix";
 import { StudySecondaryMetrics } from "../study/StudySecondaryMetrics";
+import { StudyExecutiveStrip } from "../study/StudyExecutiveStrip";
 import { StudyExportBar } from "./StudyExportBar";
 import { measureStats, secondaryMetricsOf } from "../study/studyStats";
 import { StudyBarComparisonSvg, StudyProgressionSvg } from "../study/StudyMetricChart";
@@ -746,6 +747,14 @@ export function StudyReader({
             </div>
           )}
         </header>
+      )}
+      {!board && (
+        <StudyExecutiveStrip
+          view={view}
+          secondaryMetrics={secondaryMetrics}
+          lowerIsBetter={lowerIsBetterForExport}
+          ko={ko}
+        />
       )}
       {board ? (
         <>

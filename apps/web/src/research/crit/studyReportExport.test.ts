@@ -1,6 +1,11 @@
 import type { StudyView } from "@ntpo/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { buildStandaloneHtmlReport, buildStudyCsv, escapeHtml } from "./studyReportExport";
+import {
+  buildStandaloneHtmlReport,
+  buildStudyChartSvg,
+  buildStudyCsv,
+  escapeHtml,
+} from "./studyReportExport";
 
 const view: StudyView = {
   digest: "d".repeat(64),
@@ -116,5 +121,51 @@ describe("studyReportExport", () => {
     expect(csv).toContain("comparison,baseline,p95_ms,100,ms");
     expect(csv).toContain("secondary,condition,accuracy,79.5,%");
     expect(csv).toContain("guardrail >= 77.7 (pass)");
+  });
+
+  it("builds a standalone XSS-safe SVG chart with delta, whiskers, samples, and progression", () => {
+    const multiSampleView = {
+      ...view,
+      material: {
+        ...view.material,
+        comparison: {
+          ...view.material.comparison,
+          baseline: {
+            ...view.material.comparison.baseline!,
+            stdDev: 4.5,
+            sampleCount: 3,
+            samples: [96, 100, 104],
+          },
+          condition: {
+            ...view.material.comparison.condition!,
+            stdDev: 2.1,
+            sampleCount: 3,
+            samples: [68, 70, 72],
+          },
+        },
+      },
+    } as unknown as StudyView;
+    const runs = [
+      { startedAt: 1, baselineValue: 100, conditionValue: 85 },
+      { startedAt: 2, baselineValue: 100, conditionValue: 70 },
+    ] as unknown as Parameters<typeof buildStudyChartSvg>[0]["runs"];
+
+    const svg = buildStudyChartSvg({ view: multiSampleView, runs, ko: true });
+    expect(svg).not.toBeNull();
+    expect(svg).toContain('<svg xmlns="http://www.w3.org/2000/svg"');
+    expect(svg).not.toContain("<script>");
+    expect(svg).toContain("&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;");
+    expect(svg).toContain("Δ −30%");
+    expect(svg).toContain("실행 추이");
+    expect(svg).toContain("<circle");
+
+    const emptyView = {
+      ...view,
+      material: {
+        ...view.material,
+        comparison: { ...view.material.comparison, baseline: null, condition: null },
+      },
+    } as unknown as StudyView;
+    expect(buildStudyChartSvg({ view: emptyView, runs: [], ko: false })).toBeNull();
   });
 });

@@ -168,6 +168,49 @@ export async function buildVersionDiff(
   return { fromId: old.id, fromSeq: old.seq, toSeq: current.seq, files, affectedClaims };
 }
 
+export type NumericCellDelta = {
+  beforeNum: number;
+  afterNum: number;
+  delta: number;
+  pct: number | null;
+  unit: string;
+};
+
+const NUMERIC_TOKEN = /^([+-−]?\d[\d,]*(?:\.\d+)?)\s*([a-zA-Z%µμ/°]+)?$/u;
+
+export function computeNumericCellDelta(before: string, after: string): NumericCellDelta | null {
+  const b = NUMERIC_TOKEN.exec(before.trim());
+  const a = NUMERIC_TOKEN.exec(after.trim());
+  if (!b?.[1] || !a?.[1]) return null;
+  const unitB = (b[2] ?? "").trim();
+  const unitA = (a[2] ?? "").trim();
+  if (unitB.toLowerCase() !== unitA.toLowerCase()) return null;
+  const beforeNum = Number(b[1].replaceAll(",", "").replace("−", "-"));
+  const afterNum = Number(a[1].replaceAll(",", "").replace("−", "-"));
+  if (!Number.isFinite(beforeNum) || !Number.isFinite(afterNum)) return null;
+  const delta = afterNum - beforeNum;
+  const pct = beforeNum !== 0 ? (delta / Math.abs(beforeNum)) * 100 : null;
+  return {
+    beforeNum,
+    afterNum,
+    delta,
+    pct: pct !== null && Number.isFinite(pct) ? pct : null,
+    unit: unitA || unitB,
+  };
+}
+
+function formatCellDelta(info: NumericCellDelta): string {
+  const sign = info.delta > 0 ? "+" : info.delta < 0 ? "−" : "";
+  const abs = Math.abs(info.delta);
+  const mag = abs === 0 ? "0" : abs >= 100 ? abs.toFixed(1) : Number(abs.toPrecision(4)).toString();
+  const unitPart = info.unit ? (info.unit === "%" ? " %p" : ` ${info.unit}`) : "";
+  const pctPart =
+    info.unit !== "%" && info.pct !== null && info.delta !== 0
+      ? ` (${info.pct > 0 ? "+" : "−"}${Math.abs(info.pct).toFixed(1)}%)`
+      : "";
+  return `${sign}${mag}${unitPart}${pctPart}`;
+}
+
 export function VersionDiffDialog({
   diff,
   loading,
@@ -191,6 +234,13 @@ export function VersionDiffDialog({
     removed: tr("삭제"),
     changed: tr("변경"),
   };
+  const numericCount = (diff?.files ?? []).reduce(
+    (sum, file) =>
+      sum +
+      (file.cells ?? []).filter((cell) => computeNumericCellDelta(cell.before, cell.after) !== null)
+        .length,
+    0,
+  );
   return (
     <ReviewDialog withHeader wide title={title} focusId="jump-diff" dismiss={dismiss}>
       <div id="jump-diff" tabIndex={-1} className="space-y-4 outline-none">
@@ -213,6 +263,28 @@ export function VersionDiffDialog({
           <p className="text-sm text-muted-foreground">{tr("내용이 같아요.")}</p>
         ) : (
           <>
+            {(numericCount > 0 || diff.affectedClaims.length > 0) && (
+              <div
+                data-review="diff-summary"
+                className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-sm tabular-nums"
+              >
+                {numericCount > 0 && (
+                  <span className="font-medium text-info-foreground">
+                    {tr("수치 변경 {n}건").replace("{n}", String(numericCount))}
+                  </span>
+                )}
+                {numericCount > 0 && diff.affectedClaims.length > 0 && (
+                  <span aria-hidden className="text-muted-foreground">
+                    ·
+                  </span>
+                )}
+                {diff.affectedClaims.length > 0 && (
+                  <span className="font-medium text-warning-foreground">
+                    {tr("영향 받은 주장 {n}건").replace("{n}", String(diff.affectedClaims.length))}
+                  </span>
+                )}
+              </div>
+            )}
             {diff.affectedClaims.length > 0 && (
               <section className="space-y-2">
                 <h3 className="text-section font-medium text-muted-foreground">
@@ -257,18 +329,38 @@ export function VersionDiffDialog({
                               <th className="py-1 pr-3 font-medium">{tr("항목")}</th>
                               <th className="py-1 pr-3 font-medium">{tr("열")}</th>
                               <th className="py-1 pr-3 font-medium">{tr("이전")}</th>
-                              <th className="py-1 font-medium">{tr("이후")}</th>
+                              <th className="py-1 pr-3 font-medium">{tr("이후")}</th>
+                              <th className="py-1 font-medium text-right">{tr("변화")}</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-border/60">
-                            {file.cells.map((cell) => (
-                              <tr key={cell.id}>
-                                <td className="py-1.5 pr-3 text-foreground">{cell.row}</td>
-                                <td className="py-1.5 pr-3 text-muted-foreground">{cell.field}</td>
-                                <td className="py-1.5 pr-3 text-muted-foreground">{cell.before}</td>
-                                <td className="py-1.5 font-medium text-foreground">{cell.after}</td>
-                              </tr>
-                            ))}
+                            {file.cells.map((cell) => {
+                              const numeric = computeNumericCellDelta(cell.before, cell.after);
+                              return (
+                                <tr key={cell.id}>
+                                  <td className="py-1.5 pr-3 text-foreground">{cell.row}</td>
+                                  <td className="py-1.5 pr-3 text-muted-foreground">
+                                    {cell.field}
+                                  </td>
+                                  <td className="py-1.5 pr-3 text-muted-foreground">
+                                    {cell.before}
+                                  </td>
+                                  <td className="py-1.5 pr-3 font-medium text-foreground">
+                                    {cell.after}
+                                  </td>
+                                  <td
+                                    className={
+                                      "py-1.5 text-right font-medium whitespace-nowrap " +
+                                      (numeric && numeric.delta !== 0
+                                        ? "text-info-foreground"
+                                        : "text-muted-foreground")
+                                    }
+                                  >
+                                    {numeric ? formatCellDelta(numeric) : "-"}
+                                  </td>
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>

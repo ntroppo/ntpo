@@ -1,7 +1,12 @@
 import { useState } from "react";
 import type { ResearchStudyRun, StudyView } from "@ntpo/contracts";
 import { Button } from "~/components/ui/button";
-import { buildStandaloneHtmlReport, buildStudyCsv, downloadBlob } from "./studyReportExport";
+import {
+  buildStandaloneHtmlReport,
+  buildStudyChartSvg,
+  buildStudyCsv,
+  downloadBlob,
+} from "./studyReportExport";
 import type { SecondaryMetricView } from "../study/studyStats";
 
 function slugify(question: string): string {
@@ -28,14 +33,15 @@ export function StudyExportBar({
   readonly markdown?: string | undefined;
   readonly ko: boolean;
 }) {
-  const [status, setStatus] = useState<"" | "html" | "csv" | "md">("");
+  const [status, setStatus] = useState<"" | "html" | "svg" | "csv" | "md">("");
 
-  const flash = (next: "html" | "csv" | "md") => {
+  const flash = (next: "html" | "svg" | "csv" | "md") => {
     setStatus(next);
     window.setTimeout(() => setStatus((prev) => (prev === next ? "" : prev)), 2200);
   };
 
   const baseName = slugify(view.material.question);
+  const chartSvg = buildStudyChartSvg({ view, runs, lowerIsBetter, ko });
 
   const exportHtml = () => {
     const html = buildStandaloneHtmlReport({
@@ -47,6 +53,12 @@ export function StudyExportBar({
     });
     downloadBlob(html, `${baseName}.html`, "text/html;charset=utf-8");
     flash("html");
+  };
+
+  const exportSvg = () => {
+    if (!chartSvg) return;
+    downloadBlob(chartSvg, `${baseName}-chart.svg`, "image/svg+xml;charset=utf-8");
+    flash("svg");
   };
 
   const exportCsv = () => {
@@ -83,6 +95,11 @@ export function StudyExportBar({
             ? "HTML 보고서"
             : "HTML report"}
       </Button>
+      {chartSvg && (
+        <Button type="button" size="sm" variant="outline" onClick={exportSvg}>
+          {status === "svg" ? (ko ? "SVG 저장됨" : "SVG saved") : ko ? "SVG 차트" : "SVG chart"}
+        </Button>
+      )}
       <Button type="button" size="sm" variant="outline" onClick={exportCsv}>
         {status === "csv" ? (ko ? "CSV 저장됨" : "CSV saved") : "CSV"}
       </Button>
@@ -94,15 +111,19 @@ export function StudyExportBar({
           ? ko
             ? "HTML 보고서를 저장했어요."
             : "HTML report saved."
-          : status === "csv"
+          : status === "svg"
             ? ko
-              ? "CSV 데이터를 저장했어요."
-              : "CSV data saved."
-            : status === "md"
+              ? "SVG 차트를 저장했어요."
+              : "SVG chart saved."
+            : status === "csv"
               ? ko
-                ? "Markdown을 복사했어요."
-                : "Markdown copied."
-              : ""}
+                ? "CSV 데이터를 저장했어요."
+                : "CSV data saved."
+              : status === "md"
+                ? ko
+                  ? "Markdown을 복사했어요."
+                  : "Markdown copied."
+                : ""}
       </span>
     </div>
   );

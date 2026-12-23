@@ -32,11 +32,11 @@ const assessmentLabel = (assessment: StudyView["assessment"], ko: boolean) => {
   return map[assessment][ko ? 1 : 0];
 };
 
-function renderBarSvg(
+function renderBarParts(
   baseline: { label: string; value: number; stdDev: number | null; samples: readonly number[] },
   condition: { label: string; value: number; stdDev: number | null; samples: readonly number[] },
   unit: string,
-): string {
+): { body: string; width: number; height: number } {
   const bars = [
     { ...baseline, accent: false },
     { ...condition, accent: true },
@@ -94,18 +94,33 @@ function renderBarSvg(
     })
     .join("");
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="Comparison chart" style="width:100%;max-width:680px;height:auto;display:block"><line x1="${zeroX.toFixed(1)}" y1="8" x2="${zeroX.toFixed(1)}" y2="${h - 8}" stroke="#cbd5e1" stroke-width="1" />${items}</svg>`;
+  return {
+    width: w,
+    height: h,
+    body: `<line x1="${zeroX.toFixed(1)}" y1="8" x2="${zeroX.toFixed(1)}" y2="${h - 8}" stroke="#cbd5e1" stroke-width="1" />${items}`,
+  };
 }
 
-function renderProgressionSvg(runs: ReadonlyArray<ResearchStudyRun>, unit: string): string {
+function renderBarSvg(
+  baseline: { label: string; value: number; stdDev: number | null; samples: readonly number[] },
+  condition: { label: string; value: number; stdDev: number | null; samples: readonly number[] },
+  unit: string,
+): string {
+  const { body, width, height } = renderBarParts(baseline, condition, unit);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Comparison chart" style="width:100%;max-width:680px;height:auto;display:block">${body}</svg>`;
+}
+
+function renderProgressionParts(
+  runs: ReadonlyArray<ResearchStudyRun>,
+): { body: string; width: number; height: number } | null {
   const ordered = runs
     .filter((r) => r.baselineValue != null || r.conditionValue != null)
     .toSorted((a, b) => a.startedAt - b.startedAt);
-  if (ordered.length < 2) return "";
+  if (ordered.length < 2) return null;
   const vals = ordered.flatMap((r) =>
     [r.baselineValue, r.conditionValue].filter((v): v is number => v != null && Number.isFinite(v)),
   );
-  if (vals.length === 0) return "";
+  if (vals.length === 0) return null;
   const rawMin = Math.min(...vals);
   const rawMax = Math.max(...vals);
   const pad = (rawMax - rawMin) * 0.14 || Math.abs(rawMax) * 0.1 || 1;
@@ -147,15 +162,134 @@ function renderProgressionSvg(runs: ReadonlyArray<ResearchStudyRun>, unit: strin
     )
     .join("");
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="Progression chart (${escapeHtml(unit)})" style="width:100%;max-width:680px;height:auto;display:block">
-    <line x1="${left}" y1="${toY(rawMax).toFixed(1)}" x2="${w - right}" y2="${toY(rawMax).toFixed(1)}" stroke="#e2e8f0" stroke-dasharray="3 3" />
-    <line x1="${left}" y1="${toY(rawMin).toFixed(1)}" x2="${w - right}" y2="${toY(rawMin).toFixed(1)}" stroke="#e2e8f0" stroke-dasharray="3 3" />
-    <text x="${left - 8}" y="${toY(rawMax).toFixed(1)}" text-anchor="end" font-size="11" fill="#64748b">${escapeHtml(formatNum(rawMax))}</text>
-    <text x="${left - 8}" y="${toY(rawMin).toFixed(1)}" text-anchor="end" font-size="11" fill="#64748b">${escapeHtml(formatNum(rawMin))}</text>
-    <path d="${path((r) => r.baselineValue)}" fill="none" stroke="#94a3b8" stroke-width="1.75" />
-    <path d="${path((r) => r.conditionValue)}" fill="none" stroke="#2563eb" stroke-width="2.25" />
-    ${labels}
-  </svg>`;
+  return {
+    width: w,
+    height: h,
+    body:
+      `<line x1="${left}" y1="${toY(rawMax).toFixed(1)}" x2="${w - right}" y2="${toY(rawMax).toFixed(1)}" stroke="#e2e8f0" stroke-dasharray="3 3" />` +
+      `<line x1="${left}" y1="${toY(rawMin).toFixed(1)}" x2="${w - right}" y2="${toY(rawMin).toFixed(1)}" stroke="#e2e8f0" stroke-dasharray="3 3" />` +
+      `<text x="${left - 8}" y="${toY(rawMax).toFixed(1)}" text-anchor="end" font-size="11" fill="#64748b">${escapeHtml(formatNum(rawMax))}</text>` +
+      `<text x="${left - 8}" y="${toY(rawMin).toFixed(1)}" text-anchor="end" font-size="11" fill="#64748b">${escapeHtml(formatNum(rawMin))}</text>` +
+      `<path d="${path((r) => r.baselineValue)}" fill="none" stroke="#94a3b8" stroke-width="1.75" />` +
+      `<path d="${path((r) => r.conditionValue)}" fill="none" stroke="#2563eb" stroke-width="2.25" />` +
+      labels,
+  };
+}
+
+function renderProgressionSvg(runs: ReadonlyArray<ResearchStudyRun>, unit: string): string {
+  const parts = renderProgressionParts(runs);
+  if (!parts) return "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${parts.width} ${parts.height}" role="img" aria-label="Progression chart (${escapeHtml(unit)})" style="width:100%;max-width:680px;height:auto;display:block">${parts.body}</svg>`;
+}
+
+const assessmentTone: Record<StudyView["assessment"], { bg: string; fg: string }> = {
+  supported: { bg: "#dcfce7", fg: "#166534" },
+  contradicted: { bg: "#fee2e2", fg: "#991b1b" },
+  inconclusive: { bg: "#fef3c7", fg: "#92400e" },
+  unassessed: { bg: "#f1f5f9", fg: "#334155" },
+};
+
+/** Builds a standalone vector figure SVG suitable for papers, slides, and Notion embeds. */
+export function buildStudyChartSvg({
+  view,
+  runs,
+  ko,
+}: {
+  readonly view: StudyView;
+  readonly runs: ReadonlyArray<ResearchStudyRun>;
+  readonly lowerIsBetter?: boolean | undefined;
+  readonly ko: boolean;
+}): string | null {
+  const m = view.material;
+  const { baseline, condition } = m.comparison;
+  const unit = baseline?.unit ?? condition?.unit ?? "";
+  const metric = baseline?.metric ?? condition?.metric ?? "";
+  const baseStats = measureStats(baseline);
+  const condStats = measureStats(condition);
+  const barParts =
+    baseline?.value != null && condition?.value != null
+      ? renderBarParts(
+          {
+            label: baseline.condition,
+            value: baseline.value,
+            stdDev: baseStats.stdDev,
+            samples: baseStats.samples,
+          },
+          {
+            label: condition.condition,
+            value: condition.value,
+            stdDev: condStats.stdDev,
+            samples: condStats.samples,
+          },
+          unit,
+        )
+      : null;
+  const progParts = runs.length >= 2 ? renderProgressionParts(runs) : null;
+  if (!barParts && !progParts) return null;
+
+  const canCompare =
+    view.comparable &&
+    m.comparison.compatible &&
+    baseline?.value != null &&
+    condition?.value != null &&
+    baseline.unit === condition.unit &&
+    baseline.metric === condition.metric &&
+    !m.checks.some((c) => c.status === "failed");
+  const delta =
+    canCompare && baseline?.value != null && condition?.value != null
+      ? changeLabel(baseline.value, condition.value, unit, ko)
+      : null;
+  const badge = assessmentLabel(view.assessment, ko);
+  const tone = assessmentTone[view.assessment];
+  const badgeW = Math.max(96, Math.min(280, badge.length * (ko ? 12 : 7.5) + 24));
+  const title = m.question.length > 62 ? `${m.question.slice(0, 61)}…` : m.question;
+
+  const width = 680;
+  let y = 84;
+  const sections: string[] = [];
+
+  if (barParts) {
+    sections.push(
+      `<text x="20" y="${y}" font-size="12" font-weight="600" fill="#475569">${ko ? "측정값 비교" : "Comparison"}</text>`,
+      `<g transform="translate(20, ${y + 6})">${barParts.body}</g>`,
+    );
+    y += barParts.height + 24;
+  }
+
+  if (progParts) {
+    if (barParts) {
+      sections.push(
+        `<line x1="20" y1="${y - 8}" x2="${width - 20}" y2="${y - 8}" stroke="#e2e8f0" />`,
+      );
+      y += 10;
+    }
+    sections.push(
+      `<text x="20" y="${y}" font-size="12" font-weight="600" fill="#475569">${ko ? "실행 추이" : "Run progression"}${unit ? ` (${escapeHtml(unit)})` : ""}</text>`,
+      `<g transform="translate(20, ${y + 8})">${progParts.body}</g>`,
+    );
+    y += progParts.height + 22;
+  }
+
+  const footerY = y + 6;
+  const totalH = footerY + 20;
+  const caption = ["ntpo", metric || null, view.proposal.target || null]
+    .filter((part): part is string => Boolean(part))
+    .join(" · ");
+
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${totalH}" width="${width}" height="${totalH}" role="img" aria-label="${escapeHtml(m.question)}" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">` +
+    `<rect x="0.5" y="0.5" width="${width - 1}" height="${totalH - 1}" rx="12" fill="#ffffff" stroke="#e2e8f0" />` +
+    `<text x="20" y="30" font-size="15" font-weight="700" fill="#0f172a">${escapeHtml(title)}</text>` +
+    `<rect x="20" y="42" width="${badgeW.toFixed(0)}" height="22" rx="11" fill="${tone.bg}" />` +
+    `<text x="${(20 + badgeW / 2).toFixed(1)}" y="57" text-anchor="middle" font-size="11.5" font-weight="600" fill="${tone.fg}">${escapeHtml(badge)}</text>` +
+    (delta
+      ? `<text x="${(32 + badgeW).toFixed(1)}" y="57" font-size="12.5" font-weight="700" fill="#0f172a">Δ ${escapeHtml(delta)}</text>`
+      : "") +
+    sections.join("") +
+    `<line x1="20" y1="${footerY - 12}" x2="${width - 20}" y2="${footerY - 12}" stroke="#f1f5f9" />` +
+    `<text x="20" y="${footerY + 4}" font-size="11" fill="#64748b">${escapeHtml(caption)}</text>` +
+    `</svg>`
+  );
 }
 
 export function buildStandaloneHtmlReport({
@@ -176,8 +310,16 @@ export function buildStandaloneHtmlReport({
   const unit = baseline?.unit ?? condition?.unit ?? "";
   const baseStats = measureStats(baseline);
   const condStats = measureStats(condition);
+  const canCompare =
+    view.comparable &&
+    m.comparison.compatible &&
+    baseline?.value != null &&
+    condition?.value != null &&
+    baseline.unit === condition.unit &&
+    baseline.metric === condition.metric &&
+    !m.checks.some((c) => c.status === "failed");
   const delta =
-    baseline?.value != null && condition?.value != null
+    canCompare && baseline?.value != null && condition?.value != null
       ? changeLabel(baseline.value, condition.value, unit, ko)
       : null;
 

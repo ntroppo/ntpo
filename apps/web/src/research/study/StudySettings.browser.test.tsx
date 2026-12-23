@@ -65,6 +65,7 @@ it("warns about insufficient budget before opening exact monetary amounts", asyn
   for (const amount of ["0.000001 USD", "0.010001 USD", "0.000005 USD", "0.009995 USD"]) {
     await expect.element(screen.getByText(amount, { exact: true })).toBeVisible();
   }
+  await expect.element(screen.getByRole("img", { name: "Budget utilization 100%" })).toBeVisible();
   await disclosure.click();
   await expect.element(screen.getByRole("alert")).toBeVisible();
 });

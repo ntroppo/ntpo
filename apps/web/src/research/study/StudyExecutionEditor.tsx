@@ -8,6 +8,7 @@ import { Textarea } from "~/components/ui/textarea";
 import { useResearchText } from "../i18n";
 import { DisclosureSummary } from "../ui";
 import { StudyHosts } from "./StudyHosts";
+import { StudyGuardrailHelper } from "./StudyGuardrailHelper";
 import { STUDY_TEMPLATES } from "./studyTemplates";
 import type { initialSetup } from "./setupDraft";
 
@@ -142,6 +143,7 @@ export function StudyExecutionEditor({
             />
           </Field>
         ))}
+        <StudyGuardrailHelper draft={draft} patch={patch} busy={busy} ko={ko} />
         <div className="grid min-w-0 gap-4 sm:grid-cols-3">
           <Field
             id={id + "samples"}

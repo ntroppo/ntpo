@@ -185,6 +185,125 @@ export function StudyComparison({
     crossDelta !== null && runA?.conditionValue != null && runA.conditionValue !== 0
       ? (crossDelta / Math.abs(runA.conditionValue)) * 100
       : null;
+  const chartBars =
+    same &&
+    runA?.baselineValue != null &&
+    runA?.conditionValue != null &&
+    runB?.baselineValue != null &&
+    runB?.conditionValue != null
+      ? ([
+          {
+            key: "a-base",
+            label: ko ? "기준 연구 · 기준선" : "Ref · baseline",
+            value: runA.baselineValue,
+            fillClass: "fill-muted-foreground/45",
+          },
+          {
+            key: "a-cond",
+            label: ko ? "기준 연구 · 실험" : "Ref · condition",
+            value: runA.conditionValue,
+            fillClass: "fill-info",
+          },
+          {
+            key: "b-base",
+            label: ko ? "비교 연구 · 기준선" : "Comp · baseline",
+            value: runB.baselineValue,
+            fillClass: "fill-muted-foreground/45",
+          },
+          {
+            key: "b-cond",
+            label: ko ? "비교 연구 · 실험" : "Comp · condition",
+            value: runB.conditionValue,
+            fillClass: "fill-primary",
+          },
+        ] as const)
+      : null;
+  const renderCrossChart = () => {
+    if (!chartBars) return null;
+    const unit = a.state.study?.metricUnit ?? "";
+    const metric = a.state.study?.metric ?? "";
+    const vals = chartBars.map((bar) => bar.value);
+    const min = Math.min(0, ...vals);
+    const max = Math.max(0, ...vals);
+    const span = max - min || 1;
+    const w = 640;
+    const labelW = 148;
+    const valueW = 120;
+    const plotW = w - labelW - valueW;
+    const rowH = 32;
+    const h = 18 + chartBars.length * rowH;
+    const toX = (v: number) => labelW + ((v - min) / span) * plotW;
+    const zeroX = toX(0);
+    return (
+      <figure
+        data-study="cross-comparison-chart"
+        className="mb-3 rounded-lg border border-border/70 bg-muted/20 p-3"
+      >
+        <figcaption className="mb-2 flex flex-wrap items-center justify-between gap-2 text-meta text-muted-foreground">
+          <span className="font-medium text-foreground">
+            {metric}
+            {unit ? ` (${unit})` : ""}
+          </span>
+          {crossDelta !== null && (
+            <span className="tabular-nums text-info-foreground">
+              {ko ? "실험값 차이" : "Condition Δ"}{" "}
+              <strong>
+                {crossDelta > 0 ? "+" : ""}
+                {Number(crossDelta.toPrecision(5))} {unit}
+                {crossPct !== null ? ` (${crossPct > 0 ? "+" : ""}${crossPct.toFixed(1)}%)` : ""}
+              </strong>
+            </span>
+          )}
+        </figcaption>
+        <svg
+          viewBox={`0 0 ${w} ${h}`}
+          role="img"
+          aria-label={
+            ko ? `${metric} 연구 간 비교 막대 차트` : `Cross-study bar chart for ${metric}`
+          }
+          className="h-auto w-full max-w-full"
+        >
+          <line x1={zeroX} y1={6} x2={zeroX} y2={h - 6} className="stroke-border" strokeWidth={1} />
+          {chartBars.map((bar, i) => {
+            const y = 10 + i * rowH;
+            const x1 = toX(Math.min(0, bar.value));
+            const x2 = toX(Math.max(0, bar.value));
+            const barW = Math.max(3, x2 - x1);
+            const valueText = `${Number(bar.value.toPrecision(5))}${unit && unit !== "%" ? ` ${unit}` : unit}`;
+            return (
+              <g key={bar.key}>
+                <text
+                  x={labelW - 10}
+                  y={y + 16}
+                  textAnchor="end"
+                  className="fill-muted-foreground text-xs"
+                >
+                  {bar.label}
+                </text>
+                <rect
+                  x={labelW}
+                  y={y + 2}
+                  width={plotW}
+                  height={20}
+                  rx={4}
+                  className="fill-muted/70"
+                />
+                <rect x={x1} y={y + 2} width={barW} height={20} rx={4} className={bar.fillClass} />
+                <text
+                  x={labelW + plotW + 10}
+                  y={y + 16}
+                  textAnchor="start"
+                  className="fill-foreground text-xs font-semibold tabular-nums"
+                >
+                  {valueText}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </figure>
+    );
+  };
   return (
     <section
       aria-label={ko ? "결과 비교" : "Compare results"}
@@ -271,6 +390,7 @@ export function StudyComparison({
             {ko ? "달라진 항목" : "Changed"} · {changes.join(" · ")}
           </p>
         )}
+        {renderCrossChart()}
         <div className="grid gap-3 sm:grid-cols-2">
           {pair.map((row) => {
             const info = studyInfo(row.state);

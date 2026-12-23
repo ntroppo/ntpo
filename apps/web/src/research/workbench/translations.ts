@@ -717,6 +717,9 @@ const english: Record<string, string> = {
   "가장 작은 값이에요.": "Smallest value",
   "막대에 커서나 초점을 두면 정확한 값을 볼 수 있어요.":
     "Hover or focus a bar to see its exact value.",
+  변화: "Change",
+  "수치 변경 {n}건": "{n} numeric changes",
+  "영향 받은 주장 {n}건": "{n} affected claims",
 };
 
 export function tr(label: string): string {

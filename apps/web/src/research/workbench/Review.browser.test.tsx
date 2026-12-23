@@ -309,16 +309,18 @@ it("retains offline comparisons, questions and plans and records a verdict only 
       .toBeVisible();
     await userEvent.keyboard("{Escape}");
     expect(write).not.toHaveBeenCalled();
-    await press("Reject");
-    const save = screen.getByRole("button", { name: "Save judgment" });
+    await press("Decide");
+    await dialog.getByRole("button", { name: "Reject", exact: true }).click();
+    const save = dialog.getByRole("button", { name: "Save judgment" });
     await expect.element(save).toBeDisabled();
-    await screen.getByRole("textbox", { name: "Reason for rejection" }).fill("Noise only");
+    await dialog.getByRole("textbox", { name: "Reason for rejection" }).fill("Noise only");
     await save.click();
     expect(write).toHaveBeenCalledWith(
       "claims.decide",
       { status: "rejected", reason: "Noise only", scope: "" },
       expect.any(Function),
     );
+    await userEvent.keyboard("{Escape}");
     write.mockClear();
     await press("Plan next experiment");
     await expect.element(page.getByRole("dialog", { name: "Plan next experiment" })).toBeVisible();
