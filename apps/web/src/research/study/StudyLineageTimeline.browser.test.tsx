@@ -70,6 +70,8 @@ it("renders runs, branches, and decisions in chronological order and inspects ru
     el.getAttribute("data-lineage-node"),
   );
   expect(kinds).toEqual(["run", "branch", "run", "keep"]);
+  await expect.element(screen.getByText("분기", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("채택", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("연결된 연구 2개")).toBeVisible();
   await screen.getByRole("button", { name: "보기" }).first().click();
   expect(onSelectRun).toHaveBeenCalledExactlyOnceWith(r1);

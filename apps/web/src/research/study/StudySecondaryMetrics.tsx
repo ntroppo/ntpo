@@ -101,52 +101,44 @@ export function StudySecondaryMetrics({
               </div>
 
               {(baseline != null || condition != null) && (
-                <svg
-                  aria-hidden
-                  viewBox="0 0 100 18"
-                  preserveAspectRatio="none"
-                  className="h-4.5 w-full overflow-visible"
-                >
-                  <rect x="0" y="2" width="100" height="5" rx="2" className="fill-muted/70" />
-                  {baseline != null && (
-                    <rect
-                      x={pct(Math.min(0, baseline))}
-                      y="2"
-                      width={Math.max(1, Math.abs(pct(baseline) - pct(0)))}
-                      height="5"
-                      rx="2"
-                      className="fill-muted-foreground/55"
-                    />
-                  )}
-                  <rect x="0" y="10" width="100" height="5" rx="2" className="fill-muted/70" />
-                  {condition != null && (
-                    <rect
-                      x={pct(Math.min(0, condition))}
-                      y="10"
-                      width={Math.max(1, Math.abs(pct(condition) - pct(0)))}
-                      height="5"
-                      rx="2"
-                      className={
-                        guardrail?.passed === false
-                          ? "fill-destructive"
-                          : guardrail?.passed === true
-                            ? "fill-success"
-                            : "fill-info"
-                      }
-                    />
-                  )}
+                <div aria-hidden className="relative h-4.5 w-full">
+                  <div className="grid h-full content-center gap-1">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted/70">
+                      {baseline != null && (
+                        <div
+                          className="h-full rounded-full bg-muted-foreground/55"
+                          style={{
+                            marginLeft: `${pct(Math.min(0, baseline))}%`,
+                            width: `${Math.max(1, Math.abs(pct(baseline) - pct(0)))}%`,
+                          }}
+                        />
+                      )}
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted/70">
+                      {condition != null && (
+                        <div
+                          className={`h-full rounded-full ${
+                            guardrail?.passed === false
+                              ? "bg-destructive"
+                              : guardrail?.passed === true
+                                ? "bg-success"
+                                : "bg-info"
+                          }`}
+                          style={{
+                            marginLeft: `${pct(Math.min(0, condition))}%`,
+                            width: `${Math.max(1, Math.abs(pct(condition) - pct(0)))}%`,
+                          }}
+                        />
+                      )}
+                    </div>
+                  </div>
                   {guardrail && (
-                    <line
-                      x1={pct(guardrail.threshold)}
-                      x2={pct(guardrail.threshold)}
-                      y1="0"
-                      y2="18"
-                      strokeDasharray="2 2"
-                      strokeWidth="1.2"
-                      className="stroke-foreground/75"
+                    <span
+                      className="pointer-events-none absolute inset-y-0 border-l-2 border-dashed border-foreground/75"
+                      style={{ left: `${pct(guardrail.threshold)}%` }}
                     />
                   )}
-                </svg>
+                </div>
               )}
             </article>
           );

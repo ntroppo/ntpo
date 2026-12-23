@@ -29,7 +29,7 @@ const entryLabel = (kind: ResearchStudyEntry["kind"], ko: boolean): string => {
     note: ["메모", "Note"],
     checkpoint: ["체크포인트", "Checkpoint"],
   };
-  return map[kind]?.[ko ? 1 : 0] ?? kind;
+  return map[kind]?.[ko ? 0 : 1] ?? kind;
 };
 
 export function StudyLineageTimeline({
