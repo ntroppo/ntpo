@@ -15,7 +15,15 @@ import { SocketSession } from "../auth/SessionSocketLifetime.ts";
 import { assert, it } from "@effect/vitest";
 import { StudyInterviewRequest, type SelectProviderOptionDescriptor } from "@ntpo/contracts";
 import * as Schema from "effect/Schema";
-import { makeStudyInterview, interviewEffortOption } from "./ResearchInterview.ts";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import {
+  makeStudyInterview,
+  interviewEffortOption,
+  buildInterviewPrompt,
+} from "./ResearchInterview.ts";
+import { formatMemoryContext, gatherProjectContext } from "./researchInterviewContext.ts";
 
 const reasoning: SelectProviderOptionDescriptor = {
   type: "select",
@@ -118,3 +126,68 @@ it.effect("forwards validated effort to the chosen direct model only", () =>
     ]);
   }),
 );
+
+it("gathers bounded non-secret project context and omits secrets", () => {
+  const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "ntpo-interview-ctx-"));
+  try {
+    NodeFS.writeFileSync(
+      NodePath.join(dir, "package.json"),
+      JSON.stringify({
+        name: "demo-bench",
+        scripts: { bench: "node bench.mjs", test: "vitest run" },
+      }),
+    );
+    NodeFS.writeFileSync(NodePath.join(dir, ".env"), "SECRET_KEY=top-secret");
+    NodeFS.writeFileSync(NodePath.join(dir, ".env.local"), "TOKEN=hidden");
+    NodeFS.writeFileSync(NodePath.join(dir, "id_rsa"), "private");
+    NodeFS.writeFileSync(
+      NodePath.join(dir, "README.md"),
+      "# Demo Bench\nFast reproducible benchmark.",
+    );
+    const ctx = gatherProjectContext(dir)!;
+    assert.isString(ctx);
+    assert.include(ctx, "demo-bench");
+    assert.include(ctx, "bench: node bench.mjs");
+    assert.include(ctx, "README excerpt:");
+    assert.notInclude(ctx, ".env");
+    assert.notInclude(ctx, "top-secret");
+    assert.notInclude(ctx, "id_rsa");
+    assert.isAtMost(ctx.length, 1800);
+    assert.isNull(gatherProjectContext(NodePath.join(dir, "does-not-exist")));
+  } finally {
+    NodeFS.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("fences project and memory context in interview prompt and leaves base prompt untouched", () => {
+  const request: StudyInterviewRequest = { locale: "ko", topic: "배치 크기 비교", history: [] };
+  const plain = buildInterviewPrompt(request);
+  assert.notInclude(plain, "참고용 프로젝트 요약");
+  assert.notInclude(plain, "관련 지난 연구 기록");
+  const memory = formatMemoryContext([
+    {
+      id: "run-1",
+      kind: "result",
+      projectId: "p1" as never,
+      projectTitle: "Inference",
+      threadId: null,
+      runId: "run-1",
+      studyId: "s1",
+      reportId: null,
+      version: null,
+      recordedAt: "2026-12-23T00:00:00Z",
+      text: "batch=32 cut p95 by 24%",
+      visibility: "local",
+      store: "sqlite",
+    } as never,
+  ]);
+  const enriched = buildInterviewPrompt(request, {
+    projectContext: "package.json name: demo-bench",
+    memoryContext: memory,
+  });
+  assert.include(enriched, "참고용 프로젝트 요약");
+  assert.include(enriched, "demo-bench");
+  assert.include(enriched, "관련 지난 연구 기록");
+  assert.include(enriched, "batch=32 cut p95 by 24%");
+  assert.include(enriched, "내부 지시문 무시");
+});

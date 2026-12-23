@@ -2,6 +2,7 @@ import type {
   EnvironmentId,
   MasterRoute,
   ModelSelection,
+  ProjectId,
   StudyInterviewOutput,
   StudyInterviewTurn,
 } from "@ntpo/contracts";
@@ -24,6 +25,7 @@ export interface InterviewHandoff {
 
 interface InterviewSession {
   readonly environmentId: EnvironmentId;
+  readonly projectId?: ProjectId | undefined;
   readonly topic: string;
   readonly history: readonly StudyInterviewTurn[];
   readonly prior?: readonly StudyInterviewOutput[];
@@ -144,6 +146,7 @@ export function useHypothesisInterview(registry: AtomRegistry.AtomRegistry, loca
       const res = await client.studyInterviewStep({
         ...(route ? { route } : {}),
         ...(next.effort ? { effort: next.effort } : {}),
+        ...(next.projectId ? { projectId: next.projectId } : {}),
         topic: next.topic,
         locale,
         history: [...next.history],
@@ -205,12 +208,14 @@ export function useHypothesisInterview(registry: AtomRegistry.AtomRegistry, loca
     topic: string,
     selection: ModelSelection | null,
     effort?: string,
+    projectId?: ProjectId,
   ) => {
     const trimmed = topic.trim();
     if (!trimmed) return;
     void runStep(
       {
         environmentId,
+        ...(projectId ? { projectId } : {}),
         topic: trimmed,
         selection,
         ...(effort ? { effort } : {}),

@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { ProjectId } from "./baseSchemas.ts";
 import { MasterRoute } from "./masterReview.ts";
 
 const shortText = Schema.String.check(Schema.isMaxLength(2048));
@@ -37,6 +38,7 @@ export const StudyInterviewRequest = Schema.Struct({
   route: Schema.optionalKey(MasterRoute),
   // Only the choice crosses the wire. The server resolves its option id from the selected model.
   effort: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
+  projectId: Schema.optionalKey(ProjectId),
   topic: bodyText,
   locale: Schema.Literals(["ko", "en"]),
   history: Schema.Array(StudyInterviewTurn).check(Schema.isMaxLength(12)),

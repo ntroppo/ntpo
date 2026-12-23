@@ -350,7 +350,7 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
     const topic = question.trim();
     morphInterview(() => {
       setErrorMessage(null);
-      interview.begin(environmentId, topic, model, homeModel.effort);
+      interview.begin(environmentId, topic, model, homeModel.effort, chosen?.id);
     });
   };
   const finishInterview = (handoff: InterviewHandoff) => {
