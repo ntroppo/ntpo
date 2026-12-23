@@ -1,5 +1,6 @@
 import { metricLabel } from "../i18n";
 import { nextExperimentRequest, nextExperimentQuestion } from "../study/nextExperiment";
+import { metricChange } from "../study/studyStats";
 import { Button } from "~/components/ui/button";
 import { ArrowRightIcon } from "~/components/solar";
 import { createContext, type ReactNode } from "react";
@@ -73,20 +74,24 @@ function measurement(pair: NonNullable<ReturnType<typeof comparablePair>>) {
 }
 
 export function resultChange(pair: ReturnType<typeof comparablePair>, ko: boolean) {
-  if (!pair) return null;
-  const points = pair.unit === "%";
-  if (!points && pair.from === 0) return null;
-  const difference = pair.to - pair.from;
-  const delta = points ? difference : (difference / Math.abs(pair.from)) * 100;
-  if (!Number.isFinite(delta)) return null;
-  // Suppress floating-point noise in percentage points. Keep small relative changes visible.
-  const amount = points
-    ? Number(delta.toPrecision(12))
-    : Math.abs(delta) < 1
-      ? Number(delta.toPrecision(2))
-      : Number(delta.toFixed(1));
-  const unit = points ? (ko ? " %p" : " pp") : "%";
-  return { amount, label: (amount > 0 ? "+" : "") + amount + unit };
+  return pair ? metricChange(pair.from, pair.to, pair.unit, ko) : null;
+}
+
+/** Completed runs of the current study that measure the same thing, newest first. */
+export function comparableRuns(view: StudyView, state: ResearchStudyState) {
+  const pair = comparablePair(view);
+  const { study, runs } = state;
+  if (!pair || !study || study.metric !== pair.metric || study.metricUnit !== pair.unit) return [];
+  return runs
+    .filter(
+      (r) =>
+        r.studyId === study.studyId &&
+        r.status === "completed" &&
+        (r.unit ?? study.metricUnit) === pair.unit &&
+        Number.isFinite(r.baselineValue) &&
+        Number.isFinite(r.conditionValue),
+    )
+    .toSorted((a, b) => b.startedAt - a.startedAt);
 }
 
 function buildNextRoundPrompt(view: StudyView, state: ResearchStudyState, ko: boolean) {
@@ -145,6 +150,7 @@ export function ResultSummary({
   reading,
   limits,
   suggestion,
+  actions,
 }: {
   view: StudyView;
   ko: boolean;
@@ -155,6 +161,7 @@ export function ResultSummary({
   reading?: ReactNode;
   limits?: ReactNode;
   suggestion?: ReactNode;
+  actions?: ReactNode;
 }) {
   const { checks, synthetic } = view.material;
   const passed = checks.filter((c) => c.status === "passed").length;
@@ -246,7 +253,10 @@ export function ResultSummary({
           aria-label={ko ? "근거" : "Evidence"}
           className="grid min-w-0 gap-2 border-t border-border pt-4"
         >
-          <h4 className="text-section font-semibold">{ko ? "근거" : "Evidence"}</h4>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <h4 className="text-section font-semibold">{ko ? "근거" : "Evidence"}</h4>
+            {actions}
+          </div>
           {children}
         </section>
       )}
