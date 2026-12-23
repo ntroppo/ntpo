@@ -6,15 +6,23 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
+import { Button } from "~/components/ui/button";
 import { ChoiceSelect } from "~/components/ui/choice-select";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { ChevronRightIcon } from "~/components/solar";
 import type { DocumentData } from "../../../../../packages/research-workbench-core/src/model";
 import type { Brief } from "../../../../../packages/research-workbench-core/src/tableBrief";
+import { downloadBlob } from "../crit/studyReportExport";
 import type { Run } from "./client";
 import type { Entry } from "./reportView";
 import { tr } from "./translations";
-import { compact, soleBaseline, SparkBars, WorkbenchSvgChart } from "./WorkbenchSvgChart";
+import {
+  buildWorkbenchChartSvg,
+  compact,
+  soleBaseline,
+  SparkBars,
+  WorkbenchSvgChart,
+} from "./WorkbenchSvgChart";
 
 const meanTime =
   /^(?:e2e_)?(?:mean|avg|average)(?:_time|_latency)?_(?:ms|s|us|ns)$|(?:^|_)(?:time|latency)_(?:avg|mean)(?:_|$)|평균.*시간/iu;
@@ -193,6 +201,7 @@ function Measurements({
 }) {
   const [metric, setMetric] = useState("");
   const [group, setGroup] = useState("");
+  const [savedSvg, setSavedSvg] = useState(false);
   const options = summary.metrics.map((m, index) => ({
     value: String(index),
     label: description(m.name),
@@ -251,10 +260,41 @@ function Measurements({
           <Summary points={points} unit={unit} time={time} extremes={extremes} />
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-3 text-meta text-muted-foreground">
-              <span className="wrap-anywhere">
-                {extremes ? tr("전체 행의 최솟값과 최댓값") : selected.name}
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="wrap-anywhere">
+                  {extremes ? tr("전체 행의 최솟값과 최댓값") : selected.name}
+                </span>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost-muted"
+                  onClick={() => {
+                    const chartTitle = extremes ? tr("전체 행의 최솟값과 최댓값") : selected.name;
+                    const svg = buildWorkbenchChartSvg({
+                      title: chartTitle,
+                      chart: {
+                        file,
+                        label: selected.name,
+                        column: selected.column,
+                        points,
+                      },
+                      unit,
+                    });
+                    const slug =
+                      selected.name
+                        .toLowerCase()
+                        .replace(/[^a-z0-9가-힣]+/gu, "-")
+                        .replace(/^-+|-+$/gu, "")
+                        .slice(0, 40) || "chart";
+                    downloadBlob(svg, `${slug}.svg`, "image/svg+xml;charset=utf-8");
+                    setSavedSvg(true);
+                    window.setTimeout(() => setSavedSvg(false), 2000);
+                  }}
+                >
+                  {savedSvg ? tr("SVG 저장됨") : tr("SVG 저장")}
+                </Button>
               </span>
-              <span>{unit}</span>
+              {unit && <span>{unit}</span>}
             </div>
             <Bars
               chart={{

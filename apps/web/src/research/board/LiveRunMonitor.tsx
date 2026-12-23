@@ -21,6 +21,42 @@ import { confirmedRunning } from "../home/studyActivity";
 import { useResearchLocale, useResearchText } from "../i18n";
 import { LiveMeasurements } from "./LiveMeasurements";
 
+/** Estimates remaining wall time in the current step from completed sample pace. */
+export function estimateRemainingMs(
+  stepElapsedMs: number,
+  completedSamples: number,
+  totalSamples: number,
+): { perSampleMs: number; remainingMs: number } | null {
+  if (
+    !Number.isFinite(stepElapsedMs) ||
+    stepElapsedMs <= 0 ||
+    !Number.isFinite(completedSamples) ||
+    !Number.isFinite(totalSamples) ||
+    completedSamples <= 0 ||
+    completedSamples >= totalSamples
+  )
+    return null;
+  const perSampleMs = stepElapsedMs / completedSamples;
+  return { perSampleMs, remainingMs: perSampleMs * (totalSamples - completedSamples) };
+}
+
+/** Formats milliseconds into a compact human-readable duration. */
+export function formatCompactDuration(ms: number, ko: boolean): string {
+  if (!Number.isFinite(ms) || ms < 1000) return ko ? "<1초" : "<1s";
+  const totalSec = Math.round(ms / 1000);
+  if (totalSec < 60) return ko ? `${totalSec}초` : `${totalSec}s`;
+  const totalMin = Math.floor(totalSec / 60);
+  const remSec = totalSec % 60;
+  if (totalMin < 60) {
+    if (remSec === 0) return ko ? `${totalMin}분` : `${totalMin}m`;
+    return ko ? `${totalMin}분 ${remSec}초` : `${totalMin}m ${remSec}s`;
+  }
+  const hours = Math.floor(totalMin / 60);
+  const remMin = totalMin % 60;
+  if (remMin === 0) return ko ? `${hours}시간` : `${hours}h`;
+  return ko ? `${hours}시간 ${remMin}분` : `${hours}h ${remMin}m`;
+}
+
 function Elapsed({ elapsed }: { elapsed: number }) {
   const [duration, tick] = useState(elapsed);
   // oxlint-disable-next-line ntpo/react-effect-budget -- Only a mounted active step needs the one-second clock.
@@ -71,6 +107,14 @@ function RunProgress({
     ko ? "판정 · 보고서" : "Review & report",
   ];
   const step = progress.reviewing ? names.length : progress.currentStep;
+  const eta =
+    !progress.reviewing && progress.stepElapsedMs != null
+      ? estimateRemainingMs(
+          progress.stepElapsedMs,
+          progress.completedSamples,
+          progress.totalSamples,
+        )
+      : null;
   return (
     <div className="grid gap-3">
       <ol className="grid auto-cols-fr grid-flow-col gap-1.5 text-center text-detail">
@@ -115,6 +159,13 @@ function RunProgress({
             <span>
               {ko ? "단계 경과" : "Step time"}{" "}
               <Elapsed key={step + "-" + progress.stepElapsedMs} elapsed={progress.stepElapsedMs} />
+            </span>
+          )}
+          {eta && (
+            <span data-run-eta className="w-full text-meta text-muted-foreground">
+              {ko
+                ? `예상 남은 시간 ~${formatCompactDuration(eta.remainingMs, true)} (샘플당 ~${formatCompactDuration(eta.perSampleMs, true)})`
+                : `Est. remaining ~${formatCompactDuration(eta.remainingMs, false)} (~${formatCompactDuration(eta.perSampleMs, false)}/sample)`}
             </span>
           )}
         </div>

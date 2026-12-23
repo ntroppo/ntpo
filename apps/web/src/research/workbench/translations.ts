@@ -720,6 +720,8 @@ const english: Record<string, string> = {
   변화: "Change",
   "수치 변경 {n}건": "{n} numeric changes",
   "영향 받은 주장 {n}건": "{n} affected claims",
+  "SVG 저장": "Save SVG",
+  "SVG 저장됨": "SVG saved",
 };
 
 export function tr(label: string): string {

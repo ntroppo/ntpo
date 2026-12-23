@@ -6,15 +6,82 @@ import type {
 } from "@ntpo/contracts";
 import { useState } from "react";
 import { LoadingText } from "~/components/micro/loading";
+import { Button } from "~/components/ui/button";
 import { ChoiceSelect } from "~/components/ui/choice-select";
 import { useResearchResource } from "../context";
 import { useResearchLocale, useResearchText } from "../i18n";
 import { ResearchFailureNotice } from "../ui";
 
-interface DiffLine {
+export interface DiffLine {
   readonly id: string;
   readonly kind: "same" | "add" | "del";
   readonly text: string;
+}
+
+export type CollapsedDiffItem =
+  | DiffLine
+  | { readonly id: string; readonly kind: "skip"; readonly count: number };
+
+/** Collapses long unchanged stretches while preserving ±context lines around every edit. */
+export function collapseUnchangedLines(
+  lines: ReadonlyArray<DiffLine>,
+  context = 3,
+): ReadonlyArray<CollapsedDiffItem> {
+  const hasChange = lines.some((l) => l.kind !== "same");
+  if (!hasChange) return lines;
+  const keep = new Uint8Array(lines.length);
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i]?.kind !== "same") {
+      const start = Math.max(0, i - context);
+      const end = Math.min(lines.length - 1, i + context);
+      for (let j = start; j <= end; j++) keep[j] = 1;
+    }
+  }
+  const out: CollapsedDiffItem[] = [];
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i];
+    if (!line || keep[i] === 1) {
+      if (line) out.push(line);
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < lines.length && keep[j] === 0) j++;
+    const runLen = j - i;
+    if (runLen <= 2) {
+      for (let k = i; k < j; k++) {
+        const entry = lines[k];
+        if (entry) out.push(entry);
+      }
+    } else {
+      out.push({ id: `skip-${i}`, kind: "skip", count: runLen });
+    }
+    i = j;
+  }
+  return out;
+}
+
+/** Collects up to 4 deduplicated Markdown heading titles that contain edits. */
+export function extractChangedSections(
+  lines: ReadonlyArray<DiffLine>,
+  limit = 4,
+): ReadonlyArray<string> {
+  const seen = new Set<string>();
+  const sections: string[] = [];
+  let heading: string | null = null;
+  for (const line of lines) {
+    const match = /^ {0,3}#{1,6}[ \t]+(.+?)[ \t]*$/u.exec(line.text);
+    if (match?.[1] && line.kind !== "del") {
+      const clean = match[1].trim();
+      heading = clean.length > 48 ? `${clean.slice(0, 47)}…` : clean;
+    }
+    if (line.kind !== "same" && heading && !seen.has(heading)) {
+      seen.add(heading);
+      sections.push(heading);
+      if (sections.length >= limit) break;
+    }
+  }
+  return sections;
 }
 
 function diffLines(beforeText: string, afterText: string): ReadonlyArray<DiffLine> {
@@ -96,6 +163,7 @@ export function ReportRevisionDiff(props: {
 
   const [leftVersion, setLeftVersion] = useState(defaultLeft);
   const [rightVersion, setRightVersion] = useState(defaultRight);
+  const [changesOnly, setChangesOnly] = useState(true);
 
   const leftDoc = useResearchResource<ResearchReportDocument>(
     `diff:${props.reportId}:${leftVersion}`,
@@ -112,6 +180,11 @@ export function ReportRevisionDiff(props: {
       : [];
   const added = lines.filter((l) => l.kind === "add").length;
   const removed = lines.filter((l) => l.kind === "del").length;
+  const collapsed = collapseUnchangedLines(lines, 3);
+  const hasSkips = collapsed.some((item) => item.kind === "skip");
+  const changedSections = added > 0 || removed > 0 ? extractChangedSections(lines) : [];
+  const displayLines: ReadonlyArray<CollapsedDiffItem> =
+    changesOnly && hasSkips ? collapsed : lines;
 
   return (
     <section
@@ -134,11 +207,38 @@ export function ReportRevisionDiff(props: {
           options={versions.map((v) => ({ value: String(v.version), label: v.label }))}
           onValueChange={(v) => setRightVersion(Number(v))}
         />
+        {hasSkips && (
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            aria-pressed={changesOnly}
+            onClick={() => setChangesOnly((prev) => !prev)}
+          >
+            {changesOnly ? (ko ? "전체 보기" : "Full diff") : ko ? "변경 부분만" : "Changes only"}
+          </Button>
+        )}
         <span className="ml-auto tabular-nums text-muted-foreground">
           <span className="text-success-foreground">+{added}</span>{" "}
           <span className="text-destructive-foreground">-{removed}</span>
         </span>
       </div>
+      {changedSections.length > 0 && (
+        <div
+          data-report="changed-sections"
+          className="flex flex-wrap items-center gap-1.5 text-meta text-muted-foreground"
+        >
+          <span>{ko ? "변경된 섹션" : "Changed sections"}</span>
+          {changedSections.map((title) => (
+            <span
+              key={title}
+              className="rounded-sm border border-border/70 bg-muted/40 px-1.5 py-0.5 text-foreground"
+            >
+              {title}
+            </span>
+          ))}
+        </div>
+      )}
       <ResearchFailureNotice failure={leftDoc.failure} onRetry={() => void leftDoc.refresh()} />
       <ResearchFailureNotice failure={rightDoc.failure} onRetry={() => void rightDoc.refresh()} />
       {leftDoc.loading || rightDoc.loading ? (
@@ -149,23 +249,34 @@ export function ReportRevisionDiff(props: {
         </p>
       ) : (
         <div className="max-h-96 overflow-auto rounded border bg-background font-mono text-2xs leading-relaxed">
-          {lines.map((line) => (
-            <div
-              key={line.id}
-              className={
-                line.kind === "add"
-                  ? "bg-success/10 px-2 text-success-foreground whitespace-pre-wrap wrap-anywhere"
-                  : line.kind === "del"
-                    ? "bg-destructive/10 px-2 text-destructive-foreground whitespace-pre-wrap wrap-anywhere"
-                    : "px-2 text-muted-foreground whitespace-pre-wrap wrap-anywhere"
-              }
-            >
-              <span className="mr-2 inline-block w-3 select-none">
-                {line.kind === "add" ? "+" : line.kind === "del" ? "-" : " "}
-              </span>
-              {line.text || " "}
-            </div>
-          ))}
+          {displayLines.map((line) =>
+            line.kind === "skip" ? (
+              <div
+                key={line.id}
+                data-diff-skip={line.count}
+                className="select-none bg-muted/40 py-0.5 text-center text-muted-foreground"
+              >
+                … {line.count}
+                {ko ? "줄 생략" : " unchanged lines"}
+              </div>
+            ) : (
+              <div
+                key={line.id}
+                className={
+                  line.kind === "add"
+                    ? "bg-success/10 px-2 text-success-foreground whitespace-pre-wrap wrap-anywhere"
+                    : line.kind === "del"
+                      ? "bg-destructive/10 px-2 text-destructive-foreground whitespace-pre-wrap wrap-anywhere"
+                      : "px-2 text-muted-foreground whitespace-pre-wrap wrap-anywhere"
+                }
+              >
+                <span className="mr-2 inline-block w-3 select-none">
+                  {line.kind === "add" ? "+" : line.kind === "del" ? "-" : " "}
+                </span>
+                {line.text || " "}
+              </div>
+            ),
+          )}
         </div>
       )}
     </section>

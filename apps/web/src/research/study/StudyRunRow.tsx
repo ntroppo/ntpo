@@ -1,8 +1,10 @@
 import type { ResearchStudyRun } from "@ntpo/contracts";
 import { MetricText } from "../MetricText";
 import { Button } from "~/components/ui/button";
+import { formatCompactDuration } from "../board/LiveRunMonitor";
 import { useResearchLocale, useResearchText } from "../i18n";
 import { DisclosureSummary } from "../ui";
+import { changeLabel } from "./studyStats";
 
 const CHECK_TONE = {
   passed: "text-emerald-700 dark:text-emerald-300",
@@ -43,6 +45,18 @@ export function StudyRunRow(props: {
         <MetricText unit={run.unit ?? undefined}>{`${measured} ${run.unit ?? ""}`}</MetricText>
       </span>
     );
+  const ko = locale === "ko";
+  const durationLabel =
+    run.startedAt != null && run.finishedAt != null && run.finishedAt > run.startedAt
+      ? formatCompactDuration(run.finishedAt - run.startedAt, ko)
+      : null;
+  const runDelta =
+    run.status === "completed" &&
+    run.baselineValue != null &&
+    run.conditionValue != null &&
+    !(run.checks ?? []).some((c) => c.status === "failed")
+      ? changeLabel(run.baselineValue, run.conditionValue, run.unit ?? "", ko)
+      : null;
   return (
     <div
       lang={locale}
@@ -63,6 +77,22 @@ export function StudyRunRow(props: {
         {value(text.studyStepBaseline, run.baselineValue)}
         {value(run.conditionLabel, run.conditionValue)}
         {value(text.studyStepFollowUp, run.followUpValue)}
+        {runDelta !== null && (
+          <span
+            data-run-delta
+            className="rounded-sm bg-info/10 px-1.5 py-0.5 text-xs font-medium tabular-nums text-info-foreground"
+          >
+            Δ {runDelta}
+          </span>
+        )}
+        {durationLabel && (
+          <span
+            data-run-duration
+            className="rounded-sm bg-muted px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground"
+          >
+            {durationLabel}
+          </span>
+        )}
         <span className="flex-1" />
         {run.spent !== undefined && run.reserved !== undefined ? (
           <span className="text-muted-foreground tabular-nums">

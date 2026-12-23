@@ -252,3 +252,83 @@ export function SparkBars({ points }: { points: readonly { value: number; accent
     </svg>
   );
 }
+
+function escapeXml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+/** Builds a standalone vector SVG export for a workbench figure bar chart. */
+export function buildWorkbenchChartSvg({
+  title,
+  chart,
+  unit = "",
+}: {
+  title: string;
+  chart: Chart;
+  unit?: string | undefined;
+}): string {
+  const { points } = chart;
+  const scale = linearScale(points.map((p) => p.value));
+  const w = 640;
+  const labelW = 160;
+  const valueW = 120;
+  const plotW = w - labelW - valueW;
+  const rowH = 30;
+  const topY = 58;
+  const chartH = Math.max(rowH, points.length * rowH);
+  const footerY = topY + chartH + 20;
+  const totalH = footerY + 20;
+  const toX = (value: number) => labelW + (scale.at(value) / 100) * plotW;
+  const zeroX = toX(0);
+
+  const ticks = labelledTicks(scale)
+    .map(
+      (tick) =>
+        `<line x1="${toX(tick).toFixed(1)}" y1="${topY - 4}" x2="${toX(tick).toFixed(1)}" y2="${topY + chartH}" stroke="#e2e8f0" stroke-dasharray="2 2" />` +
+        `<text x="${toX(tick).toFixed(1)}" y="${topY - 10}" text-anchor="middle" font-size="10.5" fill="#64748b">${escapeXml(tickLabel(tick))}</text>`,
+    )
+    .join("");
+
+  const rows = points
+    .map((pt, i) => {
+      const y = topY + i * rowH;
+      const x1 = toX(Math.min(0, pt.value));
+      const x2 = toX(Math.max(0, pt.value));
+      const barW = Math.max(2, x2 - x1);
+      const fill = pt.value < 0 ? "#d97706" : pt.accent ? "#2563eb" : "#64748b";
+      const label = pt.label.length > 22 ? `${pt.label.slice(0, 21)}…` : pt.label;
+      const valueText = [compact(pt.value), unit].filter(Boolean).join(unit === "%" ? "" : " ");
+      return (
+        `<text x="${labelW - 10}" y="${y + 18}" text-anchor="end" font-size="12" fill="#334155">${escapeXml(label)}</text>` +
+        `<rect x="${labelW}" y="${y + 6}" width="${plotW}" height="16" rx="3" fill="#f1f5f9" />` +
+        `<rect x="${x1.toFixed(1)}" y="${y + 6}" width="${barW.toFixed(1)}" height="16" rx="3" fill="${fill}" />` +
+        `<text x="${labelW + plotW + 10}" y="${y + 18}" text-anchor="start" font-size="12" font-weight="600" fill="#0f172a">${escapeXml(valueText)}</text>`
+      );
+    })
+    .join("");
+
+  const safeTitle = title.length > 56 ? `${title.slice(0, 55)}…` : title;
+  const caption = ["ntpo", chart.file || null].filter((p): p is string => Boolean(p)).join(" · ");
+
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${totalH}" width="${w}" height="${totalH}" role="img" aria-label="${escapeXml(title)}" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">` +
+    `<rect x="0.5" y="0.5" width="${w - 1}" height="${totalH - 1}" rx="12" fill="#ffffff" stroke="#e2e8f0" />` +
+    `<text x="20" y="28" font-size="14" font-weight="700" fill="#0f172a">${escapeXml(safeTitle)}</text>` +
+    (unit
+      ? `<text x="${w - 20}" y="28" text-anchor="end" font-size="12" fill="#64748b">${escapeXml(unit)}</text>`
+      : "") +
+    ticks +
+    (scale.signed
+      ? `<line x1="${zeroX.toFixed(1)}" y1="${topY - 4}" x2="${zeroX.toFixed(1)}" y2="${topY + chartH}" stroke="#94a3b8" stroke-width="1.2" />`
+      : "") +
+    rows +
+    `<line x1="20" y1="${footerY - 10}" x2="${w - 20}" y2="${footerY - 10}" stroke="#f1f5f9" />` +
+    `<text x="20" y="${footerY + 5}" font-size="11" fill="#64748b">${escapeXml(caption)}</text>` +
+    `</svg>`
+  );
+}
