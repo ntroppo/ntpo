@@ -1,6 +1,7 @@
 import type { ResearchStudyEntry, ResearchStudyRun, ResearchStudyState } from "@ntpo/contracts";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { useResearchText } from "../i18n";
 import { changeLabel, formatNum, trendOf } from "./studyStats";
 
 type TimelineNode =
@@ -41,6 +42,7 @@ export function StudyLineageTimeline({
   readonly ko: boolean;
   readonly onSelectRun?: ((run: ResearchStudyRun) => void) | undefined;
 }) {
+  const text = useResearchText();
   const lowerIsBetter =
     state.study?.metricDirection === "lower_is_better"
       ? true
@@ -82,7 +84,9 @@ export function StudyLineageTimeline({
         </h4>
         {related.length > 0 && (
           <Badge variant="secondary">
-            {ko ? `연결된 연구 ${related.length}개` : `${related.length} linked studies`}
+            {ko
+              ? `연결된 연구 ${related.length}개`
+              : `${related.length} linked ${related.length === 1 ? "study" : "studies"}`}
           </Badge>
         )}
       </div>
@@ -92,11 +96,15 @@ export function StudyLineageTimeline({
           if (node.kind === "run") {
             const { run } = node;
             const { baselineValue, conditionValue } = run;
-            const hasPair = baselineValue != null && conditionValue != null;
-            const trend =
-              hasPair && run.status === "completed"
-                ? trendOf(baselineValue, conditionValue, lowerIsBetter)
-                : "neutral";
+            // Failed or missing checks make the pair incomparable, as in the report.
+            const hasPair =
+              run.status === "completed" &&
+              baselineValue != null &&
+              conditionValue != null &&
+              (run.checks ?? []).every((check) => check.status === "passed");
+            const trend = hasPair
+              ? trendOf(baselineValue, conditionValue, lowerIsBetter)
+              : "neutral";
             const delta = hasPair
               ? changeLabel(baselineValue, conditionValue, run.unit ?? unit, ko)
               : null;
@@ -118,7 +126,7 @@ export function StudyLineageTimeline({
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-semibold">{run.conditionLabel}</span>
-                      <Badge variant="outline">{run.status}</Badge>
+                      <Badge variant="outline">{text.studyRunStatus[run.status]}</Badge>
                     </div>
                     <p className="text-meta text-muted-foreground">
                       {run.baselineValue != null ? formatNum(run.baselineValue) : "-"}

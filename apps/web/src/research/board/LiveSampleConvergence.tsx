@@ -101,7 +101,7 @@ export function LiveSampleConvergence({
         >
           {formatNum(minVal)}
         </text>
-        {base.length >= 2 && (
+        {base.length > 0 && (
           <g>
             <line
               x1={left}
@@ -135,7 +135,7 @@ export function LiveSampleConvergence({
             ))}
           </g>
         )}
-        {cond.length >= 2 && (
+        {cond.length > 0 && (
           <g>
             <line
               x1={left}

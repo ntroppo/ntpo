@@ -5,6 +5,7 @@ import {
   collectSecondaryMetrics,
   finiteOrNull,
   NUMBER,
+  rounded,
   summarizeNumbers,
   type SecondaryMetric,
 } from "./secondaryMetrics.ts";
@@ -100,8 +101,8 @@ export const studyChecksKit = (
         ? rec["samples"].filter((v): v is number => typeof v === "number" && Number.isFinite(v))
         : [];
       if (samples.length > 0) {
-        const { mean } = summarizeNumbers(samples);
-        return { value: mean, unit, samples };
+        const mean = finiteOrNull(summarizeNumbers(samples).mean);
+        return mean === null ? null : { value: mean, unit, samples };
       }
       if (typeof rec["value"] === "number" && Number.isFinite(rec["value"])) {
         return { value: rec["value"], unit, samples: [rec["value"]] };
@@ -290,7 +291,8 @@ export const studyChecksKit = (
     se: number | null,
   ): StudyMaterial["proposedAssessment"] => {
     if (baseline === null || condition === null) return "unassessed";
-    if (baseline === condition || withinNoise(baseline, condition, se)) return "inconclusive";
+    if (rounded(baseline) === rounded(condition) || withinNoise(baseline, condition, se))
+      return "inconclusive";
     const better = direction === "lower_is_better" ? condition < baseline : condition > baseline;
     return better ? "supported" : "contradicted";
   };
@@ -418,6 +420,10 @@ export const studyChecksKit = (
         )
       : null;
 
+  // Six decimals would print a real difference in a tiny metric as zero.
+  const shownDelta = (delta: number) =>
+    Number(Math.abs(delta) < 0.001 ? delta.toPrecision(4) : delta.toFixed(6));
+
   const buildMaterial = (
     facts: RunFacts,
     status: ChainStatus,
@@ -502,7 +508,8 @@ export const studyChecksKit = (
     ) => ({
       condition,
       metric: facts.metric,
-      unit,
+      // A program prints its own unit, and report text rejects control characters and brackets.
+      unit: clean(unit, "unit"),
       value,
       evaluator: sharedEvaluator,
       inputVersion,
@@ -542,7 +549,9 @@ export const studyChecksKit = (
           : "unknown";
     const delta =
       evaluation.baseline !== null && evaluation.condition !== null
-        ? evaluation.condition - evaluation.baseline
+        ? rounded(evaluation.condition) === rounded(evaluation.baseline)
+          ? 0
+          : evaluation.condition - evaluation.baseline
         : null;
     const interpretation =
       evaluation.outcome !== "completed"
@@ -554,7 +563,7 @@ export const studyChecksKit = (
               facts.conditionLabel,
               evaluation.condition,
               facts.metricUnit,
-              Number(delta.toFixed(6)),
+              shownDelta(delta),
             );
     const se = standardError(
       facts.samples ?? 1,
@@ -571,7 +580,7 @@ export const studyChecksKit = (
       copy.enforcement,
       violated.length > 0 ? copy.guardrailFailed(violated.join(", ")) : null,
       noisy && delta !== null
-        ? copy.withinNoise(Number(delta.toFixed(6)), Number(se.toPrecision(3)))
+        ? copy.withinNoise(shownDelta(delta), Number(se.toPrecision(3)))
         : null,
       facts.workspaceMode === "worktree" && status.sourceDirty
         ? copy.worktreeDirty(status.sourceDirty)

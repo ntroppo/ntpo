@@ -39,7 +39,9 @@ export function reportFiles(doc: ResearchReportDocument) {
       ].join("\n");
     }
     const primaryCol = rows[0]?.metric || "value";
-    const secCols = secondary.map((s) => s.metric);
+    // A guardrail on the primary metric repeats it, and a second column would share its name.
+    const extra = secondary.filter((s) => s.metric !== primaryCol);
+    const secCols = extra.map((s) => s.metric);
     const header = [
       "role",
       "condition",
@@ -60,16 +62,14 @@ export function reportFiles(doc: ResearchReportDocument) {
             "summary",
             "",
             quote(m.unit),
-            ...secondary.map((s) =>
-              m.role === "baseline" ? (s.baseline ?? "") : (s.condition ?? ""),
-            ),
+            ...extra.map((s) => (m.role === "baseline" ? (s.baseline ?? "") : (s.condition ?? ""))),
           ].join(","),
         );
         continue;
       }
       sampleValues.forEach((sampleVal, idx) => {
         const isFirst = idx === 0;
-        const secValues = secondary.map((s) =>
+        const secValues = extra.map((s) =>
           isFirst ? (m.role === "baseline" ? (s.baseline ?? "") : (s.condition ?? "")) : "",
         );
         dataLines.push(
@@ -99,15 +99,13 @@ export function reportFiles(doc: ResearchReportDocument) {
       [];
     let record = 2;
     for (const m of rows) {
-      const count =
-        m.samples && m.samples.length >= 2 ? m.samples.length : m.value !== null ? 1 : 1;
-      if (m.value !== null) {
-        out.push({
-          source: { file: "measurements.csv", record, column: metricCol },
-          value: m.value,
-        });
+      // The importer rejects a metric whose value differs from its cell, and no cell holds the mean.
+      const values = m.samples && m.samples.length >= 2 ? m.samples : [m.value];
+      for (const value of values) {
+        if (value !== null)
+          out.push({ source: { file: "measurements.csv", record, column: metricCol }, value });
+        record += 1;
       }
-      record += count;
     }
     return out;
   })();

@@ -1,5 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeVM from "node:vm";
+import * as Schema from "effect/Schema";
+import { StudyMaterial } from "@ntpo/contracts";
 import { sha256Hex } from "@ntpo/shared/researchDirectionContext";
 import { judgeHere, judgeProgram, type JudgeInput } from "./studyJudge.ts";
 
@@ -141,6 +143,26 @@ const runShipped = (program: string, judgeInput: JudgeInput, statusText: string)
   NodeVM.runInContext(program, context);
   return { written, exitCode };
 };
+
+const judgeBoth = (request: JudgeInput, text: string) => {
+  const here = judgeHere(request, text, 1_700_000_000_000)!;
+  assert.deepStrictEqual(
+    JSON.parse(runShipped(judgeProgram(), request, text).written),
+    JSON.parse(JSON.stringify(here)),
+  );
+  return here;
+};
+const singleRun = (baseline: string, condition: string) =>
+  [
+    "present",
+    "alive 1",
+    "judged",
+    "exit 1 0 10 40",
+    "metrics 1 " + b64(baseline),
+    "exit 2 0 11 80",
+    "metrics 2 " + b64(condition),
+    "end",
+  ].join("\n") + "\n";
 
 it("ships a self-contained judge whose verdict equals the in-process judgment", () => {
   const program = judgeProgram();
@@ -407,4 +429,88 @@ it("recommends more samples on noisy inconclusive runs and wrap-up on contradict
     JSON.parse(runShipped(judgeProgram(), base, worseText).written),
     JSON.parse(JSON.stringify(worse)),
   );
+});
+
+it("falls back from a null metric to the shared key in the local and shipped judge", () => {
+  const here = judgeBoth(
+    input("en", false),
+    singleRun('{"metrics":{"median_ms":null,"metric":12}}', '{"metrics":{"median_ms":9}}'),
+  );
+  assert.equal(here.evaluation.baseline, 12);
+  assert.equal(here.evaluation.assessment, "supported");
+});
+
+it("publishes valid material when a program prints an unsafe unit or an overflowing batch", () => {
+  const decode = Schema.decodeUnknownSync(StudyMaterial);
+  for (const metric of [
+    '{"value":12,"unit":"<b>ms\\u0007"}',
+    JSON.stringify({ value: 12, unit: "u".repeat(3000) }),
+    '{"samples":[1e308,1e308]}',
+  ]) {
+    const here = judgeBoth(
+      input("ko", false),
+      singleRun(`{"metrics":{"median_ms":${metric}}}`, '{"metrics":{"median_ms":9}}'),
+    );
+    assert.doesNotThrow(() => decode(here.material, { onExcessProperty: "error" }));
+    assert.notEqual(here.evaluation.assessment, "supported");
+  }
+});
+
+it("does not call a one-bit averaging error a result, and prints tiny differences", () => {
+  const tie = judgeBoth(
+    input("en", false),
+    singleRun(
+      '{"metrics":{"median_ms":{"samples":[0.1,0.1,0.1]}}}',
+      '{"metrics":{"median_ms":{"samples":[0.1]}}}',
+    ),
+  );
+  assert.equal(tie.evaluation.assessment, "inconclusive");
+  assert.include(tie.material.interpretation, "(difference 0)");
+  const tiny = judgeBoth(
+    input("en", false),
+    singleRun('{"metrics":{"median_ms":3e-7}}', '{"metrics":{"median_ms":1e-7}}'),
+  );
+  assert.equal(tiny.evaluation.assessment, "supported");
+  assert.include(tiny.material.interpretation, "(difference -2e-7)");
+});
+
+it("evaluates a limit on the primary metric against the command's own reading", () => {
+  const limit = 'NTPO_METRICS_JSON:{"guardrails":{"median_ms":{"operator":"<=","threshold":8}}}\n';
+  const text = statuses.completed
+    .map((line) =>
+      line.startsWith("out 1 ")
+        ? "out 1 " + b64(limit + "median_ms=12\n")
+        : line.startsWith("out 2 ")
+          ? "out 2 " + b64(limit + "median_ms=9\n")
+          : line,
+    )
+    .join("\n");
+  const here = judgeBoth(input("en", false), text);
+  assert.equal(here.evaluation.condition, 9);
+  assert.isFalse(here.evaluation.secondaryMetrics?.[0]?.guardrail?.passed);
+  assert.equal(here.evaluation.assessment, "inconclusive");
+});
+
+it("reserves enough CPU for the larger batch and stops recommending one that cannot fit", () => {
+  const noisy =
+    [
+      "present",
+      "alive 1",
+      "judged",
+      "exit 1 0 10 400",
+      "samples 1 " + b64("median_ms=10\nmedian_ms=12\nmedian_ms=14\n"),
+      "exit 2 0 11 800",
+      "samples 2 " + b64("median_ms=9\nmedian_ms=11\nmedian_ms=13\n"),
+      "end",
+    ].join("\n") + "\n";
+  const base = input("en", false);
+  const request = { ...base, facts: { ...base.facts, samples: 3 } };
+  const roomy = judgeBoth(request, noisy).decision.options[0];
+  assert.equal(roomy?.samplesOverride, 6);
+  assert.equal(roomy?.amount, 1920);
+  assert.include(roomy?.resourceImpact, "1920");
+  assert.isTrue(roomy?.recommended);
+  const tight = judgeBoth({ ...request, available: 1000 }, noisy).decision.options[0];
+  assert.equal(tight?.amount, 1100);
+  assert.isFalse(tight?.recommended);
 });

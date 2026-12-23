@@ -122,7 +122,7 @@ export function computeWelchComparison(
 ): ComparisonInference | null {
   const n1 = Math.floor(baseline.n);
   const n2 = Math.floor(condition.n);
-  if (n1 < 2 || n2 < 2) return null;
+  if (!Number.isSafeInteger(n1) || !Number.isSafeInteger(n2) || n1 < 2 || n2 < 2) return null;
   if (baseline.stdDev === null || condition.stdDev === null) return null;
   if (
     !Number.isFinite(baseline.mean) ||
@@ -141,18 +141,22 @@ export function computeWelchComparison(
   const v2 = (s2 * s2) / n2;
   const vSum = v1 + v2;
   const se = Math.sqrt(vSum);
+  if (!Number.isFinite(diff) || !Number.isFinite(se)) return null;
   const smallSample = Math.min(n1, n2) < 5;
 
-  if (se === 0) {
-    const identical = diff === 0;
+  // Averaging a constant can leave a spread of a few ulps, which is not sampling variance.
+  const scale = Math.max(Math.abs(baseline.mean), Math.abs(condition.mean));
+  const rounding = 10 * Number.EPSILON * scale;
+  if (se <= rounding) {
+    const identical = Math.abs(diff) <= rounding;
     return {
-      diff,
+      diff: identical ? 0 : diff,
       se: 0,
       tStat: identical ? 0 : null,
       df: n1 + n2 - 2,
       pValue: identical ? 1 : 0,
-      ciLow: diff,
-      ciHigh: diff,
+      ciLow: identical ? 0 : diff,
+      ciHigh: identical ? 0 : diff,
       hedgesG: identical ? 0 : null,
       magnitude: identical ? "negligible" : null,
       nBaseline: n1,
@@ -161,8 +165,9 @@ export function computeWelchComparison(
     };
   }
 
-  const denom = (v1 * v1) / (n1 - 1) + (v2 * v2) / (n2 - 1);
-  const df = denom > 0 ? (vSum * vSum) / denom : n1 + n2 - 2;
+  // Variance shares instead of squared variances, which overflow or underflow at extreme scales.
+  const share = v1 / vSum;
+  const df = 1 / (share ** 2 / (n1 - 1) + (1 - share) ** 2 / (n2 - 1));
   const tStat = diff / se;
   const pValue = twoTailedP(Math.abs(tStat), df);
   const tCrit = tCritical95(df);
@@ -191,7 +196,7 @@ export function computeWelchComparison(
 }
 
 export function formatPValue(p: number): string {
-  if (!Number.isFinite(p)) return "-";
+  if (!(p >= 0 && p <= 1)) return "-";
   if (p < 0.001) return "< 0.001";
   if (p < 0.01) return p.toFixed(3);
   return p.toFixed(2);

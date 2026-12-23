@@ -230,13 +230,9 @@ function extractJsonEntry(raw, metricKey) {
   if (!raw || typeof raw !== "object") return null;
   const metricsMap = raw.metrics && typeof raw.metrics === "object" ? raw.metrics : raw;
   const candidate =
-    metricsMap[metricKey] !== undefined
-      ? metricsMap[metricKey]
-      : metricsMap.metric !== undefined
-        ? metricsMap.metric
-        : typeof raw.value === "number" || Array.isArray(raw.samples)
-          ? raw
-          : undefined;
+    metricsMap[metricKey] ??
+    metricsMap.metric ??
+    (typeof raw.value === "number" || Array.isArray(raw.samples) ? raw : undefined);
   if (typeof candidate === "number" && Number.isFinite(candidate)) {
     const unit = typeof raw.unit === "string" && raw.unit.trim() ? raw.unit.trim() : null;
     return { value: candidate, unit, samples: [candidate] };
@@ -252,7 +248,8 @@ function extractJsonEntry(raw, metricKey) {
       ? candidate.samples.filter((v) => typeof v === "number" && Number.isFinite(v))
       : [];
     if (samples.length > 0) {
-      return { value: summarizeNumbers(samples).mean, unit, samples };
+      const mean = finiteOrNull(summarizeNumbers(samples).mean);
+      return mean === null ? null : { value: mean, unit, samples };
     }
     if (typeof candidate.value === "number" && Number.isFinite(candidate.value)) {
       return { value: candidate.value, unit, samples: [candidate.value] };
@@ -491,7 +488,7 @@ function withinNoise(baseline, condition, se) {
 
 function judgeAssessment(direction, baseline, condition, se) {
   if (baseline === null || condition === null) return "unassessed";
-  if (baseline === condition || withinNoise(baseline, condition, se)) return "inconclusive";
+  if (rounded(baseline) === rounded(condition) || withinNoise(baseline, condition, se)) return "inconclusive";
   return (direction === "lower_is_better" ? condition < baseline : condition > baseline) ? "supported" : "contradicted";
 }
 
@@ -557,6 +554,8 @@ function stepText(label, step) {
   );
 }
 
+const shownDelta = (delta) => Number(Math.abs(delta) < 0.001 ? delta.toPrecision(4) : delta.toFixed(6));
+
 function buildMaterial(facts, status, evaluation, next) {
   const evidence = [], sources = [];
   const add = (id, name, text) => {
@@ -584,7 +583,7 @@ function buildMaterial(facts, status, evaluation, next) {
   const unitsComparable = evaluation.checks.some((c) => c.name === "units_comparable" && c.status === "passed");
   const sharedEvaluator = (evaluation.conditionStats && evaluation.conditionStats.collector) || (evaluation.baselineStats && evaluation.baselineStats.collector) || "ntpo stdout metric parser v1";
   const measure = (condition, value, unit, source, stats) => ({
-    condition, metric: facts.metric, unit, value, evaluator: sharedEvaluator, inputVersion,
+    condition, metric: facts.metric, unit: clean(unit, "unit"), value, evaluator: sharedEvaluator, inputVersion,
     codeVersion: "recipe " + facts.recipeDigest.slice(0, 16), source,
     ...(stats && stats.samples.length > 0
       ? { stdDev: finiteOrNull(stats.stdDev), sampleCount: stats.samples.length, samples: stats.samples.slice(0, 20) }
@@ -596,17 +595,17 @@ function buildMaterial(facts, status, evaluation, next) {
     .map((m) => copy.guardrailItem(m.metric, m.condition, (m.guardrail.operator === ">=" ? "≥ " : "≤ ") + m.guardrail.threshold + (m.unit ? " " + m.unit : "")));
   const failedChecks = evaluation.checks.filter((c) => c.status !== "passed").map((c) => copy.check[c.name]);
   const execution = evaluation.outcome === "completed" ? "completed" : evaluation.outcome === "failed" || evaluation.outcome === "stopped" ? "failed" : "unknown";
-  const delta = evaluation.baseline !== null && evaluation.condition !== null ? evaluation.condition - evaluation.baseline : null;
+  const delta = evaluation.baseline !== null && evaluation.condition !== null ? (rounded(evaluation.condition) === rounded(evaluation.baseline) ? 0 : evaluation.condition - evaluation.baseline) : null;
   const interpretation =
     evaluation.outcome !== "completed" ? copy.noConclusion(outcomeText)
     : delta === null || evaluation.baseline === null || evaluation.condition === null ? copy.metricMissing
-    : copy.interpretation(evaluation.baseline, facts.conditionLabel, evaluation.condition, facts.metricUnit, Number(delta.toFixed(6)));
+    : copy.interpretation(evaluation.baseline, facts.conditionLabel, evaluation.condition, facts.metricUnit, shownDelta(delta));
   const se = standardError(facts.samples ?? 1, evaluation.baselineStats, evaluation.conditionStats);
   const noisy = evaluation.assessment === "inconclusive" && evaluation.baseline !== null && evaluation.condition !== null && se !== null && withinNoise(evaluation.baseline, evaluation.condition, se);
   const limitation = [
     copy.enforcement,
     violated.length > 0 ? copy.guardrailFailed(violated.join(", ")) : null,
-    noisy && delta !== null ? copy.withinNoise(Number(delta.toFixed(6)), Number(se.toPrecision(3))) : null,
+    noisy && delta !== null ? copy.withinNoise(shownDelta(delta), Number(se.toPrecision(3))) : null,
     facts.purpose === "replication" ? copy.replicationRequested : copy.replicationNotRun,
     failedChecks.length > 0 ? copy.checksNotPassed(failedChecks.join(", ")) : null,
     status.followUpSkipped ? copy.skipped(status.followUpSkipped) : null,
@@ -676,12 +675,14 @@ function decideNext(input) {
   const inconclusive = comparable && input.evaluation.assessment === "inconclusive" && currentSamples < 20;
   const contradicted = comparable && input.evaluation.assessment === "contradicted";
   const nextSamples = Math.min(20, currentSamples <= 1 ? 3 : currentSamples === 2 ? 5 : currentSamples * 2);
+  const projected = input.unit === "cpu_ms" ? Math.ceil(input.evaluation.spent * (nextSamples / currentSamples) * 1.2) : 0;
+  const samplesAmount = Math.min(input.remaining, Math.max(amount, projected));
   const options = [];
   if (inconclusive) {
     options.push(opt({
       id: "o1", label: copy.increaseSamples(nextSamples).slice(0, 140), rationale: copy.increaseSamplesWhy,
-      resourceImpact: reserve, uncertainty: copy.increaseSamplesRisk, recommended: true, purpose: "exploration",
-      amount, targetId: input.runTargetId, commandOverride: input.conditionCommand,
+      resourceImpact: copy.reserve(samplesAmount, input.unit), uncertainty: copy.increaseSamplesRisk,
+      recommended: projected <= input.remaining, purpose: "exploration", amount: samplesAmount, targetId: input.runTargetId, commandOverride: input.conditionCommand,
       conditionLabel: (input.conditionLabel + "-n" + nextSamples).slice(0, 140), samplesOverride: nextSamples,
     }));
     options.push(opt({

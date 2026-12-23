@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { computeWelchComparison, formatPValue } from "./studyInference";
+import { computeWelchComparison, formatPValue, formatWelchP } from "./studyInference";
 
 describe("computeWelchComparison", () => {
   it("returns p = 1 and negligible effect for equal means", () => {
@@ -64,5 +64,55 @@ describe("computeWelchComparison", () => {
       { mean: 8, stdDev: 0, n: 3 },
     );
     expect(diffZero).toMatchObject({ pValue: 0, tStat: null, hedgesG: null, smallSample: true });
+  });
+
+  it("treats rounding error in repeated constants as an exact tie", () => {
+    // 0.1 averaged over 3 and 6 repeats differs by one ulp with a matching spread.
+    const res = computeWelchComparison(
+      { mean: 0.10000000000000002, stdDev: 1.7e-17, n: 3 },
+      { mean: 0.09999999999999999, stdDev: 1.52e-17, n: 6 },
+    );
+    expect(res).toMatchObject({ diff: 0, pValue: 1, hedgesG: 0, magnitude: "negligible" });
+  });
+
+  it("returns null for sample counts and spreads it cannot compute", () => {
+    const ok = { mean: 5, stdDev: 1, n: 5 };
+    for (const bad of [
+      { n: Number.NaN },
+      { n: Number.POSITIVE_INFINITY },
+      { stdDev: -1 },
+      { stdDev: Number.NaN },
+      { stdDev: 1e200 },
+      { mean: Number.POSITIVE_INFINITY },
+    ])
+      expect(computeWelchComparison({ ...ok, ...bad }, ok)).toBeNull();
+  });
+
+  it("keeps Welch degrees of freedom independent of the metric's scale", () => {
+    const at = (k: number) =>
+      computeWelchComparison(
+        { mean: 10 * k, stdDev: k, n: 5 },
+        { mean: 12 * k, stdDev: 3 * k, n: 3 },
+      );
+    const df = at(1)!.df;
+    expect(df).toBeLessThan(6);
+    for (const k of [1e-100, 1e90]) {
+      expect(at(k)!.df).toBeCloseTo(df, 6);
+      expect(at(k)!.pValue).toBeCloseTo(at(1)!.pValue, 6);
+    }
+  });
+});
+
+describe("formatPValue", () => {
+  it("formats threshold edges and rejects values outside 0 to 1", () => {
+    expect([0, 0.000999, 0.001, 0.00999, 0.01, 1].map(formatPValue)).toEqual([
+      "< 0.001",
+      "< 0.001",
+      "0.001",
+      "0.010",
+      "0.01",
+      "1.00",
+    ]);
+    for (const p of [-0.1, 1.5, Number.NaN]) expect(formatWelchP(p)).toBe("Welch p = -");
   });
 });

@@ -148,11 +148,15 @@ export function buildNextRoundPrompt(view: StudyView, state: ResearchStudyState,
               ? ko
                 ? ` (보호 조건 ${s.guardrail.operator} ${s.guardrail.threshold}${u} 통과)`
                 : ` (guardrail ${s.guardrail.operator} ${s.guardrail.threshold}${u} pass)`
-              : s.guardrail.passed === false
+              : s.guardrail.passed === false && s.condition === null
                 ? ko
-                  ? ` (보호 조건 ${s.guardrail.operator} ${s.guardrail.threshold}${u} 미달)`
-                  : ` (guardrail ${s.guardrail.operator} ${s.guardrail.threshold}${u} fail)`
-                : ""
+                  ? ` (보호 조건 ${s.guardrail.operator} ${s.guardrail.threshold}${u} 측정값 없음)`
+                  : ` (guardrail ${s.guardrail.operator} ${s.guardrail.threshold}${u} not measured)`
+                : s.guardrail.passed === false
+                  ? ko
+                    ? ` (보호 조건 ${s.guardrail.operator} ${s.guardrail.threshold}${u} 미달)`
+                    : ` (guardrail ${s.guardrail.operator} ${s.guardrail.threshold}${u} fail)`
+                  : ""
             : "";
           return `${s.metric}: ${values}${guardrail}`;
         })

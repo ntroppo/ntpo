@@ -277,3 +277,36 @@ it("renders sample spread and secondary guardrail metrics in markdown", () => {
   assert.include(withStats, "Welch p < 0.001");
   assert.include(withStats, "Hedges' g =");
 });
+
+it("withholds statistics and the verdict when a check failed, and escapes table cells", () => {
+  const { baseline, condition } = measured.comparison;
+  if (!baseline || !condition) throw Error("fixture");
+  const stats = { stdDev: 1, sampleCount: 5 };
+  const material = {
+    ...measured,
+    comparison: {
+      ...measured.comparison,
+      baseline: { ...baseline, ...stats, condition: "a|b" },
+      condition: { ...condition, ...stats, condition: "c\\|d" },
+    },
+  };
+  const passed = renderStudyMarkdown(material, 1);
+  assert.include(passed, "Assessment: supported");
+  assert.include(passed, "Statistical summary:");
+  assert.include(passed, "| a\\|b |");
+  assert.include(passed, "| c\\\\\\|d |");
+  for (const change of [
+    { checks: measured.checks.map((check) => ({ ...check, status: "failed" as const })) },
+    { execution: "failed" as const },
+    {
+      comparison: {
+        ...material.comparison,
+        condition: { ...material.comparison.condition, inputVersion: "other" },
+      },
+    },
+  ]) {
+    const md = renderStudyMarkdown({ ...material, ...change }, 1);
+    assert.include(md, "Assessment: inconclusive");
+    assert.notInclude(md, "Statistical summary:");
+  }
+});

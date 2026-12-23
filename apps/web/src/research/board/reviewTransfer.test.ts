@@ -121,9 +121,50 @@ describe("reportFiles", () => {
     expect(lines[4]).toBe('condition,"batched",1,74,"ms",80.2');
     const manifest = JSON.parse(out.manifest);
     expect(manifest.metrics).toEqual([
-      { source: { file: "measurements.csv", record: 2, column: 4 }, value: 100 },
-      { source: { file: "measurements.csv", record: 5, column: 4 }, value: 75 },
+      { source: { file: "measurements.csv", record: 2, column: 4 }, value: 99 },
+      { source: { file: "measurements.csv", record: 3, column: 4 }, value: 100 },
+      { source: { file: "measurements.csv", record: 4, column: 4 }, value: 101 },
+      { source: { file: "measurements.csv", record: 5, column: 4 }, value: 74 },
+      { source: { file: "measurements.csv", record: 6, column: 4 }, value: 75 },
+      { source: { file: "measurements.csv", record: 7, column: 4 }, value: 76 },
     ]);
     expect(manifest.secondaryMetrics).toHaveLength(1);
+  });
+
+  it("declares metrics that match their CSV cells and never repeats the primary column", () => {
+    const base = baseDoc();
+    const { material } = base.study!;
+    const { baseline, condition } = material.comparison;
+    const out = reportFiles({
+      ...base,
+      study: {
+        ...base.study!,
+        material: {
+          ...material,
+          comparison: {
+            ...material.comparison,
+            baseline: { ...baseline!, value: 100, sampleCount: 3, samples: [98, 101, 101] },
+            condition: { ...condition!, value: null },
+          },
+          secondaryMetrics: [
+            {
+              metric: "p95_ms",
+              unit: "ms",
+              baseline: 100,
+              condition: null,
+              guardrail: { operator: "<=", threshold: 90, passed: false },
+            },
+          ],
+        },
+      },
+    });
+    const cells = out.csv!.split("\n").map((line) => line.split(","));
+    expect(cells[0]).toEqual(["role", "condition", "sample", '"p95_ms"', "unit"]);
+    const { metrics } = JSON.parse(out.manifest) as {
+      metrics: Array<{ source: { record: number; column: number }; value: number }>;
+    };
+    expect(metrics).toHaveLength(3);
+    for (const { source, value } of metrics)
+      expect(Number(cells[source.record - 1]?.[source.column - 1])).toBe(value);
   });
 });

@@ -127,4 +127,24 @@ describe("buildNextRoundPrompt", () => {
     } as StudyView;
     expect(buildNextRoundPrompt(incomparable, state, false)).not.toContain("Statistics ·");
   });
+
+  it("reports an unmeasured guardrail as not measured instead of failed", () => {
+    const view = {
+      ...baseView,
+      material: {
+        ...baseView.material,
+        secondaryMetrics: [
+          {
+            metric: "accuracy",
+            unit: "%",
+            baseline: 96,
+            condition: null,
+            guardrail: { operator: ">=" as const, threshold: 95, passed: false },
+          },
+        ],
+      },
+    } as StudyView;
+    expect(buildNextRoundPrompt(view, state, true)).toContain("(보호 조건 >= 95% 측정값 없음)");
+    expect(buildNextRoundPrompt(view, state, false)).toContain("(guardrail >= 95% not measured)");
+  });
 });

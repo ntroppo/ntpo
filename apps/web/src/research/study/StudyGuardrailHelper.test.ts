@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { buildGuardrailSnippet } from "./StudyGuardrailHelper";
+import { buildGuardrailSnippet, withGuardrail } from "./StudyGuardrailHelper";
 
 describe("buildGuardrailSnippet", () => {
   it("emits a valid NTPO_METRICS_JSON line matching the server parser format", () => {
@@ -43,5 +43,30 @@ describe("buildGuardrailSnippet", () => {
     expect(
       buildGuardrailSnippet({ metric: "acc", unit: "%", operator: ">=", threshold: "" }),
     ).toBeNull();
+  });
+
+  it("sends only the limit when the guardrail is the study's primary metric", () => {
+    const line = buildGuardrailSnippet({
+      metric: "accuracy",
+      unit: "%",
+      operator: ">=",
+      threshold: "95",
+      primaryMetric: "accuracy",
+    });
+    expect(line).toBe(
+      `echo 'NTPO_METRICS_JSON:{"guardrails":{"accuracy":{"operator":">=","threshold":95}}}'`,
+    );
+  });
+
+  it("drops backslashes that sh echo would expand and rejects the reserved name metric", () => {
+    const input = { unit: "a\\nb", operator: "<=", threshold: "1" } as const;
+    expect(buildGuardrailSnippet({ ...input, metric: "mem" })).toContain('"unit":"anb"');
+    expect(buildGuardrailSnippet({ ...input, metric: "metric" })).toBeNull();
+    expect(buildGuardrailSnippet({ ...input, metric: "정확도" })).toBeNull();
+  });
+
+  it("keeps the measuring command last so repeats and exit codes still read it", () => {
+    expect(withGuardrail("./bench.sh", "echo 'x'")).toBe("echo 'x'\n./bench.sh");
+    expect(withGuardrail("  ", "echo 'x'")).toBe("echo 'x'");
   });
 });

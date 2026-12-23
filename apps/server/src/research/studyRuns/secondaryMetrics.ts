@@ -168,8 +168,8 @@ const readStep = (
   return new Map([...plain, ...inline, file].flatMap((readings) => [...readings]));
 };
 
-// Averaging can move an exact value by one bit, which must not decide a guardrail.
-const rounded = (value: number) => Number(value.toPrecision(12));
+// Averaging can move an exact value by one bit, which must not decide a guardrail or a verdict.
+export const rounded = (value: number) => Number(value.toPrecision(12));
 
 const meets = (rule: Rule, value: number) =>
   rule.operator === ">="

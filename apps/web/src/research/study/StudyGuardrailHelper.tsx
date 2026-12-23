@@ -17,32 +17,44 @@ export function buildGuardrailSnippet({
   operator,
   threshold,
   sampleValue,
+  primaryMetric,
 }: {
   readonly metric: string;
   readonly unit: string;
   readonly operator: GuardrailHelperOperator;
   readonly threshold: string;
   readonly sampleValue?: number | undefined;
+  readonly primaryMetric?: string | undefined;
 }): string | null {
   const cleanMetric = metric.trim();
-  if (!METRIC_KEY.test(cleanMetric)) return null;
+  // The collector reads a metric named "metric" as the study's primary metric.
+  if (!METRIC_KEY.test(cleanMetric) || cleanMetric === "metric") return null;
   const parsedThreshold = Number(threshold.trim());
   if (!threshold.trim() || !Number.isFinite(parsedThreshold)) return null;
   const cleanUnit = unit
-    .replace(/[\p{Cc}\p{Cf}<>'"]/gu, "")
+    .replace(/[\p{Cc}\p{Cf}<>'"\\]/gu, "")
     .trim()
     .slice(0, 32);
   const value =
     sampleValue !== undefined && Number.isFinite(sampleValue) ? sampleValue : parsedThreshold;
   const payload = {
-    metrics: {
-      [cleanMetric]: cleanUnit ? { value, unit: cleanUnit } : { value },
-    },
+    // The command already measures the primary metric. A placeholder here would replace that reading.
+    ...(cleanMetric === primaryMetric?.trim()
+      ? {}
+      : { metrics: { [cleanMetric]: cleanUnit ? { value, unit: cleanUnit } : { value } } }),
     guardrails: {
       [cleanMetric]: { operator, threshold: parsedThreshold },
     },
   };
   return `echo 'NTPO_METRICS_JSON:${JSON.stringify(payload)}'`;
+}
+
+/**
+ * Puts the line before the command. Repeated runs keep only the last metric line, which has to
+ * stay the command's own primary metric, and a trailing echo would hide the command's exit code.
+ */
+export function withGuardrail(command: string, line: string): string {
+  return command.trim() ? `${line}\n${command}` : line;
 }
 
 export function StudyGuardrailHelper({
@@ -63,23 +75,28 @@ export function StudyGuardrailHelper({
   const [threshold, setThreshold] = useState("95");
   const [notice, setNotice] = useState<"" | "appended" | "exists" | "copied">("");
 
-  const snippet = buildGuardrailSnippet({ metric, unit, operator, threshold });
+  const snippet = buildGuardrailSnippet({
+    metric,
+    unit,
+    operator,
+    threshold,
+    primaryMetric: draft.metric,
+  });
 
   const flash = (next: "appended" | "exists" | "copied") => {
     setNotice(next);
     window.setTimeout(() => setNotice((prev) => (prev === next ? "" : prev)), 2200);
   };
 
-  const appendTo = (cmd: string, line: string) => {
+  const addTo = (cmd: string, line: string) => {
     if (cmd.includes(`"guardrails":{"${metric.trim()}"`)) return cmd;
-    const trimmed = cmd.trimEnd();
-    return trimmed ? `${trimmed}\n${line}` : line;
+    return withGuardrail(cmd, line);
   };
 
   const handleAppend = () => {
     if (!snippet) return;
-    const nextBase = appendTo(draft.baselineCommand, snippet);
-    const nextExp = appendTo(draft.experimentCommand, snippet);
+    const nextBase = addTo(draft.baselineCommand, snippet);
+    const nextExp = addTo(draft.experimentCommand, snippet);
     if (nextBase === draft.baselineCommand && nextExp === draft.experimentCommand) {
       flash("exists");
       return;
@@ -109,8 +126,8 @@ export function StudyGuardrailHelper({
       <div className="mt-3 grid min-w-0 gap-3">
         <p className="text-meta text-muted-foreground">
           {ko
-            ? "보호 지표 이름과 기준을 넣으면 명령에 붙일 NTPO_METRICS_JSON 한 줄을 만들어 드려요. 예시 값 자리만 실제 측정값으로 바꿔 주세요."
-            : "Set a metric and threshold to generate an NTPO_METRICS_JSON line for your commands. Replace the placeholder value with your measured reading."}
+            ? "보호 지표 이름과 기준을 넣으면 명령 앞에 둘 NTPO_METRICS_JSON 한 줄을 만들어 드려요. 예시 값은 실제 측정값으로 바꾸고, 주 지표는 마지막에 출력해 주세요."
+            : "Set a metric and threshold to generate an NTPO_METRICS_JSON line that goes before your commands. Replace the placeholder value with your measured reading, and print the primary metric last."}
         </p>
         <div className="grid min-w-0 gap-3 sm:grid-cols-4">
           <div className="grid gap-1">
@@ -186,7 +203,7 @@ export function StudyGuardrailHelper({
             disabled={busy || !snippet}
             onClick={handleAppend}
           >
-            {ko ? "실험 명령에 추가" : "Append to commands"}
+            {ko ? "실험 명령에 추가" : "Add to commands"}
           </Button>
           <Button
             type="button"

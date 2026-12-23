@@ -106,6 +106,12 @@ export const decideNextKit = (copyOf: (locale: StudyLocale) => StudyCopy) => {
       20,
       currentSamples <= 1 ? 3 : currentSamples === 2 ? 5 : currentSamples * 2,
     );
+    // More samples cost more CPU. Reusing the old reservation would stop the run before it compares.
+    const projected =
+      input.unit === "cpu_ms"
+        ? Math.ceil(input.evaluation.spent * (nextSamples / currentSamples) * 1.2)
+        : 0;
+    const samplesAmount = Math.min(input.remaining, Math.max(amount, projected));
     const options: ResearchQuestionV2Option[] = [];
     if (inconclusive) {
       options.push(
@@ -113,11 +119,11 @@ export const decideNextKit = (copyOf: (locale: StudyLocale) => StudyCopy) => {
           id: "o1",
           label: copy.increaseSamples(nextSamples).slice(0, 140),
           rationale: copy.increaseSamplesWhy,
-          resourceImpact: reserve,
+          resourceImpact: copy.reserve(samplesAmount, input.unit),
           uncertainty: copy.increaseSamplesRisk,
-          recommended: true,
+          recommended: projected <= input.remaining,
           purpose: "exploration",
-          amount,
+          amount: samplesAmount,
           targetId: input.runTargetId,
           commandOverride: input.conditionCommand,
           conditionLabel: (input.conditionLabel + `-n${nextSamples}`).slice(0, 140),

@@ -102,7 +102,7 @@ export function studyReportTitle(question: string) {
   return (space >= 40 ? cut.slice(0, space) : cut).replace(/[\s,.;:·-]+$/u, "") + "…";
 }
 
-const cell = (text: string) => text.replaceAll("|", "\\|");
+const cell = (text: string) => text.replace(/[\\|]/gu, "\\$&");
 const spread = (stdDev: number | null | undefined, count = 1) =>
   (stdDev == null ? "" : ` ±${Number(stdDev.toPrecision(4))}`) + (count > 1 ? ` (n=${count})` : "");
 
@@ -125,10 +125,11 @@ const secondaryTable = (metrics: NonNullable<StudyMaterial["secondaryMetrics"]>)
 
 export const renderStudyMarkdown = (m: StudyMaterial, version: number): string => {
   const { baseline, condition } = m.comparison;
+  const { comparable, assessment } = classifyStudy(m);
   const lines: string[] = [
     `# ${m.question}`,
     "",
-    `> Revision v${version} · Execution: ${m.execution} · Assessment: ${m.proposedAssessment}`,
+    `> Revision v${version} · Execution: ${m.execution} · Assessment: ${assessment}`,
     "",
     "## Conclusion",
     "",
@@ -146,17 +147,15 @@ export const renderStudyMarkdown = (m: StudyMaterial, version: number): string =
       if (!row) continue;
       const val = row.value === null ? "-" : row.value + spread(row.stdDev, row.sampleCount);
       lines.push(
-        `| ${row.condition} | ${row.metric} | ${val} | ${row.unit} | ${row.inputVersion} |`,
+        `| ${cell(row.condition)} | ${cell(row.metric)} | ${val} | ${cell(row.unit)} | ${cell(row.inputVersion)} |`,
       );
     }
     if (
-      m.comparison.compatible &&
+      comparable &&
       baseline &&
       condition &&
       baseline.value !== null &&
-      condition.value !== null &&
-      baseline.metric === condition.metric &&
-      baseline.unit === condition.unit
+      condition.value !== null
     ) {
       const nBase = baseline.sampleCount ?? baseline.samples?.length ?? 0;
       const nCond = condition.sampleCount ?? condition.samples?.length ?? 0;

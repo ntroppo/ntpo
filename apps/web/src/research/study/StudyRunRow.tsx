@@ -54,7 +54,7 @@ export function StudyRunRow(props: {
     run.status === "completed" &&
     run.baselineValue != null &&
     run.conditionValue != null &&
-    !(run.checks ?? []).some((c) => c.status === "failed")
+    (run.checks ?? []).every((c) => c.status === "passed")
       ? changeLabel(run.baselineValue, run.conditionValue, run.unit ?? "", ko)
       : null;
   return (

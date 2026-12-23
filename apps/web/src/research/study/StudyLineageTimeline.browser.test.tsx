@@ -76,3 +76,22 @@ it("renders runs, branches, and decisions in chronological order and inspects ru
   await screen.getByRole("button", { name: "보기" }).first().click();
   expect(onSelectRun).toHaveBeenCalledExactlyOnceWith(r1);
 });
+
+it("translates run status and hides the change when a check did not pass", async () => {
+  const passed = { ...run("r1", "ok", 100, 80, 1000), checks: [{ name: "a", status: "passed" }] };
+  const state = {
+    study: { studyId: "s1", metricUnit: "ms", metricDirection: "lower_is_better" },
+    runs: [
+      passed,
+      { ...run("r2", "over", 100, 70, 2000), checks: [{ name: "a", status: "failed" }] },
+      { ...run("r3", "gone", 100, 60, 3000), checks: [{ name: "a", status: "missing" }] },
+    ],
+  } as unknown as ResearchStudyState;
+  await using screen = await render(<StudyLineageTimeline state={state} ko={false} />);
+  await expect.element(screen.getByText("Run completed").first()).toBeVisible();
+  const rows = Array.from(
+    screen.container.querySelectorAll('[data-lineage-node="run"]'),
+    (row) => row.textContent,
+  );
+  expect(rows.map((row) => row.includes("Δ"))).toEqual([true, false, false]);
+});
