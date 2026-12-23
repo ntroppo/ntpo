@@ -677,7 +677,12 @@ export function ReviewWorkbench({
                   }
                   preview={previewReport}
                 />
-                {!embedded && checked.length > 0 && <OrbitDeck orbits={checked} go={go} />}
+                {!embedded &&
+                  (() => {
+                    const deckOrbits =
+                      checked.length > 0 ? checked : orbits.filter((o) => o.intervention);
+                    return deckOrbits.length > 0 ? <OrbitDeck orbits={deckOrbits} go={go} /> : null;
+                  })()}
               </>
             ) : orbits.length ? (
               <OrbitDeck

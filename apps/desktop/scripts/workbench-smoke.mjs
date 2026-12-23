@@ -55,10 +55,8 @@ try {
   const openSample = async (statistics) => {
     const title = await seedReviewSample(page, statistics);
     await page.reload();
-    const card = page.locator("[data-review=orbit-card]").filter({ hasText: title });
+    const card = page.getByRole("button", { name: title, exact: true });
     await card.click();
-    if (await page.evaluate(() => matchMedia("(min-width: 64rem)").matches))
-      await page.locator("[data-review=orbit-action]").click();
     await page.locator("[data-review=paper]").waitFor();
   };
   const snap = async (name) => {
