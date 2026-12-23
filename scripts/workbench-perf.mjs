@@ -95,7 +95,7 @@ try {
     sample.index.push(indexed);
     if (i === 0) await page.reload();
     else await page.getByRole("button", { name: "검토 홈", exact: true }).click();
-    const project = page.locator("[data-review=orbit-card]").filter({ hasText: name });
+    const project = page.getByRole("button", { name, exact: true });
     await project.waitFor();
     const times = await project.evaluate(async (el, i) => {
       const next = () => new Promise((r) => requestAnimationFrame(r));
@@ -110,7 +110,10 @@ try {
       };
       let start = performance.now();
       el.click();
-      if (window.matchMedia("(min-width: 64rem)").matches) {
+      if (
+        el.getAttribute("data-review") === "orbit-card" &&
+        window.matchMedia("(min-width: 64rem)").matches
+      ) {
         const action = () => document.querySelector("[data-review=orbit-action]");
         await wait(() =>
           action()
