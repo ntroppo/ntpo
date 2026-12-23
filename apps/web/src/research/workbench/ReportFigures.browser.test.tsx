@@ -4,6 +4,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { researchLocaleScope } from "../harness.testkit";
 import { ReviewWorkbench } from "./App";
+import { Bars, ReportFigures } from "./ReportFigures";
 import { captureBoard } from "../shell/researchBoard.testkit";
 import { publishReviews } from "./directory";
 import {
@@ -337,5 +338,179 @@ it.each([390, 1100])(
       vi.unstubAllGlobals();
       publishReviews([]);
     }
+  },
+);
+
+function figure(rows: string[][], onPoint = vi.fn()) {
+  const file = {
+    name: "sweep.csv",
+    sha: "sweep",
+    kind: "csv",
+    mime: "text/csv",
+    size: 64,
+    encoding: "utf-8",
+  } as const;
+  return (
+    <div className="w-[44rem] max-w-full bg-background p-4 text-foreground">
+      <ReportFigures
+        entry={{ file, summary: summarizeTable(rows) }}
+        version="v1"
+        run={async () => {
+          throw new Error("The source table stays closed");
+        }}
+        refreshing={false}
+        inline={false}
+        expanded=""
+        onExpand={() => {}}
+        renderTable={() => null}
+        onPoint={onPoint}
+      />
+    </div>
+  );
+}
+const barsIn = (container: Element) =>
+  page.elementLocator(container.querySelector("[data-review=bars]")!);
+
+it("jumps from a single-metric bar to its CSV cell and reads out the change from the baseline", async () => {
+  using _locale = researchLocaleScope("ko");
+  await page.viewport(800, 700);
+  const onPoint = vi.fn();
+  await using screen = await render(
+    figure(
+      [
+        ["method", "latency_ms"],
+        ["Dense", "20"],
+        ["ToMe", "22"],
+        ["MoReD", "19"],
+      ],
+      onPoint,
+    ),
+  );
+  const bars = barsIn(screen.container);
+  const names = bars
+    .getByRole("button")
+    .elements()
+    .map((button) => button.textContent);
+  expect(names).toEqual(["Dense20", "ToMe22", "MoReD19"]);
+  for (const value of ["20", "22", "19"])
+    await expect.element(bars.getByText(value, { exact: true })).toBeVisible();
+  const widths = Array.from(
+    screen.container.querySelectorAll("[data-bar]"),
+    (bar) => bar.getBoundingClientRect().width,
+  );
+  expect(widths[2]! / widths[1]!).toBeCloseTo(19 / 22, 2);
+  expect(screen.container.querySelector("[data-zero-line]")).toBeNull();
+  expect(screen.getByRole("group", { name: "모든 지표" }).query()).toBeNull();
+
+  await bars.getByRole("button", { name: /ToMe/ }).hover();
+  await expect.element(bars.getByText("ToMe · 22 ms")).toBeVisible();
+  await expect.element(bars.getByText("Dense 대비 +10.00% (+2 ms)")).toBeVisible();
+  await captureBoard("bars-hover");
+  await bars.getByRole("button", { name: /MoReD/ }).click();
+  await expect.element(bars.getByText("Dense 대비 \u22125.00% (\u22121 ms)")).toBeVisible();
+  expect(onPoint).toHaveBeenCalledExactlyOnceWith("sweep.csv", 4, 2);
+
+  await bars.getByRole("button", { name: /MoReD/ }).unhover();
+  await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+  await expect.element(bars.getByRole("button", { name: /ToMe/ })).toHaveFocus();
+  await expect.element(bars.getByText("Dense 대비 +10.00% (+2 ms)")).toBeVisible();
+});
+
+it("compares with the smallest value when no baseline row exists and keeps the exact reading", async () => {
+  using _locale = researchLocaleScope("en");
+  await using screen = await render(
+    <Bars
+      chart={{
+        file: "sweep.csv",
+        label: "score",
+        points: [
+          { label: "A", value: 8.527649149857364, accent: false },
+          { label: "B", value: 4, accent: false },
+        ],
+      }}
+    />,
+  );
+  await screen.getByText("8.53", { exact: true }).hover();
+  await expect.element(screen.getByText("A · 8.527649149857364")).toBeVisible();
+  await expect.element(screen.getByText("vs. Minimum +113.19% (+4.53)")).toBeVisible();
+  await screen.getByText("4", { exact: true }).hover();
+  await expect.element(screen.getByText("Smallest value")).toBeVisible();
+  expect(screen.getByRole("button").query()).toBeNull();
+});
+
+it("grows mixed-sign bars away from a shared zero line", async () => {
+  using _locale = researchLocaleScope("ko");
+  await page.viewport(800, 700);
+  await using screen = await render(
+    figure([
+      ["method", "gain"],
+      ["A", "-4"],
+      ["B", "12"],
+      ["C", "0"],
+    ]),
+  );
+  const box = (selector: string) =>
+    Array.from(screen.container.querySelectorAll(selector), (node) => node.getBoundingClientRect());
+  const zeros = box("[data-zero-line]");
+  expect(zeros).toHaveLength(3);
+  const zero = zeros[0]!.left;
+  expect(box('[data-bar="negative"]')[0]!.right).toBeCloseTo(zero, 0);
+  expect(box('[data-bar="positive"]')[0]!.left).toBeCloseTo(zero, 0);
+  const tick = box('[data-tick="0"]')[0]!;
+  expect(tick.left + tick.width / 2).toBeCloseTo(zero, 0);
+  // A ratio against a negative minimum would mislead, so only the distance is shown.
+  await barsIn(screen.container).getByRole("button", { name: /B/ }).hover();
+  await expect.element(screen.getByText("최솟값 대비 +16", { exact: true })).toBeVisible();
+  await captureBoard("bars-signed");
+});
+
+it("switches the main chart from the overview of every metric", async () => {
+  using _locale = researchLocaleScope("ko");
+  await page.viewport(800, 800);
+  const onPoint = vi.fn();
+  await using screen = await render(
+    figure(
+      [
+        ["method", "latency_ms", "accuracy_%", "gain"],
+        ["Dense", "20", "81.5", "0"],
+        ["ToMe", "22", "79.25", "-3"],
+        ["MoReD", "19", "81", "5"],
+      ],
+      onPoint,
+    ),
+  );
+  const cards = screen.getByRole("group", { name: "모든 지표" });
+  const latency = cards.getByRole("button", { name: /latency_ms/ });
+  const accuracy = cards.getByRole("button", { name: /accuracy_%/ });
+  expect(cards.getByRole("button").elements()).toHaveLength(3);
+  await expect.element(latency).toHaveAttribute("aria-pressed", "true");
+  expect(accuracy.element().textContent).toContain("79.25 → 81.5 %");
+  await accuracy.click();
+  await expect.element(accuracy).toHaveAttribute("aria-pressed", "true");
+  await expect.element(latency).toHaveAttribute("aria-pressed", "false");
+  await expect
+    .element(screen.getByRole("combobox", { name: "지표" }))
+    .toHaveTextContent("accuracy_%");
+  const bar = barsIn(screen.container).getByRole("button", { name: /ToMe.*79.25/ });
+  await bar.click();
+  expect(onPoint).toHaveBeenCalledExactlyOnceWith("sweep.csv", 3, 3);
+  await expect.element(screen.getByText("Dense 대비 \u22122.76% (\u22122.25 %p)")).toBeVisible();
+  await captureBoard("bars-overview");
+});
+
+it.each(["ko", "en"] as const)(
+  "never names a bar like the source table toggle (%s)",
+  async (locale) => {
+    using _locale = researchLocaleScope(locale);
+    await using screen = await render(
+      figure([
+        ["method", "latency_ms", "gain"],
+        ["Dense", "20", "1"],
+        ["MoReD", "19", "2"],
+      ]),
+    );
+    await expect
+      .element(screen.getByRole("button", { name: /원본 표|Source table/ }))
+      .toHaveAttribute("aria-expanded", "false");
   },
 );

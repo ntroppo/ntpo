@@ -712,6 +712,11 @@ const english: Record<string, string> = {
   "같은 프로젝트 ID로 참여한 동료와 공유 Git 폴더를 통해 검토 기록을 주고받을 수 있어요.":
     "Exchange review records with teammates using the same project ID via a shared Git folder.",
   값: "Value",
+  "모든 지표": "All metrics",
+  "비교 기준이에요.": "Comparison baseline",
+  "가장 작은 값이에요.": "Smallest value",
+  "막대에 커서나 초점을 두면 정확한 값을 볼 수 있어요.":
+    "Hover or focus a bar to see its exact value.",
 };
 
 export function tr(label: string): string {
