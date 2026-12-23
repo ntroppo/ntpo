@@ -45,3 +45,20 @@ it("computes elapsed time from two timestamps on the same target", () => {
   assert.equal(parse("922345")?.stepElapsedMs, 12345);
   assert.equal(parse("909999")?.stepElapsedMs, 0);
 });
+
+it("exposes completed multi-sample arrays for live convergence charts", () => {
+  const facts: Pick<RunFacts, "metricUnit" | "samples" | "hasFollowUp"> = {
+    metricUnit: "ms",
+    samples: 3,
+    hasFollowUp: false,
+  };
+  const status = parseStatus(
+    "present\nalive 1\nprogress 1 2 3 10\nsamples 1 " +
+      Buffer.from("m=12\nm=10\nm=99\n").toString("base64") +
+      "\nend\n",
+  )!;
+  const result = liveProgress(status, facts, "m");
+  assert.deepStrictEqual(result?.baselineSamples, [12, 10]);
+  assert.strictEqual(result?.partialBaseline, 11);
+  assert.isUndefined(result?.conditionSamples);
+});

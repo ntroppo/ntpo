@@ -282,6 +282,8 @@ export const ResearchLiveProgress = Schema.Struct({
   reviewing: Schema.optionalKey(Schema.Boolean),
   partialBaseline: Schema.NullOr(Schema.Finite),
   partialCondition: Schema.NullOr(Schema.Finite),
+  baselineSamples: Schema.optionalKey(Schema.Array(Schema.Finite).check(Schema.isMaxLength(20))),
+  conditionSamples: Schema.optionalKey(Schema.Array(Schema.Finite).check(Schema.isMaxLength(20))),
 }).check(Schema.makeFilter((value) => value.completedSamples <= value.totalSamples));
 export type ResearchLiveProgress = typeof ResearchLiveProgress.Type;
 

@@ -10,6 +10,7 @@ export interface NextDecisionInput {
   readonly reserved: number;
   readonly remaining: number;
   readonly unit: string;
+  readonly currentSamples?: number;
   readonly otherTarget: { readonly id: string; readonly label: string } | null;
   readonly evaluation: RunEvaluation;
 }
@@ -97,25 +98,68 @@ export const decideNextKit = (copyOf: (locale: StudyLocale) => StudyCopy) => {
         reportNext: copy.budgetNext,
       };
     }
-    const options: ResearchQuestionV2Option[] = [
-      option({
-        id: "o1",
-        label: copy.replicate,
-        rationale: copy.replicateWhy,
-        resourceImpact: reserve,
-        uncertainty: copy.replicateRisk,
-        recommended: comparable,
-        purpose: "replication",
-        amount,
-        targetId: input.runTargetId,
-        commandOverride: input.conditionCommand,
-        conditionLabel: replicationLabel,
-      }),
-    ];
-    if (input.otherTarget)
+    const currentSamples = input.currentSamples ?? 1;
+    const inconclusive =
+      comparable && input.evaluation.assessment === "inconclusive" && currentSamples < 20;
+    const contradicted = comparable && input.evaluation.assessment === "contradicted";
+    const nextSamples = Math.min(
+      20,
+      currentSamples <= 1 ? 3 : currentSamples === 2 ? 5 : currentSamples * 2,
+    );
+    const options: ResearchQuestionV2Option[] = [];
+    if (inconclusive) {
+      options.push(
+        option({
+          id: "o1",
+          label: copy.increaseSamples(nextSamples).slice(0, 140),
+          rationale: copy.increaseSamplesWhy,
+          resourceImpact: reserve,
+          uncertainty: copy.increaseSamplesRisk,
+          recommended: true,
+          purpose: "exploration",
+          amount,
+          targetId: input.runTargetId,
+          commandOverride: input.conditionCommand,
+          conditionLabel: (input.conditionLabel + `-n${nextSamples}`).slice(0, 140),
+          samplesOverride: nextSamples,
+        }),
+      );
       options.push(
         option({
           id: "o2",
+          label: copy.replicate,
+          rationale: copy.replicateWhy,
+          resourceImpact: reserve,
+          uncertainty: copy.replicateRisk,
+          recommended: false,
+          purpose: "replication",
+          amount,
+          targetId: input.runTargetId,
+          commandOverride: input.conditionCommand,
+          conditionLabel: replicationLabel,
+        }),
+      );
+    } else {
+      options.push(
+        option({
+          id: "o1",
+          label: copy.replicate,
+          rationale: copy.replicateWhy,
+          resourceImpact: reserve,
+          uncertainty: copy.replicateRisk,
+          recommended: comparable && !contradicted,
+          purpose: "replication",
+          amount,
+          targetId: input.runTargetId,
+          commandOverride: input.conditionCommand,
+          conditionLabel: replicationLabel,
+        }),
+      );
+    }
+    if (input.otherTarget && options.length < 3)
+      options.push(
+        option({
+          id: `o${options.length + 1}`,
           label: copy.otherTarget(input.otherTarget.label).slice(0, 140),
           rationale: copy.otherTargetWhy,
           resourceImpact: reserve,
@@ -128,7 +172,10 @@ export const decideNextKit = (copyOf: (locale: StudyLocale) => StudyCopy) => {
           conditionLabel: ("other-target-" + input.otherTarget.id).slice(0, 140),
         }),
       );
-    options.push(wrapUp(input.otherTarget ? "o3" : "o2", false));
+    const finishOption = wrapUp(`o${options.length + 1}`, contradicted);
+    options.push(
+      contradicted ? { ...finishOption, rationale: copy.wrapUpNegativeWhy } : finishOption,
+    );
     return {
       kind: "next_step",
       question:

@@ -23,6 +23,10 @@ export function DecisionStep({
   const [question, ask] = useState("");
   const history = state.decisions.filter((d) => d.claim === claim.id).toReversed();
   const archived = state.project.archived;
+  const comparisons = state.comparisons.filter((c) => c.claim === claim.id);
+  const canAccept =
+    !(claim.kind === "comparison" && comparisons.length === 0) &&
+    !comparisons.some((c) => c.results.some((r) => r.status !== "comparable"));
   if (archived && !history.length) return null;
   // The worker enforces every rule; the form only asks for what a status cannot be saved without.
   const needsQuestion =
@@ -71,12 +75,18 @@ export function DecisionStep({
                 size="sm"
                 variant={id === verdict ? "default" : "outline"}
                 aria-pressed={id === verdict}
+                disabled={id === "supported" && !canAccept}
                 onClick={() => decide(id === verdict ? null : id)}
               >
                 {status[id]}
               </Button>
             ))}
           </div>
+          {!canAccept && (
+            <p className="text-meta text-muted-foreground">
+              {tr("조건이 다른 비교는 채택할 수 없어요.")}
+            </p>
+          )}
           {verdict && (
             <form
               className="min-w-0 space-y-2"

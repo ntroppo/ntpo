@@ -1,4 +1,5 @@
 import { SparklesIcon } from "~/components/solar";
+import { AgentMetricsCard } from "./AgentMetricsCard";
 import { StudyMeasurements } from "./StudyMeasurements";
 import type { ResearchStudyEntry, ResearchStudyState, ScopedThreadRef } from "@ntpo/contracts";
 import { useState } from "react";
@@ -36,6 +37,7 @@ export function SavedStudyEntries({ state }: { state: ResearchStudyState }) {
   const runs = new Map(state.runs.map((run) => [run.runId, run]));
   return (
     <section aria-label={ko ? "저장된 기록" : "Saved entries"} className="min-w-0">
+      <AgentMetricsCard entries={state.journal} ko={ko} />
       <ol className="divide-y divide-border text-reading leading-relaxed wrap-anywhere [:lang(ko)]:break-keep">
         {entries.map((entry) => {
           const date = new Date(entry.createdAt);

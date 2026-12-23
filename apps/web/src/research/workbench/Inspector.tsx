@@ -33,7 +33,7 @@ export type Panel = Props & {
 export function Inspector(props: Panel) {
   const { state, version, claim, requested } = props;
   const [question, ask] = useReviewDraft(state.project.id, version.id, claim.id, "question");
-  type Tool = "compare" | "notes" | "compose" | "plan" | null;
+  type Tool = "compare" | "notes" | "compose" | "plan" | "decision" | null;
   const [planQuestion, selectPlan] = useState("");
   const [chosen, choose] = useState<{ request: Panel["requested"]; tool: Tool } | null>(null);
   const target = requested?.claimId && requested.claimId !== claim.id ? null : requested;
@@ -80,16 +80,23 @@ export function Inspector(props: Panel) {
           <EvidenceStep {...props} refs={evidence} />
           {comparison && <ComparisonSummary comparison={comparison} />}
         </section>
-        <DecisionStep state={state} claim={claim} write={props.write} notify={props.notify} />
-        <footer className="flex items-center justify-between gap-1 border-t border-border pt-2">
+        <footer className="flex flex-wrap items-center justify-between gap-1 border-t border-border pt-2">
           <Button variant="ghost-muted" size="compact" onClick={() => open("notes")}>
             {tr("메모 · 질문")}
             {pending ? " (" + pending + ")" : ""}
+          </Button>
+          <Button variant="ghost-muted" size="compact" onClick={() => open("decision")}>
+            {tr("판단")}
           </Button>
           <Button variant="ghost-muted" size="compact" onClick={() => plan("")}>
             {tr("다음 실험 계획")}
           </Button>
         </footer>
+        {tool === "decision" && (
+          <ReviewDialog withHeader title={tr("판단")} focusId="jump-decisions" dismiss={close}>
+            <DecisionStep state={state} claim={claim} write={props.write} notify={props.notify} />
+          </ReviewDialog>
+        )}
         {tool === "compare" && (
           <ReviewDialog withHeader title={compareLabel} focusId="jump-compare" dismiss={close}>
             <fieldset id="jump-compare" tabIndex={-1} disabled={archived} className="min-w-0">

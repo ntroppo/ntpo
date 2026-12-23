@@ -356,3 +356,55 @@ it("records sample stats, secondary metrics and guardrails in both the local and
     JSON.parse(JSON.stringify(passed)),
   );
 });
+
+it("recommends more samples on noisy inconclusive runs and wrap-up on contradicted runs", () => {
+  const repeated = (baseline: string, condition: string) =>
+    [
+      "present",
+      "alive 1",
+      "judged",
+      "exit 1 0 10 40",
+      "samples 1 " + b64(baseline),
+      "exit 2 0 11 80",
+      "samples 2 " + b64(condition),
+      "end",
+    ].join("\n") + "\n";
+  const base = { ...input("en", false), facts: { ...input("en", false).facts, samples: 3 } };
+  const noisy = judgeHere(
+    base,
+    repeated(
+      "median_ms=10\nmedian_ms=12\nmedian_ms=14\n",
+      "median_ms=9\nmedian_ms=11\nmedian_ms=13\n",
+    ),
+    1_700_000_000_000,
+  )!;
+  assert.equal(noisy.evaluation.assessment, "inconclusive");
+  const recommendedInconclusive = noisy.decision.options.find((o) => o.recommended)!;
+  assert.equal(recommendedInconclusive.samplesOverride, 6);
+  assert.include(recommendedInconclusive.label, "6 samples");
+  assert.deepStrictEqual(
+    JSON.parse(
+      runShipped(
+        judgeProgram(),
+        base,
+        repeated(
+          "median_ms=10\nmedian_ms=12\nmedian_ms=14\n",
+          "median_ms=9\nmedian_ms=11\nmedian_ms=13\n",
+        ),
+      ).written,
+    ),
+    JSON.parse(JSON.stringify(noisy)),
+  );
+
+  const worseText = repeated(
+    "median_ms=4.9\nmedian_ms=5\nmedian_ms=5.1\n",
+    "median_ms=9.9\nmedian_ms=10\nmedian_ms=10.1\n",
+  );
+  const worse = judgeHere(base, worseText, 1_700_000_000_000)!;
+  assert.equal(worse.evaluation.assessment, "contradicted");
+  assert.equal(worse.decision.options.find((o) => o.recommended)?.conditionLabel, "wrap-up");
+  assert.deepStrictEqual(
+    JSON.parse(runShipped(judgeProgram(), base, worseText).written),
+    JSON.parse(JSON.stringify(worse)),
+  );
+});

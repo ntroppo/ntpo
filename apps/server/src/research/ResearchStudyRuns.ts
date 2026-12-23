@@ -579,6 +579,7 @@ const finalize = Effect.fn("ResearchStudyRuns.finalize")(function* (
     reserved: run.reserved,
     remaining: balance.available,
     unit: study.budget_unit,
+    currentSamples: facts.samples ?? 1,
     otherTarget: yield* otherAllowedTarget(study, run.target_id),
     evaluation,
   });

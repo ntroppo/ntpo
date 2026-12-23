@@ -15,6 +15,7 @@ import { composerDraftHasUserContent, useComposerDraftStore } from "~/composerDr
 import { revealChat } from "./revealChat";
 import { liveMonitorPrompt, monitorProposal, type MonitorBlock } from "./liveMonitorSpec";
 import { LivePlot } from "./LivePlot";
+import { LiveSampleConvergence } from "./LiveSampleConvergence";
 import { DisclosureSummary } from "../ui";
 
 type View = "auto" | Extract<MonitorBlock, string>;
@@ -331,6 +332,7 @@ export function LiveMeasurements({
         </p>
       )}
       {summary}
+      <LiveSampleConvergence progress={progress} unit={unit} ko={ko} />
       {blocks.map((block, index) => (
         <Fragment key={typeof block === "string" ? block : "plot"}>
           {blockContent(block, index)}
