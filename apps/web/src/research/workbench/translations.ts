@@ -35,6 +35,7 @@ const english: Record<string, string> = {
   "여러 개 선택": "Select reports",
   "보고서 목록": "Report list",
   "평균 처리 시간": "Mean processing time",
+  평균: "Mean",
   중앙값: "Median",
   "{method}보다 {value} 짧아요.": "It takes {value} less than {method}.",
   "{method}의 처리 시간이 {value}로 가장 짧아요.":

@@ -3,6 +3,7 @@ import { useState, type KeyboardEvent } from "react";
 import { Badge } from "~/components/ui/badge";
 import { observeResize } from "~/lib/observeResize";
 import { DeltaBadge } from "./DeltaBadge";
+import { StudyStatsSummary } from "./StudyStatsSummary";
 import {
   changeLabel,
   formatNum,
@@ -227,6 +228,22 @@ export function StudyBarComparisonSvg({
           <div className="min-w-0 flex-1">{readout}</div>
           {delta}
         </div>
+        {condition && (
+          <StudyStatsSummary
+            baseline={{
+              mean: baseline.value,
+              stdDev: baseline.stdDev ?? null,
+              n: countOf(baseline),
+            }}
+            condition={{
+              mean: condition.value,
+              stdDev: condition.stdDev ?? null,
+              n: countOf(condition),
+            }}
+            unit={unit}
+            ko={ko}
+          />
+        )}
       </figure>
     );
   }
@@ -326,6 +343,22 @@ export function StudyBarComparisonSvg({
         })}
       </svg>
       {readout}
+      {condition && (
+        <StudyStatsSummary
+          baseline={{
+            mean: baseline.value,
+            stdDev: baseline.stdDev ?? null,
+            n: countOf(baseline),
+          }}
+          condition={{
+            mean: condition.value,
+            stdDev: condition.stdDev ?? null,
+            n: countOf(condition),
+          }}
+          unit={unit}
+          ko={ko}
+        />
+      )}
     </figure>
   );
 }

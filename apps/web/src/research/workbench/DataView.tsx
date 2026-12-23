@@ -1,4 +1,5 @@
 import { initialMeasure, shortMeasure } from "./tableMeasures";
+import { PlotStatsStrip } from "./PlotStatsStrip";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import { ChartNoAxesColumnIcon, Columns2Icon } from "~/components/solar";
@@ -663,133 +664,139 @@ function Plot({
           {tr("단위가 달라요. 같은 단위만 필터링해 주세요.")}
         </p>
       ) : points.length ? (
-        <div data-review="plot" className="relative mx-auto w-full max-w-xl">
-          {longLabels ? (
-            <svg
-              viewBox={`0 0 520 ${points.length * 25}`}
-              role="img"
-              aria-label={head[y] + tr(" 차트")}
-            >
-              {points.map((p, i) => (
-                <g
-                  key={p.record}
-                  transform={`translate(0 ${i * 25})`}
-                  onClick={() => jump(p.record)}
-                  className={
-                    record === p.record
-                      ? "cursor-pointer fill-warning"
-                      : "cursor-pointer fill-info hover:fill-success"
-                  }
-                >
-                  <title>{p.label + " · " + p.y}</title>
-                  <foreignObject x="0" y="0" width="201" height="25">
-                    <div className="truncate text-meta leading-6 text-foreground">
-                      {p.label || tr("{n}행").replace("{n}", String(p.record))}
-                    </div>
-                  </foreignObject>
-                  <rect x="207" y="5" width={(p.y / (max || 1)) * 241} height="15" rx="2" />
-                  <text
-                    x="517"
-                    y="17"
-                    textAnchor="end"
-                    className="fill-foreground text-meta tabular-nums"
+        <>
+          <div data-review="plot" className="relative mx-auto w-full max-w-xl">
+            {longLabels ? (
+              <svg
+                viewBox={`0 0 520 ${points.length * 25}`}
+                role="img"
+                aria-label={head[y] + tr(" 차트")}
+              >
+                {points.map((p, i) => (
+                  <g
+                    key={p.record}
+                    transform={`translate(0 ${i * 25})`}
+                    onClick={() => jump(p.record)}
+                    className={
+                      record === p.record
+                        ? "cursor-pointer fill-warning"
+                        : "cursor-pointer fill-info hover:fill-success"
+                    }
                   >
-                    {shortMeasure(String(p.y))}
-                  </text>
-                </g>
-              ))}
-            </svg>
-          ) : (
-            <svg viewBox="0 0 520 180" role="img" aria-label={head[y] + tr(" 차트")}>
-              <line x1="24" x2="505" y1={yy(0)} y2={yy(0)} stroke="currentColor" opacity=".35" />
-              {points.length > 10 && (
-                <text className="fill-foreground text-sm" x="4" y="16">
-                  {shortMeasure(String(max))}
-                </text>
-              )}
-              {points.length <= 500 &&
-                points.map((p, i) => {
-                  const prev = points[i - 1],
-                    px = xx(p.x),
-                    py = yy(p.y),
-                    w = Math.min(46, 340 / points.length);
-                  return (
-                    <g
-                      key={p.record}
-                      onClick={() => jump(p.record)}
-                      className={
-                        record === p.record
-                          ? "cursor-pointer fill-warning text-warning"
-                          : "cursor-pointer fill-info text-info hover:fill-success"
-                      }
+                    <title>{p.label + " · " + p.y}</title>
+                    <foreignObject x="0" y="0" width="201" height="25">
+                      <div className="truncate text-meta leading-6 text-foreground">
+                        {p.label || tr("{n}행").replace("{n}", String(p.record))}
+                      </div>
+                    </foreignObject>
+                    <rect x="207" y="5" width={(p.y / (max || 1)) * 241} height="15" rx="2" />
+                    <text
+                      x="517"
+                      y="17"
+                      textAnchor="end"
+                      className="fill-foreground text-meta tabular-nums"
                     >
-                      <title>{p.label + " · " + p.y}</title>
-                      {chart === "line" && prev && prev.pos === p.pos - 1 && (
-                        <line
-                          x1={xx(prev.x)}
-                          y1={yy(prev.y)}
-                          x2={px}
-                          y2={py}
-                          stroke="currentColor"
-                        />
-                      )}
-                      {chart === "bar" ? (
-                        <rect
-                          x={px - w / 2}
-                          width={w}
-                          y={Math.min(py, yy(0))}
-                          height={Math.max(1, Math.abs(yy(0) - py))}
-                          rx="2"
-                        />
-                      ) : (
-                        <circle cx={px} cy={py} r={4} />
-                      )}
-                      {points.length <= 10 && (
-                        <>
-                          <text
-                            className="fill-foreground text-sm"
-                            x={px}
-                            y={py - 7}
-                            textAnchor="middle"
-                          >
-                            {shortMeasure(String(p.y))}
-                          </text>
-                          <text
-                            className="fill-foreground text-sm"
-                            x={px}
-                            y="170"
-                            textAnchor="middle"
-                          >
-                            {p.label.length > Math.min(10, Math.floor(54 / points.length))
-                              ? tr("{n}행").replace("{n}", String(p.record))
-                              : p.label}
-                          </text>
-                        </>
-                      )}
-                    </g>
-                  );
-                })}
-            </svg>
-          )}
-          {points.length > 500 && (
-            <canvas
-              className="absolute inset-0 h-full w-full text-info"
-              ref={canvas}
-              width={520}
-              height={180}
-              onClick={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const d = (p: (typeof points)[number]) =>
-                  Math.hypot(
-                    xx(p.x) - ((e.clientX - rect.left) * 520) / rect.width,
-                    yy(p.y) - ((e.clientY - rect.top) * 180) / rect.height,
-                  );
-                const best = points.reduce((a, b) => (d(a) < d(b) ? a : b));
-                jump(best.record);
-              }}
-            />
-          )}
-        </div>
+                      {shortMeasure(String(p.y))}
+                    </text>
+                  </g>
+                ))}
+              </svg>
+            ) : (
+              <svg viewBox="0 0 520 180" role="img" aria-label={head[y] + tr(" 차트")}>
+                <line x1="24" x2="505" y1={yy(0)} y2={yy(0)} stroke="currentColor" opacity=".35" />
+                {points.length > 10 && (
+                  <text className="fill-foreground text-sm" x="4" y="16">
+                    {shortMeasure(String(max))}
+                  </text>
+                )}
+                {points.length <= 500 &&
+                  points.map((p, i) => {
+                    const prev = points[i - 1],
+                      px = xx(p.x),
+                      py = yy(p.y),
+                      w = Math.min(46, 340 / points.length);
+                    return (
+                      <g
+                        key={p.record}
+                        onClick={() => jump(p.record)}
+                        className={
+                          record === p.record
+                            ? "cursor-pointer fill-warning text-warning"
+                            : "cursor-pointer fill-info text-info hover:fill-success"
+                        }
+                      >
+                        <title>{p.label + " · " + p.y}</title>
+                        {chart === "line" && prev && prev.pos === p.pos - 1 && (
+                          <line
+                            x1={xx(prev.x)}
+                            y1={yy(prev.y)}
+                            x2={px}
+                            y2={py}
+                            stroke="currentColor"
+                          />
+                        )}
+                        {chart === "bar" ? (
+                          <rect
+                            x={px - w / 2}
+                            width={w}
+                            y={Math.min(py, yy(0))}
+                            height={Math.max(1, Math.abs(yy(0) - py))}
+                            rx="2"
+                          />
+                        ) : (
+                          <circle cx={px} cy={py} r={4} />
+                        )}
+                        {points.length <= 10 && (
+                          <>
+                            <text
+                              className="fill-foreground text-sm"
+                              x={px}
+                              y={py - 7}
+                              textAnchor="middle"
+                            >
+                              {shortMeasure(String(p.y))}
+                            </text>
+                            <text
+                              className="fill-foreground text-sm"
+                              x={px}
+                              y="170"
+                              textAnchor="middle"
+                            >
+                              {p.label.length > Math.min(10, Math.floor(54 / points.length))
+                                ? tr("{n}행").replace("{n}", String(p.record))
+                                : p.label}
+                            </text>
+                          </>
+                        )}
+                      </g>
+                    );
+                  })}
+              </svg>
+            )}
+            {points.length > 500 && (
+              <canvas
+                className="absolute inset-0 h-full w-full text-info"
+                ref={canvas}
+                width={520}
+                height={180}
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const d = (p: (typeof points)[number]) =>
+                    Math.hypot(
+                      xx(p.x) - ((e.clientX - rect.left) * 520) / rect.width,
+                      yy(p.y) - ((e.clientY - rect.top) * 180) / rect.height,
+                    );
+                  const best = points.reduce((a, b) => (d(a) < d(b) ? a : b));
+                  jump(best.record);
+                }}
+              />
+            )}
+          </div>
+          <PlotStatsStrip
+            values={points.map((p) => p.y)}
+            unit={!hidden.includes(unit) && units.size === 1 ? (data[0]?.cells[unit] ?? "") : ""}
+          />
+        </>
       ) : (
         <small className="text-sm text-muted-foreground">{tr("숫자 열을 선택해 주세요.")}</small>
       )}

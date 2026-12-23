@@ -1,4 +1,5 @@
 import type { ResearchStudyRun, StudyView } from "@ntpo/contracts";
+import { computeWelchComparison, formatPValue } from "../study/studyInference";
 import {
   changeLabel,
   formatNum,
@@ -342,6 +343,20 @@ export function buildStandaloneHtmlReport({
         )
       : "";
   const progressionHtml = runs.length >= 2 ? renderProgressionSvg(runs, unit) : "";
+  const inference =
+    canCompare && baseline?.value != null && condition?.value != null
+      ? computeWelchComparison(
+          { mean: baseline.value, stdDev: baseStats.stdDev, n: baseStats.sampleCount },
+          { mean: condition.value, stdDev: condStats.stdDev, n: condStats.sampleCount },
+        )
+      : null;
+  const statsHtml = inference
+    ? `<p class="meta">95% CI ${escapeHtml(
+        `${inference.ciLow > 0 ? "+" : ""}${formatNum(inference.ciLow)} ~ ${inference.ciHigh > 0 ? "+" : ""}${formatNum(inference.ciHigh)}${unit && unit !== "%" ? " " + unit : unit}`,
+      )} · Welch p = ${escapeHtml(formatPValue(inference.pValue))} (df=${inference.df.toFixed(1)})${
+        inference.hedgesG !== null ? ` · Hedges' g = ${Math.abs(inference.hedgesG).toFixed(2)}` : ""
+      }</p>`
+    : "";
 
   const secondaryHtml = sec.length
     ? `<section><h2>${ko ? "보조 지표 및 보호 조건" : "Secondary & Guardrail Metrics"}</h2><table><thead><tr><th>${ko ? "지표" : "Metric"}</th><th>${ko ? "기준선" : "Baseline"}</th><th>${ko ? "실험" : "Condition"}</th><th>${ko ? "보호 조건" : "Guardrail"}</th></tr></thead><tbody>${sec
@@ -396,7 +411,7 @@ export function buildStandaloneHtmlReport({
     <h2>${ko ? "결과 해석" : "Interpretation"}</h2>
     <p>${escapeHtml(m.interpretation)}</p>
   </section>
-  ${chartHtml ? `<section><h2>${ko ? "측정값 비교" : "Comparison"}</h2>${chartHtml}</section>` : ""}
+  ${chartHtml ? `<section><h2>${ko ? "측정값 비교" : "Comparison"}</h2>${chartHtml}${statsHtml}</section>` : ""}
   ${progressionHtml ? `<section><h2>${ko ? "실행 추이" : "Run progression"}</h2>${progressionHtml}</section>` : ""}
   ${secondaryHtml}
   ${checksHtml}

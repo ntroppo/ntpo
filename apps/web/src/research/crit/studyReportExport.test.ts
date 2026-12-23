@@ -133,18 +133,22 @@ describe("studyReportExport", () => {
           baseline: {
             ...view.material.comparison.baseline!,
             stdDev: 4.5,
-            sampleCount: 3,
-            samples: [96, 100, 104],
+            sampleCount: 5,
+            samples: [94, 97, 100, 103, 106],
           },
           condition: {
             ...view.material.comparison.condition!,
             stdDev: 2.1,
-            sampleCount: 3,
-            samples: [68, 70, 72],
+            sampleCount: 5,
+            samples: [67, 69, 70, 71, 73],
           },
         },
       },
     } as unknown as StudyView;
+    const htmlWithStats = buildStandaloneHtmlReport({ view: multiSampleView, runs: [], ko: false });
+    expect(htmlWithStats).toContain("95% CI");
+    expect(htmlWithStats).toContain("Welch p =");
+    expect(htmlWithStats).toContain("Hedges' g =");
     const runs = [
       { startedAt: 1, baselineValue: 100, conditionValue: 85 },
       { startedAt: 2, baselineValue: 100, conditionValue: 70 },
