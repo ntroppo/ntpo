@@ -301,3 +301,58 @@ it("refuses incomplete or mixed-unit repetitions in the local and shipped judge"
     );
   }
 });
+
+it("records sample stats, secondary metrics and guardrails in both the local and shipped judge", () => {
+  const withGuardrail = (baseJson: string, condJson: string) =>
+    [
+      "present",
+      "alive 1",
+      "judged",
+      "exit 1 0 10 40",
+      "samples 1 " + b64(baseJson),
+      "exit 2 0 11 80",
+      "samples 2 " + b64(condJson),
+      "end",
+    ].join("\n") + "\n";
+  const base = input("en", false);
+  const request = { ...base, facts: { ...base.facts, samples: 2 } };
+  const failingText = withGuardrail(
+    '{"metrics":{"median_ms":{"value":12,"unit":"ms"},"accuracy":{"value":80.0,"unit":"%"}},"guardrails":{"accuracy":{"op":">=","threshold":77.7}}}\n' +
+      '{"metrics":{"median_ms":{"value":12.2,"unit":"ms"},"accuracy":{"value":80.2,"unit":"%"}}}\n',
+    '{"metrics":{"median_ms":{"value":8.0,"unit":"ms"},"accuracy":{"value":74.0,"unit":"%"}},"guardrails":{"accuracy":{"op":">=","threshold":77.7}}}\n' +
+      '{"metrics":{"median_ms":{"value":8.2,"unit":"ms"},"accuracy":{"value":74.2,"unit":"%"}}}\n',
+  );
+  const failed = judgeHere(request, failingText, 1_700_000_000_000)!;
+  assert.equal(failed.material.comparison.baseline?.sampleCount, 2);
+  assert.deepStrictEqual(failed.material.comparison.baseline?.samples, [12, 12.2]);
+  assert.isNotNull(failed.material.comparison.baseline?.stdDev);
+  assert.equal(failed.evaluation.assessment, "inconclusive");
+  const acc = failed.material.secondaryMetrics?.find((m) => m.metric === "accuracy");
+  assert.isDefined(acc);
+  assert.equal(acc?.guardrail?.passed, false);
+  assert.isTrue(
+    failed.evaluation.checks.some((c) => c.name === "guardrail_passed" && c.status === "failed"),
+  );
+  assert.include(failed.material.limitation, "Guardrail not met");
+  assert.deepStrictEqual(
+    JSON.parse(runShipped(judgeProgram(), request, failingText).written),
+    JSON.parse(JSON.stringify(failed)),
+  );
+  const passingText = withGuardrail(
+    '{"metrics":{"median_ms":{"value":12,"unit":"ms"},"accuracy":{"value":80,"unit":"%"}},"guardrails":{"accuracy":{"op":">=","threshold":77.7}}}\n' +
+      '{"metrics":{"median_ms":{"value":12.2,"unit":"ms"},"accuracy":{"value":80.2,"unit":"%"}}}\n',
+    '{"metrics":{"median_ms":{"value":8,"unit":"ms"},"accuracy":{"value":79,"unit":"%"}},"guardrails":{"accuracy":{"op":">=","threshold":77.7}}}\n' +
+      '{"metrics":{"median_ms":{"value":8.2,"unit":"ms"},"accuracy":{"value":79.2,"unit":"%"}}}\n',
+  );
+  const passed = judgeHere(request, passingText, 1_700_000_000_000)!;
+  assert.equal(passed.evaluation.assessment, "supported");
+  assert.equal(
+    passed.material.secondaryMetrics?.find((m) => m.metric === "accuracy")?.guardrail?.passed,
+    true,
+  );
+  assert.isFalse(passed.evaluation.checks.some((c) => c.name === "guardrail_passed"));
+  assert.deepStrictEqual(
+    JSON.parse(runShipped(judgeProgram(), request, passingText).written),
+    JSON.parse(JSON.stringify(passed)),
+  );
+});

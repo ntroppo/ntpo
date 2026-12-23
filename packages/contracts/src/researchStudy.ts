@@ -32,6 +32,24 @@ const measure = Schema.Struct({
   inputVersion: StudyText,
   codeVersion: StudyText,
   source: StudyKey,
+  stdDev: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  sampleCount: Schema.optionalKey(PositiveInt),
+  samples: Schema.optionalKey(Schema.Array(Schema.Finite).check(Schema.isMaxLength(20))),
+});
+const secondaryMetric = Schema.Struct({
+  metric: StudyText,
+  unit: Schema.optionalKey(Schema.NullOr(StudyText)),
+  baseline: Schema.NullOr(Schema.Finite),
+  condition: Schema.NullOr(Schema.Finite),
+  baselineStdDev: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  conditionStdDev: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  guardrail: Schema.optionalKey(
+    Schema.Struct({
+      operator: Schema.Literals([">=", "<="]),
+      threshold: Schema.Finite,
+      passed: Schema.Boolean,
+    }),
+  ),
 });
 export const StudyMaterial = Schema.Struct({
   schema: Schema.Literal(1),
@@ -59,6 +77,7 @@ export const StudyMaterial = Schema.Struct({
     }),
   ).check(Schema.isMaxLength(24)),
   sources: Schema.Array(source).check(Schema.isMaxLength(24)),
+  secondaryMetrics: Schema.optionalKey(Schema.Array(secondaryMetric).check(Schema.isMaxLength(12))),
 });
 export type StudyMaterial = typeof StudyMaterial.Type;
 

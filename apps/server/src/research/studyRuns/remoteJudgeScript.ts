@@ -14,6 +14,7 @@ const COPY = {
       units_comparable: "단위 비교 가능",
       within_budget: "앱 예산 한도",
       follow_up_metric: "후속 탐색 지표",
+      guardrail_passed: "보호 지표 기준",
     },
     outcome: {
       running: "실행 중",
@@ -37,6 +38,9 @@ const COPY = {
     replicationRequested: "사용자가 요청한 재현 확인 실행",
     replicationNotRun: "재현 확인 미실행 (사용자가 요청할 때만 실행)",
     checksNotPassed: (names) => "통과하지 못한 검사: " + names,
+    guardrailItem: (metric, value, limit) =>
+      value === null ? metric + " 측정값 없음 (기준 " + limit + ")" : metric + " " + value + " (기준 " + limit + ")",
+    guardrailFailed: (items) => "보호 지표 기준을 지키지 못했어요: " + items,
     separateStates: "실행 성공, 검사 통과, 재현, 가설 평가는 별도 상태입니다",
     withinNoise: (delta, se) => "차이 " + delta + "가 표본 변동(±SE " + se + ")의 1.96배보다 작아 판단을 보류합니다",
     changes: (label, followUp, unit) =>
@@ -79,6 +83,7 @@ const COPY = {
       units_comparable: "Units comparable",
       within_budget: "Within app budget",
       follow_up_metric: "Follow-up metric",
+      guardrail_passed: "Guardrail limits",
     },
     outcome: {
       running: "Running",
@@ -102,6 +107,9 @@ const COPY = {
     replicationRequested: "Replication requested by the person",
     replicationNotRun: "Replication not run (only on request)",
     checksNotPassed: (names) => "Checks not passed: " + names,
+    guardrailItem: (metric, value, limit) =>
+      value === null ? metric + " not measured (required " + limit + ")" : metric + " " + value + " (required " + limit + ")",
+    guardrailFailed: (items) => "Guardrail not met: " + items,
     separateStates: "Execution, checks, replication and assessment are separate states",
     withinNoise: (delta, se) => "The difference " + delta + " is within sample variance (less than 1.96 × ±SE " + se + "), so it is not assessed",
     changes: (label, followUp, unit) =>
@@ -306,6 +314,140 @@ function extractStepMetric(step, metricKey, facts) {
   return { value: stats.mean !== null ? stats.mean : hit.value, unit: hit.unit, samples: hit.samples, stdDev: stats.stdDev, collector: hit.collector };
 }
 
+const METRIC_KEY = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/u;
+const NOISE_KEYS = new Set(
+  (
+    "value samples sample unit units schema version seed pid port step steps epoch epochs " +
+    "iteration iterations iter index id run timestamp ts date exit code exit_code real user sys"
+  ).split(" "),
+);
+const PAIR_RE = new RegExp("^([A-Za-z][A-Za-z0-9_.-]{0,63})\\\\s*[=:]\\\\s*" + NUMBER_RE + "(?:\\\\s+([A-Za-z%/_-]+))?$", "u");
+
+const isRecord = (raw) => raw !== null && typeof raw === "object" && !Array.isArray(raw);
+const finiteList = (list) => list.filter((v) => typeof v === "number" && Number.isFinite(v));
+const cleanUnit = (raw) =>
+  typeof raw === "string" ? raw.replace(/[\\p{Cc}\\p{Cf}<>]+/gu, " ").trim().slice(0, 32) || null : null;
+
+function readJson(raw, primaryKey, readings, rules) {
+  if (!isRecord(raw)) return;
+  const explicit = isRecord(raw.metrics);
+  for (const [key, entry] of Object.entries(explicit ? raw.metrics : raw)) {
+    if (!METRIC_KEY.test(key) || key === primaryKey || key === "metric") continue;
+    if (!explicit && NOISE_KEYS.has(key.toLowerCase())) continue;
+    const rec = isRecord(entry) ? entry : { value: entry };
+    const listed = finiteList(Array.isArray(rec.samples) ? rec.samples : []);
+    const samples = listed.length > 0 ? listed : finiteList([rec.value]);
+    if (samples.length > 0) readings.set(key, { samples, unit: cleanUnit(rec.unit) });
+  }
+  if (!isRecord(raw.guardrails)) return;
+  for (const [key, rule] of Object.entries(raw.guardrails)) {
+    if (!METRIC_KEY.test(key) || !isRecord(rule)) continue;
+    const operator = rule.op ?? rule.operator, threshold = rule.threshold;
+    if ((operator === ">=" || operator === "<=") && typeof threshold === "number" && Number.isFinite(threshold))
+      rules.set(key, { operator, threshold });
+  }
+}
+
+function readLines(text, primaryKey, rules) {
+  const inline = [], plain = [];
+  for (const raw of text.split("\\n")) {
+    const line = raw.trim();
+    const json = /^NTPO_METRICS_JSON:\\s*(\\{.*\\})$/u.exec(line);
+    if (json) {
+      const readings = new Map();
+      try { readJson(JSON.parse(json[1]), primaryKey, readings, rules); } catch {}
+      inline.push(readings);
+      continue;
+    }
+    const match = PAIR_RE.exec(line);
+    if (!match) continue;
+    const key = match[1], value = Number(match[2]);
+    if (!Number.isFinite(value)) continue;
+    if (key === primaryKey || key === "metric" || NOISE_KEYS.has(key.toLowerCase())) continue;
+    plain.push(new Map([[key, { samples: [value], unit: cleanUnit(match[3]) }]]));
+  }
+  return { inline, plain };
+}
+
+function poolRepeats(batches, expected) {
+  const pooled = new Map();
+  for (const key of new Set(batches.flatMap((batch) => [...batch.keys()]))) {
+    const found = batches.flatMap((batch) => batch.get(key) ?? []);
+    const named = found.filter((r) => r.unit);
+    if (found.length !== expected || new Set(named.map((r) => r.unit.toLowerCase())).size > 1) continue;
+    pooled.set(key, { samples: found.flatMap((r) => r.samples), unit: named.length > 0 ? named[0].unit : null });
+  }
+  return pooled;
+}
+
+function readStep(step, primaryKey, facts, rules) {
+  if (!step) return new Map();
+  const stdout = Buffer.byteLength(step.stdout) >= 4096 ? step.stdout.slice(step.stdout.indexOf("\\n") + 1) : step.stdout;
+  const plain = readLines(stdout, primaryKey, new Map()).plain;
+  const inline = readLines(step.metricLines || stdout, primaryKey, rules).inline;
+  if (step.samplesJsonl != null || (facts.samples ?? 1) > 1) {
+    const lines = (step.samplesJsonl ?? "").split("\\n");
+    if (lines.at(-1) === "") lines.pop();
+    const expected = facts.samples ?? lines.length;
+    const batches = lines.map((line) => {
+      const readings = new Map();
+      if (!line.trim().startsWith("{")) {
+        const parsed = readLines(line, primaryKey, rules);
+        return parsed.inline[0] ?? parsed.plain[0] ?? readings;
+      }
+      try { readJson(JSON.parse(line), primaryKey, readings, rules); } catch {}
+      return readings;
+    });
+    return new Map([
+      ...poolRepeats(plain, expected),
+      ...poolRepeats(inline, expected),
+      ...(lines.length === expected ? poolRepeats(batches, expected) : []),
+    ]);
+  }
+  const file = new Map();
+  if (step.metricsJson) {
+    try { readJson(JSON.parse(step.metricsJson), primaryKey, file, rules); } catch {}
+  }
+  return new Map([...plain, ...inline, file].flatMap((readings) => [...readings]));
+}
+
+const finiteOrNull = (value) => (value !== null && Number.isFinite(value) ? value : null);
+const rounded = (value) => Number(value.toPrecision(12));
+const meets = (rule, value) =>
+  rule.operator === ">=" ? rounded(value) >= rounded(rule.threshold) : rounded(value) <= rounded(rule.threshold);
+const secondaryRank = (m) =>
+  m.guardrail ? (m.guardrail.passed ? 1 : 0) : m.baseline !== null && m.condition !== null ? 2 : 3;
+
+function extractSecondaryMetrics(baseStep, condStep, primaryKey, facts) {
+  const rules = new Map();
+  const base = readStep(baseStep, primaryKey, facts, rules);
+  const cond = readStep(condStep, primaryKey, facts, rules);
+  if (rules.has(primaryKey)) {
+    for (const [step, readings] of [[baseStep, base], [condStep, cond]]) {
+      const stats = extractStepMetric(step, primaryKey, facts);
+      if (stats.samples.length > 0) readings.set(primaryKey, { samples: stats.samples, unit: cleanUnit(stats.unit ?? facts.metricUnit) });
+    }
+  }
+  const rows = [];
+  for (const metric of new Set([...rules.keys(), ...base.keys(), ...cond.keys()])) {
+    const b = base.get(metric), c = cond.get(metric), rule = rules.get(metric);
+    const unit = (c && c.unit) || (b && b.unit) || null;
+    const comparable = !b || !b.unit || b.unit.toLowerCase() === unit.toLowerCase();
+    const before = summarizeNumbers(b && comparable ? b.samples : []);
+    const after = summarizeNumbers(c ? c.samples : []);
+    const row = { metric };
+    if (unit !== null) row.unit = unit;
+    row.baseline = finiteOrNull(before.mean);
+    row.condition = finiteOrNull(after.mean);
+    if (row.baseline === null && row.condition === null && !rule) continue;
+    if (finiteOrNull(before.stdDev) !== null) row.baselineStdDev = before.stdDev;
+    if (finiteOrNull(after.stdDev) !== null) row.conditionStdDev = after.stdDev;
+    if (rule) row.guardrail = { operator: rule.operator, threshold: rule.threshold, passed: row.condition !== null && meets(rule, row.condition) };
+    rows.push(row);
+  }
+  return rows.sort((x, y) => secondaryRank(x) - secondaryRank(y)).slice(0, 12);
+}
+
 function outcomeOf(status) {
   if (!status.present) return "unknown";
   if (status.alive) return "running";
@@ -370,10 +512,22 @@ function evaluateRun(facts, status, metricKey) {
       source: "ev-followup",
     });
   }
+  const secondaryMetrics = extractSecondaryMetrics(status.steps[1], status.steps[2], metricKey, facts);
+  const violated = secondaryMetrics.filter((m) => m.guardrail && !m.guardrail.passed);
+  if (violated.length > 0) {
+    checks.push({
+      name: "guardrail_passed",
+      status: violated.some((m) => m.condition !== null) ? "failed" : "missing",
+      source: "ev-condition",
+    });
+  }
   const exitCode = status.steps[2] && status.steps[2].code !== null ? status.steps[2].code : status.steps[1] && status.steps[1].code !== null ? status.steps[1].code : null;
+  const assessment = outcome === "completed" && unitsMatch ? judgeAssessment(facts.metricDirection, baseline, condition, standardError(facts.samples ?? 1, baselineStats, conditionStats)) : outcome === "completed" && baseline !== null && condition !== null && !unitsMatch ? "inconclusive" : "unassessed";
   return {
-    outcome, baseline, condition, followUp, baselineUnit, conditionUnit, baselineStats, conditionStats, spent, overrun, checks,
-    assessment: outcome === "completed" && unitsMatch ? judgeAssessment(facts.metricDirection, baseline, condition, standardError(facts.samples ?? 1, baselineStats, conditionStats)) : outcome === "completed" && baseline !== null && condition !== null && !unitsMatch ? "inconclusive" : "unassessed",
+    outcome, baseline, condition, followUp, baselineUnit, conditionUnit, baselineStats, conditionStats,
+    ...(secondaryMetrics.length > 0 ? { secondaryMetrics } : {}),
+    spent, overrun, checks,
+    assessment: violated.length > 0 && assessment === "supported" ? "inconclusive" : assessment,
     exitCode,
   };
 }
@@ -417,10 +571,17 @@ function buildMaterial(facts, status, evaluation, next) {
     : "isolated empty workspace";
   const unitsComparable = evaluation.checks.some((c) => c.name === "units_comparable" && c.status === "passed");
   const sharedEvaluator = (evaluation.conditionStats && evaluation.conditionStats.collector) || (evaluation.baselineStats && evaluation.baselineStats.collector) || "ntpo stdout metric parser v1";
-  const measure = (condition, value, unit, source) => ({
+  const measure = (condition, value, unit, source, stats) => ({
     condition, metric: facts.metric, unit, value, evaluator: sharedEvaluator, inputVersion,
     codeVersion: "recipe " + facts.recipeDigest.slice(0, 16), source,
+    ...(stats && stats.samples.length > 0
+      ? { stdDev: finiteOrNull(stats.stdDev), sampleCount: stats.samples.length, samples: stats.samples.slice(0, 20) }
+      : {}),
   });
+  const secondaryMetrics = evaluation.secondaryMetrics ?? [];
+  const violated = secondaryMetrics
+    .filter((m) => m.guardrail && !m.guardrail.passed)
+    .map((m) => copy.guardrailItem(m.metric, m.condition, (m.guardrail.operator === ">=" ? "≥ " : "≤ ") + m.guardrail.threshold + (m.unit ? " " + m.unit : "")));
   const failedChecks = evaluation.checks.filter((c) => c.status !== "passed").map((c) => copy.check[c.name]);
   const execution = evaluation.outcome === "completed" ? "completed" : evaluation.outcome === "failed" || evaluation.outcome === "stopped" ? "failed" : "unknown";
   const delta = evaluation.baseline !== null && evaluation.condition !== null ? evaluation.condition - evaluation.baseline : null;
@@ -432,6 +593,7 @@ function buildMaterial(facts, status, evaluation, next) {
   const noisy = evaluation.assessment === "inconclusive" && evaluation.baseline !== null && evaluation.condition !== null && se !== null && withinNoise(evaluation.baseline, evaluation.condition, se);
   const limitation = [
     copy.enforcement,
+    violated.length > 0 ? copy.guardrailFailed(violated.join(", ")) : null,
     noisy && delta !== null ? copy.withinNoise(Number(delta.toFixed(6)), Number(se.toPrecision(3))) : null,
     facts.purpose === "replication" ? copy.replicationRequested : copy.replicationNotRun,
     failedChecks.length > 0 ? copy.checksNotPassed(failedChecks.join(", ")) : null,
@@ -450,11 +612,12 @@ function buildMaterial(facts, status, evaluation, next) {
       comparison: {
         compatible: evaluation.baseline !== null && evaluation.condition !== null && unitsComparable,
         explanation: clean(copy.comparison(facts.metricUnit), "comparison"),
-        baseline: measure("baseline", evaluation.baseline, evaluation.baselineUnit || facts.metricUnit, "ev-baseline"),
-        condition: measure(facts.conditionLabel, evaluation.condition, evaluation.conditionUnit || facts.metricUnit, "ev-condition"),
+        baseline: measure("baseline", evaluation.baseline, evaluation.baselineUnit || facts.metricUnit, "ev-baseline", evaluation.baselineStats),
+        condition: measure(facts.conditionLabel, evaluation.condition, evaluation.conditionUnit || facts.metricUnit, "ev-condition", evaluation.conditionStats),
       },
       checks: evaluation.checks.map((c) => ({ name: copy.check[c.name], evaluator: "ntpo automatic study check v1", status: c.status, source: c.source })),
       sources,
+      ...(secondaryMetrics.length > 0 ? { secondaryMetrics } : {}),
     },
     evidence,
   };

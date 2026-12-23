@@ -1,6 +1,13 @@
 import type { StudyMaterial } from "@ntpo/contracts";
 import { sha256Hex } from "@ntpo/shared/researchDirectionContext";
 import type { ChainStatus, ChainStepState } from "./chainScript.ts";
+import {
+  collectSecondaryMetrics,
+  finiteOrNull,
+  NUMBER,
+  summarizeNumbers,
+  type SecondaryMetric,
+} from "./secondaryMetrics.ts";
 import { studyCopy, type CheckCode, type StudyCopy, type StudyLocale } from "./studyCopy.ts";
 
 export type RunOutcome = "running" | "unknown" | "completed" | "failed" | "stopped";
@@ -48,6 +55,7 @@ export interface RunEvaluation {
   readonly conditionUnit?: string | null;
   readonly baselineStats?: MetricSampleStats;
   readonly conditionStats?: MetricSampleStats;
+  readonly secondaryMetrics?: ReadonlyArray<SecondaryMetric>;
   readonly spent: number;
   readonly overrun: boolean;
   readonly checks: ReadonlyArray<CheckResult>;
@@ -61,18 +69,6 @@ export const studyChecksKit = (
   copyOf: (locale: StudyLocale) => StudyCopy,
   digest: (text: string) => string,
 ) => {
-  const NUMBER = "(-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)";
-
-  const summarizeNumbers = (
-    nums: ReadonlyArray<number>,
-  ): { mean: number | null; stdDev: number | null } => {
-    if (nums.length === 0) return { mean: null, stdDev: null };
-    const mean = nums.reduce((sum, n) => sum + n, 0) / nums.length;
-    if (nums.length < 2) return { mean, stdDev: null };
-    const variance = nums.reduce((sum, n) => sum + (n - mean) ** 2, 0) / (nums.length - 1);
-    return { mean, stdDev: Math.sqrt(variance) };
-  };
-
   const extractJsonEntry = (
     raw: unknown,
     metricKey: string,
@@ -245,6 +241,13 @@ export const studyChecksKit = (
     };
   };
 
+  const extractSecondaryMetrics = (
+    baseStep: ChainStepState | null,
+    condStep: ChainStepState | null,
+    primaryKey: string,
+    facts: Pick<RunFacts, "metricUnit" | "samples">,
+  ) => collectSecondaryMetrics(baseStep, condStep, primaryKey, facts, extractStepMetric);
+
   const outcomeOf = (status: ChainStatus): RunOutcome => {
     if (!status.present) return "unknown";
     if (status.alive) return "running";
@@ -348,7 +351,31 @@ export const studyChecksKit = (
         source: "ev-followup",
       });
     }
+    const secondaryMetrics = extractSecondaryMetrics(
+      status.steps[1],
+      status.steps[2],
+      metricKey,
+      facts,
+    );
+    const violated = secondaryMetrics.filter((m) => m.guardrail?.passed === false);
+    if (violated.length > 0)
+      checks.push({
+        name: "guardrail_passed",
+        status: violated.some((m) => m.condition !== null) ? "failed" : "missing",
+        source: "ev-condition",
+      });
     const exitCode = status.steps[2]?.code ?? status.steps[1]?.code ?? null;
+    const assessment =
+      outcome === "completed" && unitsMatch
+        ? judge(
+            facts.metricDirection,
+            baseline,
+            condition,
+            standardError(facts.samples ?? 1, baselineStats, conditionStats),
+          )
+        : outcome === "completed" && baseline !== null && condition !== null && !unitsMatch
+          ? "inconclusive"
+          : "unassessed";
     return {
       outcome,
       baseline,
@@ -358,20 +385,11 @@ export const studyChecksKit = (
       conditionUnit,
       baselineStats,
       conditionStats,
+      ...(secondaryMetrics.length > 0 ? { secondaryMetrics } : {}),
       spent,
       overrun,
       checks,
-      assessment:
-        outcome === "completed" && unitsMatch
-          ? judge(
-              facts.metricDirection,
-              baseline,
-              condition,
-              standardError(facts.samples ?? 1, baselineStats, conditionStats),
-            )
-          : outcome === "completed" && baseline !== null && condition !== null && !unitsMatch
-            ? "inconclusive"
-            : "unassessed",
+      assessment: violated.length > 0 && assessment === "supported" ? "inconclusive" : assessment,
       exitCode,
     };
   };
@@ -475,7 +493,13 @@ export const studyChecksKit = (
       evaluation.conditionStats?.collector ??
       evaluation.baselineStats?.collector ??
       "ntpo stdout metric parser v1";
-    const measure = (condition: string, value: number | null, unit: string, source: string) => ({
+    const measure = (
+      condition: string,
+      value: number | null,
+      unit: string,
+      source: string,
+      stats: MetricSampleStats | undefined,
+    ) => ({
       condition,
       metric: facts.metric,
       unit,
@@ -484,7 +508,29 @@ export const studyChecksKit = (
       inputVersion,
       codeVersion: "recipe " + facts.recipeDigest.slice(0, 16),
       source,
+      ...(stats && stats.samples.length > 0
+        ? {
+            stdDev: finiteOrNull(stats.stdDev),
+            sampleCount: stats.samples.length,
+            samples: stats.samples.slice(0, 20),
+          }
+        : {}),
     });
+    const secondaryMetrics = evaluation.secondaryMetrics ?? [];
+    // Report text cannot contain angle brackets, so limits use the single-character signs.
+    const violated = secondaryMetrics.flatMap((m) =>
+      m.guardrail?.passed === false
+        ? [
+            copy.guardrailItem(
+              m.metric,
+              m.condition,
+              (m.guardrail.operator === ">=" ? "≥ " : "≤ ") +
+                m.guardrail.threshold +
+                (m.unit ? " " + m.unit : ""),
+            ),
+          ]
+        : [],
+    );
     const failedChecks = evaluation.checks
       .filter((c) => c.status !== "passed")
       .map((c) => copy.check[c.name]);
@@ -523,6 +569,7 @@ export const studyChecksKit = (
       withinNoise(evaluation.baseline, evaluation.condition, se);
     const limitation = [
       copy.enforcement,
+      violated.length > 0 ? copy.guardrailFailed(violated.join(", ")) : null,
       noisy && delta !== null
         ? copy.withinNoise(Number(delta.toFixed(6)), Number(se.toPrecision(3)))
         : null,
@@ -559,12 +606,14 @@ export const studyChecksKit = (
           evaluation.baseline,
           evaluation.baselineUnit ?? facts.metricUnit,
           "ev-baseline",
+          evaluation.baselineStats,
         ),
         condition: measure(
           facts.conditionLabel,
           evaluation.condition,
           evaluation.conditionUnit ?? facts.metricUnit,
           "ev-condition",
+          evaluation.conditionStats,
         ),
       },
       checks: evaluation.checks.map((c) => ({
@@ -574,11 +623,25 @@ export const studyChecksKit = (
         source: c.source,
       })),
       sources,
+      ...(secondaryMetrics.length > 0 ? { secondaryMetrics } : {}),
     };
     return { material, evidence };
   };
-  return { parseMetric, outcomeOf, evaluateRun, buildMaterial, extractStepMetric };
+  return {
+    parseMetric,
+    outcomeOf,
+    evaluateRun,
+    buildMaterial,
+    extractStepMetric,
+    extractSecondaryMetrics,
+  };
 };
 
-export const { parseMetric, outcomeOf, evaluateRun, buildMaterial, extractStepMetric } =
-  studyChecksKit(studyCopy, sha256Hex);
+export const {
+  parseMetric,
+  outcomeOf,
+  evaluateRun,
+  buildMaterial,
+  extractStepMetric,
+  extractSecondaryMetrics,
+} = studyChecksKit(studyCopy, sha256Hex);
