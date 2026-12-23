@@ -1,11 +1,19 @@
 import type { ResearchStudyRun, StudyView } from "@ntpo/contracts";
-import { computeWelchComparison, formatWelchP } from "../study/studyInference";
+import {
+  computeWelchComparison,
+  formatWelchP,
+  type ComparisonInference,
+} from "../study/studyInference";
 import {
   changeLabel,
+  clipSvgText,
+  fitSvgText,
   formatNum,
+  hasFailedCheck,
   measureStats,
   measureText,
   secondaryMetricsOf,
+  type MeasureStats,
   type SecondaryMetricView,
 } from "../study/studyStats";
 
@@ -19,9 +27,30 @@ export function escapeHtml(text: string): string {
 }
 
 const csvCell = (value: string | number | null | undefined): string => {
-  const s = value == null ? "" : String(value);
+  // A spreadsheet runs a text cell that starts like a formula; measured numbers stay numbers.
+  const risky = typeof value === "string" && /^[=+\-@\t\r]/u.test(value);
+  const s = value == null ? "" : risky ? `'${value}` : String(value);
   return /[",\r\n]/u.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 };
+
+/** Welch statistics, or null when identical repeats leave no variance to test against. */
+function inferenceOf(
+  from: number,
+  baseline: MeasureStats,
+  to: number,
+  condition: MeasureStats,
+): ComparisonInference | null {
+  const result = computeWelchComparison(
+    { mean: from, stdDev: baseline.stdDev, n: baseline.sampleCount },
+    { mean: to, stdDev: condition.stdDev, n: condition.sampleCount },
+  );
+  return result && result.se > 0 ? result : null;
+}
+
+const syntheticLabel = (ko: boolean) => (ko ? "데모 · 합성 데이터" : "Demo · Synthetic data");
+
+const differenceUnit = (unit: string, ko: boolean) =>
+  unit === "%" ? (ko ? "%p" : " pp") : unit ? ` ${unit}` : "";
 
 const assessmentLabel = (assessment: StudyView["assessment"], ko: boolean) => {
   const map: Record<StudyView["assessment"], readonly [string, string]> = {
@@ -66,6 +95,9 @@ function renderBarParts(
       const x1 = toX(Math.min(0, b.value));
       const x2 = toX(Math.max(0, b.value));
       const barW = Math.max(2, x2 - x1);
+      const valueText = measureText(b.value, unit, b.stdDev);
+      // A moderately long name is condensed, so conditions that differ at the end stay distinct.
+      const label = clipSvgText(b.label, 190, 13);
       const fill = b.accent ? "#2563eb" : "#94a3b8";
       const whisker =
         b.stdDev && b.stdDev > 0
@@ -85,12 +117,12 @@ function renderBarParts(
               .join("")
           : "";
       return (
-        `<text x="${labelW - 10}" y="${midY + 4}" text-anchor="end" font-size="13" fill="#334155">${escapeHtml(b.label.slice(0, 22))}</text>` +
+        `<text x="${labelW - 10}" y="${midY + 4}" text-anchor="end" font-size="13" fill="#334155"${fitSvgText(label, labelW - 12, 13)}>${escapeHtml(label)}</text>` +
         `<rect x="${labelW}" y="${y + 4}" width="${plotW}" height="20" rx="4" fill="#f1f5f9" />` +
         `<rect x="${x1.toFixed(1)}" y="${y + 4}" width="${barW.toFixed(1)}" height="20" rx="4" fill="${fill}" />` +
         whisker +
         dots +
-        `<text x="${labelW + plotW + 10}" y="${midY + 4}" text-anchor="start" font-size="13" font-weight="600" fill="#0f172a">${escapeHtml(measureText(b.value, unit, b.stdDev))}</text>`
+        `<text x="${labelW + plotW + 10}" y="${midY + 4}" text-anchor="start" font-size="13" font-weight="600" fill="#0f172a"${fitSvgText(valueText, valueW - 12, 13)}>${escapeHtml(valueText)}</text>`
       );
     })
     .join("");
@@ -138,6 +170,12 @@ function renderProgressionParts(
   const plotH = h - top - bottom;
   const step = plotW / (ordered.length - 1);
   const toX = (i: number) => left + i * step;
+  const last = ordered.length - 1;
+  const every = Math.ceil(28 / step);
+  const axisLabel = (v: number) => {
+    const text = formatNum(v);
+    return text.length > 8 ? v.toExponential(2) : text;
+  };
   const toY = (v: number) => top + plotH - ((v - minY) / spanY) * plotH;
 
   const path = (pick: (r: ResearchStudyRun) => number | null) => {
@@ -153,7 +191,9 @@ function renderProgressionParts(
   const labels = ordered
     .map(
       (r, i) =>
-        `<text x="${toX(i).toFixed(1)}" y="${h - 10}" text-anchor="middle" font-size="11" fill="#64748b">R${i + 1}</text>` +
+        (i === 0 || i === last || (i % every === 0 && last - i >= every)
+          ? `<text x="${toX(i).toFixed(1)}" y="${h - 10}" text-anchor="middle" font-size="11" fill="#64748b">R${i + 1}</text>`
+          : "") +
         (r.baselineValue != null
           ? `<circle cx="${toX(i).toFixed(1)}" cy="${toY(r.baselineValue).toFixed(1)}" r="3.5" fill="#94a3b8" />`
           : "") +
@@ -169,8 +209,8 @@ function renderProgressionParts(
     body:
       `<line x1="${left}" y1="${toY(rawMax).toFixed(1)}" x2="${w - right}" y2="${toY(rawMax).toFixed(1)}" stroke="#e2e8f0" stroke-dasharray="3 3" />` +
       `<line x1="${left}" y1="${toY(rawMin).toFixed(1)}" x2="${w - right}" y2="${toY(rawMin).toFixed(1)}" stroke="#e2e8f0" stroke-dasharray="3 3" />` +
-      `<text x="${left - 8}" y="${toY(rawMax).toFixed(1)}" text-anchor="end" font-size="11" fill="#64748b">${escapeHtml(formatNum(rawMax))}</text>` +
-      `<text x="${left - 8}" y="${toY(rawMin).toFixed(1)}" text-anchor="end" font-size="11" fill="#64748b">${escapeHtml(formatNum(rawMin))}</text>` +
+      `<text x="${left - 8}" y="${toY(rawMax).toFixed(1)}" text-anchor="end" font-size="11" fill="#64748b">${escapeHtml(axisLabel(rawMax))}</text>` +
+      `<text x="${left - 8}" y="${toY(rawMin).toFixed(1)}" text-anchor="end" font-size="11" fill="#64748b">${escapeHtml(axisLabel(rawMin))}</text>` +
       `<path d="${path((r) => r.baselineValue)}" fill="none" stroke="#94a3b8" stroke-width="1.75" />` +
       `<path d="${path((r) => r.conditionValue)}" fill="none" stroke="#2563eb" stroke-width="2.25" />` +
       labels,
@@ -235,7 +275,7 @@ export function buildStudyChartSvg({
     condition?.value != null &&
     baseline.unit === condition.unit &&
     baseline.metric === condition.metric &&
-    !m.checks.some((c) => c.status === "failed");
+    !hasFailedCheck(m.checks);
   const delta =
     canCompare && baseline?.value != null && condition?.value != null
       ? changeLabel(baseline.value, condition.value, unit, ko)
@@ -243,7 +283,7 @@ export function buildStudyChartSvg({
   const badge = assessmentLabel(view.assessment, ko);
   const tone = assessmentTone[view.assessment];
   const badgeW = Math.max(96, Math.min(280, badge.length * (ko ? 12 : 7.5) + 24));
-  const title = m.question.length > 62 ? `${m.question.slice(0, 61)}…` : m.question;
+  const title = clipSvgText(m.question, 640, 15);
 
   const width = 680;
   let y = 84;
@@ -273,7 +313,12 @@ export function buildStudyChartSvg({
 
   const footerY = y + 6;
   const totalH = footerY + 20;
-  const caption = ["ntpo", metric || null, view.proposal.target || null]
+  const caption = [
+    "ntpo",
+    m.synthetic ? syntheticLabel(ko) : null,
+    metric || null,
+    view.proposal.target || null,
+  ]
     .filter((part): part is string => Boolean(part))
     .join(" · ");
 
@@ -318,7 +363,7 @@ export function buildStandaloneHtmlReport({
     condition?.value != null &&
     baseline.unit === condition.unit &&
     baseline.metric === condition.metric &&
-    !m.checks.some((c) => c.status === "failed");
+    !hasFailedCheck(m.checks);
   const delta =
     canCompare && baseline?.value != null && condition?.value != null
       ? changeLabel(baseline.value, condition.value, unit, ko)
@@ -369,16 +414,19 @@ export function buildStandaloneHtmlReport({
   const kpiHtml = kpiCards.length ? `<div class="kpi-grid">${kpiCards.join("")}</div>` : "";
   const inference =
     canCompare && baseline?.value != null && condition?.value != null
-      ? computeWelchComparison(
-          { mean: baseline.value, stdDev: baseStats.stdDev, n: baseStats.sampleCount },
-          { mean: condition.value, stdDev: condStats.stdDev, n: condStats.sampleCount },
-        )
+      ? inferenceOf(baseline.value, baseStats, condition.value, condStats)
       : null;
   const statsHtml = inference
     ? `<p class="meta">95% CI ${escapeHtml(
-        `${inference.ciLow > 0 ? "+" : ""}${formatNum(inference.ciLow)} ~ ${inference.ciHigh > 0 ? "+" : ""}${formatNum(inference.ciHigh)}${unit && unit !== "%" ? " " + unit : unit}`,
+        `${inference.ciLow > 0 ? "+" : ""}${formatNum(inference.ciLow)} ~ ${inference.ciHigh > 0 ? "+" : ""}${formatNum(inference.ciHigh)}${differenceUnit(unit, ko)}`,
       )} · ${escapeHtml(formatWelchP(inference.pValue))} (df=${inference.df.toFixed(1)})${
         inference.hedgesG !== null ? ` · Hedges' g = ${Math.abs(inference.hedgesG).toFixed(2)}` : ""
+      }${
+        inference.smallSample
+          ? ko
+            ? "<br />표본이 적어(n&lt;5) 참고용 지표예요."
+            : "<br />Small sample (n&lt;5); treat as directional."
+          : ""
       }</p>`
     : "";
 
@@ -442,6 +490,7 @@ export function buildStandaloneHtmlReport({
   <header>
     <h1>${escapeHtml(m.question)}</h1>
     <p><span class="badge ${escapeHtml(view.assessment)}">${escapeHtml(assessmentLabel(view.assessment, ko))}</span>${delta ? ` <strong style="margin-left:8px">Δ ${escapeHtml(delta)}</strong>` : ""}</p>
+    ${m.synthetic ? `<p><strong>${syntheticLabel(ko)}</strong></p>` : ""}
     <p class="meta">${ko ? "실행 상태" : "Execution"}: ${escapeHtml(m.execution)} · ${ko ? "대상" : "Target"}: ${escapeHtml(view.proposal.target)}</p>
   </header>
   ${kpiHtml}
@@ -560,19 +609,43 @@ export function buildStudyCsv({
   return lines.join("\n") + "\n";
 }
 
+// The second half holds symbols that print as another glyph or stop pdfLaTeX with an error.
+const LATEX_ESCAPES: Readonly<Record<string, string>> = {
+  "\\": "\\textbackslash{}",
+  "{": "\\{",
+  "}": "\\}",
+  $: "\\$",
+  "&": "\\&",
+  "#": "\\#",
+  _: "\\_",
+  "%": "\\%",
+  "~": "\\textasciitilde{}",
+  "^": "\\textasciicircum{}",
+  "<": "\\textless{}",
+  ">": "\\textgreater{}",
+  "|": "\\textbar{}",
+  "−": "$-$",
+  "±": "$\\pm$",
+  "×": "$\\times$",
+  "≤": "$\\leq$",
+  "≥": "$\\geq$",
+  "≈": "$\\approx$",
+  "→": "$\\rightarrow$",
+  "°": "$^\\circ$",
+  µ: "$\\mu$",
+  μ: "$\\mu$",
+  Δ: "$\\Delta$",
+};
+
+/** One pass, so the braces an escape adds are not escaped again. A blank line would end a caption. */
 export function escapeLatex(text: string): string {
   return text
-    .replaceAll("\\", "\\textbackslash{}")
-    .replaceAll("{", "\\{")
-    .replaceAll("}", "\\}")
-    .replaceAll("$", "\\$")
-    .replaceAll("&", "\\&")
-    .replaceAll("#", "\\#")
-    .replaceAll("_", "\\_")
-    .replaceAll("%", "\\%")
-    .replaceAll("~", "\\textasciitilde{}")
-    .replaceAll("^", "\\textasciicircum{}");
+    .replace(/\s*[\r\n]\s*/gu, " ")
+    .replace(/[\\{}$&#_%~^<>|−±×≤≥≈→°µμΔ]/gu, (char) => LATEX_ESCAPES[char] ?? char);
 }
+
+// A row that opens with "[" or "*" would be read as an option of the preceding \\ or \midrule.
+const latexRowLabel = (label: string) => (/^[[*]/u.test(label) ? `{}${label}` : label);
 
 /** Builds a publication-ready booktabs LaTeX table for a study report. */
 export function buildStudyLatexTable({
@@ -598,7 +671,7 @@ export function buildStudyLatexTable({
     condition?.value != null &&
     baseline.unit === condition.unit &&
     baseline.metric === condition.metric &&
-    !m.checks.some((c) => c.status === "failed");
+    !hasFailedCheck(m.checks);
   const delta =
     canCompare && baseline?.value != null && condition?.value != null
       ? changeLabel(baseline.value, condition.value, unit, false)
@@ -614,7 +687,7 @@ export function buildStudyLatexTable({
   if (baseline || condition) {
     const label = unit ? `${escapeLatex(metric)} (${escapeLatex(unit)})` : escapeLatex(metric);
     rows.push(
-      `${label} & ${fmtCell(baseline?.value, baseStats.stdDev)} & ${fmtCell(condition?.value, condStats.stdDev)} & ${delta ? escapeLatex(delta.replace("−", "-")) : "--"} \\\\`,
+      `${latexRowLabel(label)} & ${fmtCell(baseline?.value, baseStats.stdDev)} & ${fmtCell(condition?.value, condStats.stdDev)} & ${delta ? escapeLatex(delta.replace("−", "-")) : "--"} \\\\`,
     );
   }
   for (const s of sec) {
@@ -624,33 +697,30 @@ export function buildStudyLatexTable({
         ? " [pass]"
         : s.guardrail.passed === false
           ? " [fail]"
-          : ""
+          : " [not measured]"
       : "";
     const label =
       (u ? `${escapeLatex(s.metric)} (${escapeLatex(u)})` : escapeLatex(s.metric)) +
       escapeLatex(status);
     const secDelta =
-      s.baseline != null && s.condition != null
+      canCompare && s.baseline != null && s.condition != null
         ? changeLabel(s.baseline, s.condition, u, false)
         : null;
     rows.push(
-      `${label} & ${fmtCell(s.baseline, s.baselineStdDev)} & ${fmtCell(s.condition, s.conditionStdDev)} & ${secDelta ? escapeLatex(secDelta.replace("−", "-")) : "--"} \\\\`,
+      `${latexRowLabel(label)} & ${fmtCell(s.baseline, s.baselineStdDev)} & ${fmtCell(s.condition, s.conditionStdDev)} & ${secDelta ? escapeLatex(secDelta.replace("−", "-")) : "--"} \\\\`,
     );
   }
 
   const inf =
     canCompare && baseline?.value != null && condition?.value != null
-      ? computeWelchComparison(
-          { mean: baseline.value, stdDev: baseStats.stdDev, n: baseStats.sampleCount },
-          { mean: condition.value, stdDev: condStats.stdDev, n: condStats.sampleCount },
-        )
+      ? inferenceOf(baseline.value, baseStats, condition.value, condStats)
       : null;
 
   const header = ko
     ? "지표 & 기준선 & 실험 & $\\Delta$ \\\\"
     : "Metric & Baseline & Condition & $\\Delta$ \\\\";
   const comment = inf
-    ? `% 95% CI ${inf.ciLow > 0 ? "+" : ""}${formatNum(inf.ciLow)} to ${inf.ciHigh > 0 ? "+" : ""}${formatNum(inf.ciHigh)}${unit ? " " + escapeLatex(unit) : ""}, ${formatWelchP(inf.pValue)} (df=${inf.df.toFixed(1)})${inf.hedgesG !== null ? `, Hedges' g = ${Math.abs(inf.hedgesG).toFixed(2)}` : ""}\n`
+    ? `% 95% CI ${inf.ciLow > 0 ? "+" : ""}${formatNum(inf.ciLow)} to ${inf.ciHigh > 0 ? "+" : ""}${formatNum(inf.ciHigh)}${escapeLatex(differenceUnit(unit, false))}, ${formatWelchP(inf.pValue)} (df=${inf.df.toFixed(1)})${inf.hedgesG !== null ? `, Hedges' g = ${Math.abs(inf.hedgesG).toFixed(2)}` : ""}${inf.smallSample ? ", small sample (n<5), directional" : ""}\n`
     : "";
 
   return (
@@ -658,7 +728,7 @@ export function buildStudyLatexTable({
     [
       "\\begin{table}[t]",
       "\\centering",
-      `\\caption{${escapeLatex(m.question)}}`,
+      `\\caption{${escapeLatex(m.question)}${m.synthetic ? ` (${syntheticLabel(ko)})` : ""}}`,
       "\\begin{tabular}{lrrr}",
       "\\toprule",
       header,
@@ -684,9 +754,8 @@ export function downloadBlob(content: string, filename: string, mimeType: string
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Opens the standalone HTML report in an off-screen iframe and triggers the system print/PDF dialog. */
-export function printHtmlReport(html: string): boolean {
-  if (typeof document === "undefined") return false;
+/** Opens the report in an off-screen iframe and its print/PDF dialog; onError runs if that fails. */
+export function printHtmlReport(html: string, onError: () => void): void {
   const iframe = document.createElement("iframe");
   iframe.style.position = "fixed";
   iframe.style.right = "0";
@@ -695,28 +764,24 @@ export function printHtmlReport(html: string): boolean {
   iframe.style.height = "0";
   iframe.style.border = "0";
   iframe.setAttribute("aria-hidden", "true");
-  try {
-    let timer = 0;
-    const cleanup = () => {
-      if (timer) window.clearTimeout(timer);
-      iframe.remove();
-    };
-    iframe.onload = () => {
+  let timer = 0;
+  const cleanup = () => {
+    window.clearTimeout(timer);
+    iframe.remove();
+  };
+  iframe.onload = () => {
+    try {
       const win = iframe.contentWindow;
-      if (!win) {
-        cleanup();
-        return;
-      }
+      if (!win) throw new Error("The print frame has no window.");
       win.addEventListener("afterprint", cleanup, { once: true });
       timer = window.setTimeout(cleanup, 60_000);
       win.focus();
       win.print();
-    };
-    iframe.srcdoc = html;
-    document.body.append(iframe);
-    return true;
-  } catch {
-    iframe.remove();
-    return false;
-  }
+    } catch {
+      cleanup();
+      onError();
+    }
+  };
+  iframe.srcdoc = html;
+  document.body.append(iframe);
 }

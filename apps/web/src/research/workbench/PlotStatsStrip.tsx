@@ -28,6 +28,11 @@ export function summarizeValues(values: ReadonlyArray<number>): ValueDistributio
   return { count, min, median, mean, stdDev, max };
 }
 
+/** Rounds to the given significant digits, but never the digits before the decimal point. */
+export function roundMeasure(value: number, digits: number): number {
+  return Math.abs(value) >= 10 ** digits ? Math.round(value) : Number(value.toPrecision(digits));
+}
+
 export function PlotStatsStrip({
   values,
   unit = "",
@@ -38,10 +43,10 @@ export function PlotStatsStrip({
   const stats = summarizeValues(values);
   if (!stats) return null;
   const suffix = unit ? (unit === "%" ? "%" : ` ${unit}`) : "";
-  const fmt = (n: number) => `${shortMeasure(String(Number(n.toPrecision(5))))}${suffix}`;
+  const fmt = (n: number) => `${shortMeasure(String(roundMeasure(n, 5)))}${suffix}`;
   const sdPart =
     stats.stdDev !== null && stats.stdDev > 0
-      ? ` ± ${shortMeasure(String(Number(stats.stdDev.toPrecision(3))))}`
+      ? ` ± ${shortMeasure(String(roundMeasure(stats.stdDev, 3)))}`
       : "";
   return (
     <dl
@@ -63,7 +68,7 @@ export function PlotStatsStrip({
       <div className="flex items-baseline gap-1">
         <dt>{tr("평균")}</dt>
         <dd className="font-medium text-foreground">
-          {shortMeasure(String(Number(stats.mean.toPrecision(5))))}
+          {shortMeasure(String(roundMeasure(stats.mean, 5)))}
           {sdPart}
           {suffix}
         </dd>

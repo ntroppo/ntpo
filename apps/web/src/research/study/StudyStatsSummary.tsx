@@ -27,7 +27,8 @@ export function StudyStatsSummary({
   readonly ko: boolean;
 }) {
   const stats = computeWelchComparison(baseline, condition);
-  if (!stats) return null;
+  // Identical repeats leave no variance, so a p-value or an interval would be made up.
+  if (!stats || stats.se === 0) return null;
 
   const ciExcludesZero = stats.ciLow > 0 || stats.ciHigh < 0;
   const pText = formatPValue(stats.pValue);
@@ -37,6 +38,7 @@ export function StudyStatsSummary({
   return (
     <div
       data-study="stats-summary"
+      role="group"
       aria-label={ko ? "통계 신뢰 지표" : "Statistical confidence summary"}
       className="mt-1 space-y-1 rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-meta tabular-nums"
     >

@@ -69,9 +69,12 @@ export function extractChangedSections(
   const seen = new Set<string>();
   const sections: string[] = [];
   let heading: string | null = null;
+  let fenced = false;
   for (const line of lines) {
-    const match = /^ {0,3}#{1,6}[ \t]+(.+?)[ \t]*$/u.exec(line.text);
-    if (match?.[1] && line.kind !== "del") {
+    if (line.kind !== "del" && /^ {0,3}(?:`{3}|~{3})/u.test(line.text)) fenced = !fenced;
+    // A "# comment" inside a code block is not a section.
+    const match = !fenced && /^ {0,3}#{1,6}[ \t]+(.+?)[ \t]*$/u.exec(line.text);
+    if (match && match[1] && line.kind !== "del") {
       const clean = match[1].trim();
       heading = clean.length > 48 ? `${clean.slice(0, 47)}…` : clean;
     }
@@ -84,9 +87,25 @@ export function extractChangedSections(
   return sections;
 }
 
-function diffLines(beforeText: string, afterText: string): ReadonlyArray<DiffLine> {
-  const a = beforeText.split(/\r?\n/);
-  const b = afterText.split(/\r?\n/);
+/** Compares only what differs between the shared start and end, so long reports stay in budget. */
+export function diffLines(beforeText: string, afterText: string): ReadonlyArray<DiffLine> {
+  const before = beforeText.split(/\r?\n/);
+  const after = afterText.split(/\r?\n/);
+  const shortest = Math.min(before.length, after.length);
+  let head = 0;
+  while (head < shortest && before[head] === after[head]) head++;
+  let tail = 0;
+  while (tail < shortest - head && before.at(-1 - tail) === after.at(-1 - tail)) tail++;
+  const edge = (id: string, texts: ReadonlyArray<string>) =>
+    texts.map((text, idx): DiffLine => ({ id: `${id}-${idx}`, kind: "same", text }));
+  return [
+    ...edge("h", before.slice(0, head)),
+    ...diffMiddle(before.slice(head, before.length - tail), after.slice(head, after.length - tail)),
+    ...edge("t", before.slice(before.length - tail)),
+  ];
+}
+
+function diffMiddle(a: ReadonlyArray<string>, b: ReadonlyArray<string>): ReadonlyArray<DiffLine> {
   if (a.length * b.length > 250_000) {
     return [
       ...a.map((text, idx): DiffLine => ({ id: `d-${idx}`, kind: "del", text })),
@@ -243,7 +262,7 @@ export function ReportRevisionDiff(props: {
       <ResearchFailureNotice failure={rightDoc.failure} onRetry={() => void rightDoc.refresh()} />
       {leftDoc.loading || rightDoc.loading ? (
         <LoadingText>{text.loading}</LoadingText>
-      ) : added === 0 && removed === 0 ? (
+      ) : !leftDoc.value || !rightDoc.value ? null : added === 0 && removed === 0 ? (
         <p className="text-muted-foreground">
           {ko ? "두 버전의 본문이 같아요." : "No differences between these revisions."}
         </p>

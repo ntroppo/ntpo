@@ -595,3 +595,43 @@ it("keeps the unit guard when the unit column is hidden", async () => {
     .toBeVisible();
   expect(screen.container.querySelector("[data-review=plot]")).toBeNull();
 });
+
+it("summarizes a plotted column only when its cells share one unit", async () => {
+  using _locale = researchLocaleScope("ko");
+  const table = {
+    name: "latency.csv",
+    kind: "csv",
+    sha: "test",
+    mime: "text/csv",
+    size: 1,
+    encoding: "utf-8",
+  } as const;
+  const view = (second: string) => (
+    <DataView
+      key={second}
+      file={table}
+      data={{
+        text: "",
+        rows: [
+          ["model", "latency"],
+          ["A", "10 ms"],
+          ["B", second],
+        ],
+      }}
+      selected={null}
+      filter=""
+      hidden={[]}
+      setFilter={() => {}}
+      hide={() => {}}
+      select={() => {}}
+    />
+  );
+  await using screen = await render(view("30 ms"));
+  const stats = () => screen.container.querySelector("[data-review=plot-stats]");
+  await screen.getByRole("button", { name: "그래프", exact: true }).click();
+  await expect.poll(() => stats()?.textContent).toContain("20 ± 14.1 ms");
+  await screen.rerender(view("1 s"));
+  await screen.getByRole("button", { name: "그래프", exact: true }).click();
+  await expect.poll(() => screen.container.querySelector("[data-review=plot]")).not.toBeNull();
+  expect(stats()).toBeNull();
+});

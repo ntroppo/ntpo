@@ -76,7 +76,8 @@ export function secondaryMetricsOf(material: unknown): SecondaryMetricView[] {
             guardrail: {
               operator: op,
               threshold,
-              passed: typeof passed === "boolean" ? passed : null,
+              // Reports store an unmeasured guardrail as not passed; nothing was missed there.
+              passed: finite(condition) && typeof passed === "boolean" ? passed : null,
             },
           }
         : {}),
@@ -126,6 +127,52 @@ export function trendOf(from: number, to: number, lowerIsBetter: boolean | undef
 export function trendWord(trend: Trend, ko: boolean): string | null {
   if (trend === "neutral") return null;
   return trend === "better" ? (ko ? "개선" : "better") : ko ? "악화" : "worse";
+}
+
+export function hasFailedCheck(
+  checks: ReadonlyArray<{ readonly status: string }> | undefined,
+): boolean {
+  return (checks ?? []).some((check) => check.status === "failed");
+}
+
+/** A run without its own unit uses the study's. Case is ignored, as in the units check. */
+export function reportsUnit(run: { readonly unit?: string | null }, unit: string): boolean {
+  return !run.unit || run.unit.trim().toLowerCase() === unit.trim().toLowerCase();
+}
+
+// Typical sans-serif advances, in em: an exported drawing cannot measure its reader's font.
+const glyphWidth = (glyph: string, fontSize: number) =>
+  (glyph === " " ? 0.33 : (glyph.codePointAt(0) ?? 0) >= 0x1100 ? 0.92 : 0.58) * fontSize;
+
+const textWidth = (text: string, fontSize: number) =>
+  Array.from(text).reduce((sum, glyph) => sum + glyphWidth(glyph, fontSize), 0);
+
+/** Shortens an SVG label by its estimated width, so wide Hangul is not cut off at the edge. */
+export function clipSvgText(text: string, maxWidth: number, fontSize: number): string {
+  if (textWidth(text, fontSize) <= maxWidth) return text;
+  let width = fontSize;
+  let out = "";
+  for (const glyph of text) {
+    width += glyphWidth(glyph, fontSize);
+    if (width > maxWidth) break;
+    out += glyph;
+  }
+  return `${out.trimEnd()}…`;
+}
+
+/** The `textLength` that keeps every digit of a long value inside the drawing, when needed. */
+export function fittedTextLength(
+  text: string,
+  maxWidth: number,
+  fontSize: number,
+): number | undefined {
+  return textWidth(text, fontSize) > maxWidth ? maxWidth : undefined;
+}
+
+/** The same fit as attributes for an exported SVG string. */
+export function fitSvgText(text: string, maxWidth: number, fontSize: number): string {
+  const length = fittedTextLength(text, maxWidth, fontSize);
+  return length === undefined ? "" : ` textLength="${length}" lengthAdjust="spacingAndGlyphs"`;
 }
 
 export function sampleMean(samples: ReadonlyArray<number>): number {

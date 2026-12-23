@@ -258,4 +258,119 @@ describe("studyReportExport", () => {
     expect(incompHtml).not.toContain("Welch p");
     expect(incompHtml).not.toContain("<script>");
   });
+
+  const withComparison = (material: object, baseline: object = {}, condition: object = {}) =>
+    ({
+      ...view,
+      material: {
+        ...view.material,
+        ...material,
+        comparison: {
+          ...view.material.comparison,
+          baseline: { ...view.material.comparison.baseline!, ...baseline },
+          condition: { ...view.material.comparison.condition!, ...condition },
+        },
+      },
+    }) as unknown as StudyView;
+  const repeats = { stdDev: 4, sampleCount: 5 };
+
+  it("escapes LaTeX in one pass and maps symbols that pdfLaTeX misprints or rejects", () => {
+    expect(escapeLatex("a\\b{c}")).toBe("a\\textbackslash{}b\\{c\\}");
+    expect(escapeLatex("~^$&")).toBe("\\textasciitilde{}\\textasciicircum{}\\$\\&");
+    expect(escapeLatex("−5 µs < 3 ≥ 1 | x")).toBe(
+      "$-$5 $\\mu$s \\textless{} 3 $\\geq$ 1 \\textbar{} x",
+    );
+    expect(escapeLatex("one\n\ntwo")).toBe("one two");
+  });
+
+  it("protects a LaTeX row that opens with a bracket and marks an unmeasured guardrail", () => {
+    const tex = buildStudyLatexTable({
+      view: withComparison({
+        secondaryMetrics: [
+          {
+            metric: "[x] acc",
+            baseline: 1,
+            condition: null,
+            guardrail: { operator: ">=", threshold: 1, passed: false },
+          },
+        ],
+      }),
+      ko: false,
+    });
+    expect(tex).toContain("\n{}[x] acc [not measured] & 1 & -- & --");
+  });
+
+  it("exports no change or statistics from any format once a check failed", () => {
+    const failed = withComparison(
+      { checks: [{ name: "Units", evaluator: "ntpo", status: "failed", source: null }] },
+      repeats,
+      repeats,
+    );
+    const secondaryMetrics = [{ metric: "accuracy", unit: "%", baseline: 80, condition: 70 }];
+    const outputs = [
+      buildStandaloneHtmlReport({ view: failed, runs: [], secondaryMetrics, ko: false }),
+      buildStudyChartSvg({ view: failed, runs: [], ko: false }) ?? "",
+      buildStudyLatexTable({ view: failed, secondaryMetrics, ko: false }),
+    ];
+    for (const output of outputs) expect(output).not.toMatch(/30\\?%|-10 pp|Δ |Welch|95% CI/u);
+  });
+
+  it("reports percentage intervals in points, flags small samples and tests no zero variance", () => {
+    const small = { unit: "%", stdDev: 1, sampleCount: 3 };
+    const html = buildStandaloneHtmlReport({
+      view: withComparison({}, small, small),
+      runs: [],
+      ko: false,
+    });
+    expect(html).toMatch(/95% CI [^<]* pp ·/u);
+    expect(html).toContain("Small sample (n&lt;5)");
+    const identical = { stdDev: 0, sampleCount: 3 };
+    expect(
+      buildStandaloneHtmlReport({
+        view: withComparison({}, identical, identical),
+        runs: [],
+        ko: false,
+      }),
+    ).not.toContain("Welch");
+  });
+
+  it("labels synthetic data in every figure and report", () => {
+    const demo = withComparison({ synthetic: true });
+    const label = "Demo · Synthetic data";
+    expect(buildStandaloneHtmlReport({ view: demo, runs: [], ko: false })).toContain(label);
+    expect(buildStudyChartSvg({ view: demo, runs: [], ko: false })).toContain(label);
+    expect(buildStudyLatexTable({ view: demo, ko: false })).toContain(label);
+  });
+
+  it("keeps CSV text that looks like a formula from running, and negative numbers numeric", () => {
+    const csv = buildStudyCsv({
+      view: withComparison({}, { condition: '=HYPERLINK("x","y")', value: -5 }),
+      runs: [],
+    });
+    expect(csv).toContain(`comparison,"'=HYPERLINK(""x"",""y"")",p95_ms,-5,ms`);
+  });
+
+  it("draws extreme values without NaN, clipped digits or a label for every run", () => {
+    const runs = Array.from({ length: 60 }, (_, i) => ({
+      startedAt: i,
+      baselineValue: 0,
+      conditionValue: 1e12,
+    })) as unknown as Parameters<typeof buildStudyChartSvg>[0]["runs"];
+    const svg = buildStudyChartSvg({
+      view: withComparison({}, { value: 0 }, { value: 1e12, stdDev: 1e11, sampleCount: 5 }),
+      runs,
+      ko: true,
+    });
+    expect(svg).not.toMatch(/NaN|Infinity/u);
+    expect(svg).toContain('lengthAdjust="spacingAndGlyphs"');
+    expect(svg).toContain("1.00e+12");
+    expect(svg?.match(/>R\d+</gu)?.length).toBeLessThan(30);
+    expect(svg).toContain(">R60<");
+    const zero = buildStudyChartSvg({
+      view: withComparison({}, { value: 0 }, { value: 0 }),
+      runs: [],
+      ko: true,
+    });
+    expect(zero).not.toMatch(/NaN|Infinity/u);
+  });
 });

@@ -15,7 +15,13 @@ export interface ParsedAgentMetric {
 }
 
 const AGENT_METRIC_RE =
-  /^([^:]+):\s*([^=]+)=([^\s]+(?:\s+[^\s]+)?)\s+vs\s+baseline\s+(.+?)\s+\(delta\s+([^)]+)\)\s+\(n=(\d+)(?:,\s*sd=([^)]+))?\)\s+\[(supported|contradicted|inconclusive)\](?:\s*·\s*(.*))?$/u;
+  /^(.+?):\s+((?:(?!:\s)[^=])+)=([^\s:=]+(?:\s+[^=]+?)?)\s+vs\s+baseline\s+(.+?)\s+\(delta\s+([^)]+)\)\s+\(n=(\d+)(?:,\s*sd=([^)]+))?\)\s+\[(supported|contradicted|inconclusive)\](?:\s*·\s*(.*))?$/su;
+
+const unitOf = (value: string) =>
+  value
+    .trim()
+    .replace(/^\S+\s*/u, "")
+    .toLowerCase();
 
 export function parseAgentMetrics(
   entries: ReadonlyArray<ResearchStudyEntry> | undefined,
@@ -39,7 +45,8 @@ export function parseAgentMetrics(
       metric: metric.trim(),
       value: value.trim(),
       baseline: baseline.trim(),
-      delta: delta.trim(),
+      // The recorder subtracts the raw numbers even when their units differ.
+      delta: unitOf(value) === unitOf(baseline) ? delta.trim() : "-",
       samples: sd ? `n=${n}, ±${sd}` : `n=${n}`,
       assessment: verdict as ParsedAgentMetric["assessment"],
       summary: summary?.trim() ?? "",

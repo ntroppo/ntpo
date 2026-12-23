@@ -2,7 +2,7 @@ import "~/index.css";
 import type { ResearchStudyRun } from "@ntpo/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
-import { StudyRunMatrix } from "./StudyRunMatrix";
+import { buildRunMatrixMarkdown, StudyRunMatrix } from "./StudyRunMatrix";
 
 const makeRun = (
   runId: string,
@@ -77,4 +77,47 @@ it("sorts runs and flags target parity differences", async () => {
 
   await screen.getByRole("button", { name: "batch-32 · Inspect" }).click();
   expect(onSelectRun).toHaveBeenCalledExactlyOnceWith(r2);
+});
+
+it("keeps a run with a failed check out of the ranking and the stated changes", async () => {
+  const failed: ResearchStudyRun = {
+    ...makeRun("bad", "broken", 100, 5, 3000),
+    checks: [{ name: "Metric", status: "failed" }],
+  };
+  const runs = [makeRun("r1", "a", 100, 90, 1000), makeRun("r2", "b", 100, 80, 2000), failed];
+  await using screen = await render(
+    <StudyRunMatrix runs={runs} metric="p95_ms" unit="ms" lowerIsBetter ko={false} />,
+  );
+  for (const name of ["Best result", "Largest change"]) {
+    await screen.getByRole("button", { name }).click();
+    expect(
+      Array.from(screen.container.querySelectorAll("tbody tr"), (tr) =>
+        tr.getAttribute("data-run-id"),
+      ),
+    ).toEqual(["r2", "r1", "bad"]);
+  }
+  expect(screen.container.textContent).not.toContain("95%");
+  expect(buildRunMatrixMarkdown(runs, "ms", false)).toContain(
+    "| broken | 100 ms | 5 ms | - | 0/1 | local |",
+  );
+});
+
+it("orders percentage runs by points and offers no ranking without a direction", async () => {
+  const small = { ...makeRun("small", "a", 1, 2, 2000), unit: "%" };
+  const large = { ...makeRun("large", "b", 50, 60, 1000), unit: "%" };
+  await using screen = await render(
+    <StudyRunMatrix
+      runs={[small, large]}
+      metric="accuracy"
+      unit="%"
+      lowerIsBetter={false}
+      ko={false}
+    />,
+  );
+  await screen.getByRole("button", { name: "Largest change" }).click();
+  expect(screen.container.querySelector("tbody tr")?.getAttribute("data-run-id")).toBe("large");
+  await screen.rerender(
+    <StudyRunMatrix runs={[small, large]} metric="accuracy" unit="%" ko={false} />,
+  );
+  expect(screen.getByRole("button", { name: "Best result" }).query()).toBeNull();
 });

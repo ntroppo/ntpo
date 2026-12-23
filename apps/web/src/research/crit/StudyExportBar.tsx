@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ResearchStudyRun, StudyView } from "@ntpo/contracts";
 import { Button } from "~/components/ui/button";
+import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import {
   buildStandaloneHtmlReport,
   buildStudyChartSvg,
@@ -20,6 +21,16 @@ function slugify(question: string): string {
   return clean || "ntpo-study-report";
 }
 
+type ExportStatus =
+  | "html"
+  | "print"
+  | "print-failed"
+  | "svg"
+  | "csv"
+  | "md"
+  | "latex"
+  | "copy-failed";
+
 export function StudyExportBar({
   view,
   runs,
@@ -35,12 +46,21 @@ export function StudyExportBar({
   readonly markdown?: string | undefined;
   readonly ko: boolean;
 }) {
-  const [status, setStatus] = useState<"" | "html" | "print" | "svg" | "csv" | "md" | "latex">("");
+  const [status, setStatus] = useState<ExportStatus | "">("");
 
-  const flash = (next: "html" | "print" | "svg" | "csv" | "md" | "latex") => {
+  const flash = (next: ExportStatus) => {
     setStatus(next);
-    window.setTimeout(() => setStatus((prev) => (prev === next ? "" : prev)), 2200);
+    window.setTimeout(
+      () => setStatus((prev) => (prev === next ? "" : prev)),
+      next.endsWith("failed") ? 6000 : 2200,
+    );
   };
+
+  const copy = (text: string, done: ExportStatus) =>
+    void writeTextToClipboard(text).then(
+      () => flash(done),
+      () => flash("copy-failed"),
+    );
 
   const baseName = slugify(view.material.question);
   const chartSvg = buildStudyChartSvg({ view, runs, lowerIsBetter, ko });
@@ -65,7 +85,8 @@ export function StudyExportBar({
       lowerIsBetter,
       ko,
     });
-    if (printHtmlReport(html)) flash("print");
+    flash("print");
+    printHtmlReport(html, () => flash("print-failed"));
   };
 
   const exportSvg = () => {
@@ -76,7 +97,8 @@ export function StudyExportBar({
 
   const exportCsv = () => {
     const csv = buildStudyCsv({ view, runs, secondaryMetrics });
-    downloadBlob(csv, `${baseName}.csv`, "text/csv;charset=utf-8");
+    // Without the byte-order mark Excel reads Korean labels in the system code page.
+    downloadBlob("\uFEFF" + csv, `${baseName}.csv`, "text/csv;charset=utf-8");
     flash("csv");
   };
 
@@ -90,13 +112,24 @@ export function StudyExportBar({
         "",
         view.material.limitation,
       ].join("\n");
-    void navigator.clipboard?.writeText(text).then(() => flash("md"));
+    copy(text, "md");
   };
 
   const copyLatex = () => {
     const tex = buildStudyLatexTable({ view, secondaryMetrics, ko });
-    void navigator.clipboard?.writeText(tex).then(() => flash("latex"));
+    copy(tex, "latex");
   };
+
+  const failure =
+    status === "print-failed"
+      ? ko
+        ? "인쇄 창을 열지 못했어요. HTML 보고서를 저장해서 인쇄해 주세요."
+        : "Could not open the print dialog. Save the HTML report and print that."
+      : status === "copy-failed"
+        ? ko
+          ? "클립보드에 복사하지 못했어요."
+          : "Could not copy to the clipboard."
+        : null;
 
   return (
     <div
@@ -142,6 +175,11 @@ export function StudyExportBar({
             ? "LaTeX 표"
             : "Copy LaTeX"}
       </Button>
+      {failure && (
+        <span role="alert" className="text-meta text-destructive-foreground">
+          {failure}
+        </span>
+      )}
       <span role="status" aria-live="polite" className="sr-only">
         {status === "html"
           ? ko
@@ -152,22 +190,22 @@ export function StudyExportBar({
               ? "인쇄 창을 열었어요."
               : "Print dialog opened."
             : status === "svg"
-            ? ko
-              ? "SVG 차트를 저장했어요."
-              : "SVG chart saved."
-            : status === "csv"
               ? ko
-                ? "CSV 데이터를 저장했어요."
-                : "CSV data saved."
-              : status === "md"
+                ? "SVG 차트를 저장했어요."
+                : "SVG chart saved."
+              : status === "csv"
                 ? ko
-                  ? "Markdown을 복사했어요."
-                  : "Markdown copied."
-                : status === "latex"
+                  ? "CSV 데이터를 저장했어요."
+                  : "CSV data saved."
+                : status === "md"
                   ? ko
-                    ? "LaTeX 표를 복사했어요."
-                    : "LaTeX table copied."
-                  : ""}
+                    ? "Markdown을 복사했어요."
+                    : "Markdown copied."
+                  : status === "latex"
+                    ? ko
+                      ? "LaTeX 표를 복사했어요."
+                      : "LaTeX table copied."
+                    : ""}
       </span>
     </div>
   );

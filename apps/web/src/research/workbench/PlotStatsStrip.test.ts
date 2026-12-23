@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { summarizeValues } from "./PlotStatsStrip";
+import { roundMeasure, summarizeValues } from "./PlotStatsStrip";
 
 describe("summarizeValues", () => {
   it("computes count, min, odd/even median, mean, sample SD, and max", () => {
@@ -22,5 +22,14 @@ describe("summarizeValues", () => {
     expect(summarizeValues([Number.NaN, Number.POSITIVE_INFINITY])).toBeNull();
     const single = summarizeValues([42]);
     expect(single).toEqual({ count: 1, min: 42, median: 42, mean: 42, stdDev: null, max: 42 });
+  });
+});
+
+describe("roundMeasure", () => {
+  it("never rounds away digits before the decimal point", () => {
+    expect(roundMeasure(1_234_567, 5)).toBe(1_234_567);
+    expect(roundMeasure(-1234.5, 3)).toBe(-1234);
+    expect(roundMeasure(1e12, 5)).toBe(1e12);
+    expect(roundMeasure(0.123456789, 5)).toBe(0.12346);
   });
 });

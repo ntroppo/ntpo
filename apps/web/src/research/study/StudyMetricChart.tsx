@@ -7,8 +7,10 @@ import { StudyStatsSummary } from "./StudyStatsSummary";
 import {
   changeLabel,
   formatNum,
+  hasFailedCheck,
   jitter,
   measureText,
+  reportsUnit,
   sampleMean,
   trendOf,
   trendWord,
@@ -55,7 +57,8 @@ const dotsOf = (bar: BarDatum) => (bar.samples && bar.samples.length >= 2 ? bar.
 
 function barDetail(bar: BarDatum, baseline: BarDatum | undefined, unit: string, ko: boolean) {
   const count = countOf(bar);
-  const samples = dotsOf(bar);
+  // A report keeps at most 20 raw samples; a partial list has another mean and range.
+  const samples = dotsOf(bar).length === count ? dotsOf(bar) : [];
   const value = measureText(samples.length ? sampleMean(samples) : bar.value, unit, bar.stdDev);
   const change =
     baseline && baseline !== bar ? changeLabel(baseline.value, bar.value, unit, ko) : null;
@@ -401,7 +404,7 @@ export function StudyProgressionSvg({
     });
   };
   const ordered = runs
-    .filter((r) => r.baselineValue != null || r.conditionValue != null)
+    .filter((r) => (r.baselineValue != null || r.conditionValue != null) && reportsUnit(r, unit))
     .toSorted((a, b) => a.startedAt - b.startedAt);
   if (ordered.length < 2) return null;
 
@@ -456,11 +459,12 @@ export function StudyProgressionSvg({
     : 1;
   const points = ordered.map((run, i) => {
     const { baselineValue: from, conditionValue: to } = run;
-    const paired = from != null && to != null && run.status === "completed";
+    const paired =
+      from != null && to != null && run.status === "completed" && !hasFailedCheck(run.checks);
     const trend = paired ? trendOf(from, to, lowerIsBetter) : "neutral";
     const round = board && ko ? i + 1 + "회" : "R" + (i + 1);
     const value = (v: number | null) => (v == null ? (ko ? "없음" : "none") : formatNum(v));
-    const change = from != null && to != null ? changeLabel(from, to, unit, ko) : null;
+    const change = paired ? changeLabel(from, to, unit, ko) : null;
     const word = trendWord(trend, ko);
     const detail = [
       round,
@@ -541,7 +545,7 @@ export function StudyProgressionSvg({
                   board ? "fill-muted-foreground text-meta" : "fill-muted-foreground text-3xs"
                 }
               >
-                {board && formatNum(tick.value).length > 8
+                {formatNum(tick.value).length > 8
                   ? tick.value.toExponential(1)
                   : formatNum(tick.value)}
               </text>

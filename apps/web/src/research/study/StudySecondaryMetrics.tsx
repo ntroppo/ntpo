@@ -3,9 +3,12 @@ import { changeLabel, measureText, type SecondaryMetricView } from "./studyStats
 
 export function StudySecondaryMetrics({
   items,
+  comparable,
   ko,
 }: {
   readonly items: ReadonlyArray<SecondaryMetricView>;
+  /** False when the study's conditions cannot be compared: values stay, changes do not. */
+  readonly comparable: boolean;
   readonly ko: boolean;
 }) {
   if (items.length === 0) return null;
@@ -29,14 +32,14 @@ export function StudySecondaryMetrics({
           const unit = item.unit ?? "";
           const { baseline, condition, guardrail } = item;
           const delta =
-            baseline != null && condition != null
+            comparable && baseline != null && condition != null
               ? changeLabel(baseline, condition, unit, ko)
               : null;
           const values = [baseline, condition, guardrail ? guardrail.threshold : null].filter(
             (v): v is number => v != null && Number.isFinite(v),
           );
           const min = Math.min(0, ...values);
-          const max = Math.max(1, ...values);
+          const max = Math.max(0, ...values);
           const span = max - min || 1;
           const pct = (v: number) => Math.max(0, Math.min(100, ((v - min) / span) * 100));
 

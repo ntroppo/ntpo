@@ -10,10 +10,19 @@ import { shortMeasure } from "./tableMeasures";
 import { ReviewDialog } from "./ReviewDialog";
 import { tr } from "./translations";
 
+export type CellDiff = {
+  id: string;
+  row: string;
+  field: string;
+  before: string;
+  after: string;
+  numeric: NumericCellDelta | null;
+};
+
 export type FileDiff = {
   name: string;
   status: "added" | "removed" | "changed";
-  cells?: { id: string; row: string; field: string; before: string; after: string }[];
+  cells?: CellDiff[];
   lines?: { line: number; before: string; after: string }[];
 };
 
@@ -25,6 +34,19 @@ export type VersionDiffResult = {
   affectedClaims: { id: string; text: string }[];
 };
 
+// The change comes from the stored cells; the shown text may already be rounded.
+function cellTexts(before: string | undefined, after: string | undefined) {
+  const short = (text: string | undefined) =>
+    text === undefined ? tr("없음") : shortMeasure(text);
+  const same = short(before) === short(after);
+  return {
+    before: same && before !== undefined ? before : short(before),
+    after: same && after !== undefined ? after : short(after),
+    numeric:
+      before === undefined || after === undefined ? null : computeNumericCellDelta(before, after),
+  };
+}
+
 function autoDiffCsv(before: string[][], after: string[][]) {
   const header = after[0] ?? before[0] ?? [];
   const colCount = Math.max(before[0]?.length ?? 0, after[0]?.length ?? 0);
@@ -35,14 +57,13 @@ function autoDiffCsv(before: string[][], after: string[][]) {
         id: `${d.id}:${d.column}`,
         row: shortMeasure(d.id),
         field: header[d.column] || tr("열") + " " + String(d.column + 1),
-        before: d.before === undefined ? tr("없음") : shortMeasure(d.before),
-        after: d.after === undefined ? tr("없음") : shortMeasure(d.after),
+        ...cellTexts(d.before, d.after),
       }));
     } catch {
       // Try next column for a unique row identifier.
     }
   }
-  const fallback: { id: string; row: string; field: string; before: string; after: string }[] = [];
+  const fallback: CellDiff[] = [];
   const maxRows = Math.max(before.length, after.length);
   for (let r = 1; r < maxRows && fallback.length < 200; r++) {
     const left = before[r] ?? [];
@@ -59,8 +80,7 @@ function autoDiffCsv(before: string[][], after: string[][]) {
           id: `${r}:${c}`,
           row: label,
           field: header[c] || tr("열") + " " + String(c + 1),
-          before: beforeCell === undefined ? tr("없음") : shortMeasure(beforeCell),
-          after: afterCell === undefined ? tr("없음") : shortMeasure(afterCell),
+          ...cellTexts(beforeCell, afterCell),
         });
       }
     }
@@ -176,17 +196,20 @@ export type NumericCellDelta = {
   unit: string;
 };
 
-const NUMERIC_TOKEN = /^([+-−]?\d[\d,]*(?:\.\d+)?)\s*([a-zA-Z%µμ/°]+)?$/u;
+const NUMERIC_TOKEN =
+  /^([+\-−]?(?:\d{1,3}(?:,\d{3})+(?:\.\d*)?|\d+(?:\.\d*)?|\.\d+)(?:[eE][+\-−]?\d+)?)\s*([a-zA-Z%µμ/°]+)?$/u;
+const numberOf = (text: string) => Number(text.replaceAll(",", "").replaceAll("−", "-"));
+// Case carries meaning in a unit (mW and MW, kb and kB); the two micro signs do not differ.
+const unitText = (unit: string | undefined) => (unit ?? "").replaceAll("μ", "µ");
 
 export function computeNumericCellDelta(before: string, after: string): NumericCellDelta | null {
   const b = NUMERIC_TOKEN.exec(before.trim());
   const a = NUMERIC_TOKEN.exec(after.trim());
   if (!b?.[1] || !a?.[1]) return null;
-  const unitB = (b[2] ?? "").trim();
-  const unitA = (a[2] ?? "").trim();
-  if (unitB.toLowerCase() !== unitA.toLowerCase()) return null;
-  const beforeNum = Number(b[1].replaceAll(",", "").replace("−", "-"));
-  const afterNum = Number(a[1].replaceAll(",", "").replace("−", "-"));
+  const unit = unitText(a[2]);
+  if (unitText(b[2]) !== unit) return null;
+  const beforeNum = numberOf(b[1]);
+  const afterNum = numberOf(a[1]);
   if (!Number.isFinite(beforeNum) || !Number.isFinite(afterNum)) return null;
   const delta = afterNum - beforeNum;
   const pct = beforeNum !== 0 ? (delta / Math.abs(beforeNum)) * 100 : null;
@@ -195,7 +218,7 @@ export function computeNumericCellDelta(before: string, after: string): NumericC
     afterNum,
     delta,
     pct: pct !== null && Number.isFinite(pct) ? pct : null,
-    unit: unitA || unitB,
+    unit,
   };
 }
 
@@ -237,8 +260,7 @@ export function VersionDiffDialog({
   const numericCount = (diff?.files ?? []).reduce(
     (sum, file) =>
       sum +
-      (file.cells ?? []).filter((cell) => computeNumericCellDelta(cell.before, cell.after) !== null)
-        .length,
+      (file.cells ?? []).filter((cell) => cell.numeric !== null && cell.numeric.delta !== 0).length,
     0,
   );
   return (
@@ -335,7 +357,7 @@ export function VersionDiffDialog({
                           </thead>
                           <tbody className="divide-y divide-border/60">
                             {file.cells.map((cell) => {
-                              const numeric = computeNumericCellDelta(cell.before, cell.after);
+                              const { numeric } = cell;
                               return (
                                 <tr key={cell.id}>
                                   <td className="py-1.5 pr-3 text-foreground">{cell.row}</td>

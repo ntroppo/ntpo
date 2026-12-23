@@ -37,7 +37,7 @@ import { StudyProvenance } from "./StudyProvenance";
 import { StudyRunRow } from "../study/StudyRunRow";
 import { StudyRunMatrix } from "../study/StudyRunMatrix";
 import { StudySecondaryMetrics } from "../study/StudySecondaryMetrics";
-import { StudyExecutiveStrip } from "../study/StudyExecutiveStrip";
+import { StudyExecutiveStrip, trustedPair } from "../study/StudyExecutiveStrip";
 import { StudyExportBar } from "./StudyExportBar";
 import { measureStats, secondaryMetricsOf } from "../study/studyStats";
 import { StudyBarComparisonSvg, StudyProgressionSvg } from "../study/StudyMetricChart";
@@ -238,7 +238,7 @@ function formatTime(time: number, ko: boolean) {
 }
 
 function measurementSentence(view: StudyView, ko: boolean) {
-  const pair = comparablePair(view);
+  const pair = trustedPair(view);
   if (!pair) return null;
   const { metric, from, to, unit } = pair;
   const value = (n: number) => n + (unit === "%" ? "" : " ") + unit;
@@ -280,7 +280,7 @@ function Comparison({
   const ko = useResearchLocale() === "ko";
   const { baseline, condition, explanation } = view.material.comparison;
   const rows = [baseline, condition];
-  const pair = comparablePair(view);
+  const pair = trustedPair(view);
   const reference = (id: string) => {
     const source = view.material.sources.find((s) => s.id === id);
     if (!source)
@@ -427,7 +427,9 @@ function Comparison({
           {bars}
         </>
       )}
-      {secondaryMetrics.length > 0 && <StudySecondaryMetrics items={secondaryMetrics} ko={ko} />}
+      {secondaryMetrics.length > 0 && (
+        <StudySecondaryMetrics items={secondaryMetrics} comparable={pair !== null} ko={ko} />
+      )}
       {!board && (
         <div className="space-y-1 border-t py-4">
           <h4 className="text-section font-semibold">{ko ? "평가 기준" : "Evaluation criteria"}</h4>

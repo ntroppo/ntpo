@@ -24,4 +24,24 @@ describe("buildWorkbenchChartSvg", () => {
     expect(svg).toContain("ntpo · bench.csv");
     expect(svg).toContain('stroke="#94a3b8"');
   });
+
+  it("drops characters XML cannot hold and keeps long labels and values inside the drawing", () => {
+    const svg = buildWorkbenchChartSvg({
+      title: "가".repeat(80),
+      unit: "tokens/sec",
+      chart: {
+        file: "bench.csv",
+        label: "speed",
+        points: [
+          { label: "제어\u0000문자\u001b", value: 1e12, accent: false },
+          { label: "아주긴한글조건이름".repeat(4), value: 0, accent: false },
+        ],
+      },
+    });
+    expect(svg).toContain(">제어문자</text>");
+    expect(svg).toContain(">1000000000000 tokens/sec</text>");
+    expect(svg).toContain('lengthAdjust="spacingAndGlyphs"');
+    expect(svg).toMatch(/>아주긴.{1,14}…<\/text>/u);
+    expect(svg).not.toMatch(/NaN|Infinity/u);
+  });
 });

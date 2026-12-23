@@ -2,18 +2,32 @@ import type { ResearchStudyRun } from "@ntpo/contracts";
 import { useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { formatNum, metricChange, trendOf } from "./studyStats";
+import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
+import { formatNum, hasFailedCheck, metricChange, trendOf } from "./studyStats";
 
 type SortKey = "newest" | "best" | "improvement";
 
-function relativeImprovement(run: ResearchStudyRun, lowerIsBetter: boolean | undefined): number {
-  if (run.baselineValue == null || run.conditionValue == null) return Number.NEGATIVE_INFINITY;
-  if (run.baselineValue === 0) return Number.NEGATIVE_INFINITY;
-  const raw = ((run.conditionValue - run.baselineValue) / Math.abs(run.baselineValue)) * 100;
-  return lowerIsBetter === true ? -raw : raw;
+const eligible = (run: ResearchStudyRun) =>
+  run.status === "completed" &&
+  run.conditionValue != null &&
+  Number.isFinite(run.conditionValue) &&
+  !hasFailedCheck(run.checks);
+
+/** The change a row may state; a run with a failed check keeps its values only. */
+function runChange(run: ResearchStudyRun, unit: string, ko: boolean) {
+  return eligible(run) && run.baselineValue != null && run.conditionValue != null
+    ? metricChange(run.baselineValue, run.conditionValue, unit, ko)
+    : null;
 }
 
-const mdCell = (value: string) => value.replaceAll("|", "\\|");
+// Ranks by the change the row shows: points for a percentage, a rate for anything else.
+function improvement(run: ResearchStudyRun, unit: string, lowerIsBetter: boolean | undefined) {
+  const change = runChange(run, unit, false);
+  if (!change) return Number.NEGATIVE_INFINITY;
+  return lowerIsBetter === true ? -change.amount : change.amount;
+}
+
+const mdCell = (value: string) => value.replaceAll("|", "\\|").replace(/\s*[\r\n]\s*/gu, " ");
 
 export function buildRunMatrixMarkdown(
   runs: ReadonlyArray<ResearchStudyRun>,
@@ -32,10 +46,7 @@ export function buildRunMatrixMarkdown(
       run.conditionValue == null
         ? "-"
         : `${formatNum(run.conditionValue)}${unit && unit !== "%" ? " " : ""}${unit}`;
-    const delta =
-      run.baselineValue != null && run.conditionValue != null
-        ? (metricChange(run.baselineValue, run.conditionValue, unit, ko)?.label ?? "-")
-        : "-";
+    const delta = runChange(run, unit, ko)?.label ?? "-";
     const checks = run.checks ?? [];
     const passed = checks.filter((c) => c.status === "passed").length;
     const checkText = checks.length > 0 ? `${passed}/${checks.length}` : "-";
@@ -62,20 +73,14 @@ export function StudyRunMatrix({
   readonly onSelectRun?: ((run: ResearchStudyRun) => void) | undefined;
 }) {
   const [sort, setSort] = useState<SortKey>("newest");
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
 
   const reference = [...runs].toSorted((a, b) => a.startedAt - b.startedAt)[0] ?? null;
 
-  const eligible = runs.filter(
-    (r) =>
-      r.status === "completed" &&
-      r.conditionValue != null &&
-      Number.isFinite(r.conditionValue) &&
-      !(r.checks ?? []).some((c) => c.status === "failed"),
-  );
+  const ranked = runs.filter(eligible);
   const bestRunId =
-    lowerIsBetter !== undefined && eligible.length >= 2
-      ? (eligible.toSorted((a, b) => {
+    lowerIsBetter !== undefined && ranked.length >= 2
+      ? (ranked.toSorted((a, b) => {
           const av = a.conditionValue ?? 0;
           const bv = b.conditionValue ?? 0;
           return lowerIsBetter ? av - bv : bv - av;
@@ -87,8 +92,8 @@ export function StudyRunMatrix({
     if (sort === "newest") return copy.toSorted((a, b) => b.startedAt - a.startedAt);
     if (sort === "best") {
       return copy.toSorted((a, b) => {
-        const av = a.conditionValue;
-        const bv = b.conditionValue;
+        const av = eligible(a) ? a.conditionValue : null;
+        const bv = eligible(b) ? b.conditionValue : null;
         if (av == null && bv == null) return b.startedAt - a.startedAt;
         if (av == null) return 1;
         if (bv == null) return -1;
@@ -96,7 +101,7 @@ export function StudyRunMatrix({
       });
     }
     return copy.toSorted(
-      (a, b) => relativeImprovement(b, lowerIsBetter) - relativeImprovement(a, lowerIsBetter),
+      (a, b) => improvement(b, unit, lowerIsBetter) - improvement(a, unit, lowerIsBetter),
     );
   })();
 
@@ -104,8 +109,13 @@ export function StudyRunMatrix({
 
   const sortOptions: ReadonlyArray<{ key: SortKey; label: string }> = [
     { key: "newest", label: ko ? "최신순" : "Newest" },
-    { key: "best", label: ko ? "최고 결과순" : "Best result" },
-    { key: "improvement", label: ko ? "개선폭순" : "Largest change" },
+    // Without a target direction no order is better than another.
+    ...(lowerIsBetter === undefined
+      ? []
+      : ([
+          { key: "best", label: ko ? "최고 결과순" : "Best result" },
+          { key: "improvement", label: ko ? "개선폭순" : "Largest change" },
+        ] as const)),
   ];
 
   const valueText = (v: number | null) =>
@@ -149,13 +159,27 @@ export function StudyRunMatrix({
             variant="ghost"
             onClick={() => {
               const md = buildRunMatrixMarkdown(sorted, unit, ko);
-              void navigator.clipboard?.writeText(md).then(() => {
-                setCopied(true);
-                window.setTimeout(() => setCopied(false), 2000);
-              });
+              const settle = (next: "copied" | "failed") => {
+                setCopied(next);
+                window.setTimeout(() => setCopied(null), 2000);
+              };
+              void writeTextToClipboard(md).then(
+                () => settle("copied"),
+                () => settle("failed"),
+              );
             }}
           >
-            {copied ? (ko ? "복사됨" : "Copied") : ko ? "표 복사" : "Copy table"}
+            {copied === "copied"
+              ? ko
+                ? "복사됨"
+                : "Copied"
+              : copied === "failed"
+                ? ko
+                  ? "복사 실패"
+                  : "Copy failed"
+                : ko
+                  ? "표 복사"
+                  : "Copy table"}
           </Button>
         </div>
       </div>
@@ -192,12 +216,9 @@ export function StudyRunMatrix({
           <tbody className="divide-y divide-border">
             {sorted.map((run) => {
               const isCurrent = run.runId === activeRunId;
-              const delta =
-                run.baselineValue != null && run.conditionValue != null
-                  ? metricChange(run.baselineValue, run.conditionValue, unit, ko)
-                  : null;
+              const delta = runChange(run, unit, ko);
               const trend =
-                run.baselineValue != null && run.conditionValue != null
+                delta && run.baselineValue != null && run.conditionValue != null
                   ? trendOf(run.baselineValue, run.conditionValue, lowerIsBetter)
                   : "neutral";
               const checks = run.checks ?? [];

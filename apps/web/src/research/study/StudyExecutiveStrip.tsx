@@ -1,7 +1,13 @@
 import type { StudyView } from "@ntpo/contracts";
 import { comparablePair } from "../board/BoardResult";
 import { DeltaBadge } from "./DeltaBadge";
-import { formatNum, measureStats, measureText, type SecondaryMetricView } from "./studyStats";
+import {
+  formatNum,
+  hasFailedCheck,
+  measureStats,
+  measureText,
+  type SecondaryMetricView,
+} from "./studyStats";
 
 const execLabel: Record<StudyView["material"]["execution"], readonly [string, string]> = {
   completed: ["Completed", "완료"],
@@ -9,6 +15,11 @@ const execLabel: Record<StudyView["material"]["execution"], readonly [string, st
   not_started: ["Not started", "실행 전"],
   unknown: ["Unknown", "상태 미상"],
 };
+
+/** The pair a change may be stated for: comparable, with no failed check. */
+export function trustedPair(view: StudyView) {
+  return hasFailedCheck(view.material.checks) ? null : comparablePair(view);
+}
 
 export function StudyExecutiveStrip({
   view,
@@ -24,10 +35,14 @@ export function StudyExecutiveStrip({
   const m = view.material;
   const { baseline, condition } = m.comparison;
   const unit = baseline?.unit ?? condition?.unit ?? "";
-  const pair = comparablePair(view);
-  const baseStats = measureStats(baseline);
+  const pair = trustedPair(view);
   const condStats = measureStats(condition);
-  const sampleMax = Math.max(baseStats.sampleCount, condStats.sampleCount);
+  // Two conditions measured a different number of times are both named, baseline first.
+  const counts = [baseline, condition].flatMap((row) =>
+    row?.value == null ? [] : [Math.max(1, measureStats(row).sampleCount)],
+  );
+  const sampleMax = Math.max(0, ...counts);
+  const sampleText = Array.from(new Set(counts)).join("/");
 
   const checksTotal = m.checks.length;
   const checksPassed = m.checks.filter((c) => c.status === "passed").length;
@@ -114,16 +129,28 @@ export function StudyExecutiveStrip({
                 ? ko
                   ? "기준 미달 항목 있음"
                   : "Threshold missed"
-                : ko
-                  ? "안전 기준 충족"
-                  : "All within bounds"}
+                : guardrailsPassed < guardrails.length
+                  ? ko
+                    ? "측정하지 못한 항목 있음"
+                    : "Not all measured"
+                  : ko
+                    ? "안전 기준 충족"
+                    : "All within bounds"}
             </p>
           </>
         ) : (
           <>
             <p className={labelClass}>{ko ? "표본 수" : "Samples"}</p>
             <p className="mt-1 text-base font-semibold tabular-nums text-foreground">
-              {sampleMax >= 2 ? `n=${sampleMax}` : ko ? "단일 측정" : "Single"}
+              {sampleMax >= 2
+                ? `n=${sampleText}`
+                : sampleMax === 1
+                  ? ko
+                    ? "단일 측정"
+                    : "Single"
+                  : ko
+                    ? "없음"
+                    : "None"}
             </p>
             <p className="text-meta text-muted-foreground">
               {condStats.stdDev != null && condStats.stdDev > 0
@@ -132,9 +159,13 @@ export function StudyExecutiveStrip({
                   ? ko
                     ? "반복 측정됨"
                     : "Repeated run"
-                  : ko
-                    ? "1회 측정 기준"
-                    : "1 measurement"}
+                  : sampleMax === 1
+                    ? ko
+                      ? "1회 측정 기준"
+                      : "1 measurement"
+                    : ko
+                      ? "측정값 없음"
+                      : "No measurements"}
             </p>
           </>
         )}

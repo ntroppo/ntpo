@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   collapseUnchangedLines,
+  diffLines,
   extractChangedSections,
   type DiffLine,
 } from "./ReportRevisionDiff";
@@ -70,5 +71,31 @@ describe("extractChangedSections", () => {
       "Guardrails",
       "Section 4",
     ]);
+  });
+});
+
+describe("extractChangedSections in code", () => {
+  it("does not take a comment in a code block for a section", () => {
+    const lines = [same(1, "## Setup"), same(2, "```sh"), same(3, "# install"), add(4, "pnpm i")];
+    expect(extractChangedSections(lines)).toEqual(["Setup"]);
+  });
+});
+
+describe("diffLines", () => {
+  const long = Array.from({ length: 900 }, (_, i) => `line ${i}`);
+
+  it("finds no change between identical long reports", () => {
+    const text = long.join("\n");
+    expect(diffLines(text, text).every((line) => line.kind === "same")).toBe(true);
+  });
+
+  it("reports one edited line of a long report as one replacement with unique ids", () => {
+    const edited = long.with(450, "edited");
+    const lines = diffLines(long.join("\n"), edited.join("\n"));
+    expect(lines.filter((line) => line.kind !== "same").map((line) => line.text)).toEqual([
+      "line 450",
+      "edited",
+    ]);
+    expect(new Set(lines.map((line) => line.id)).size).toBe(lines.length);
   });
 });

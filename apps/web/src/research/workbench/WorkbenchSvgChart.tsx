@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { clipSvgText, fitSvgText } from "../study/studyStats";
 import type { Chart } from "./reportView";
 import { shortMeasure } from "./tableMeasures";
 import { tr } from "./translations";
@@ -254,12 +255,16 @@ export function SparkBars({ points }: { points: readonly { value: number; accent
 }
 
 function escapeXml(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+  return (
+    text
+      // XML 1.0 has no escape for these; one in a CSV cell makes the whole file unreadable.
+      .replace(/[^\t\n\r\u{20}-\u{D7FF}\u{E000}-\u{FFFD}\u{10000}-\u{10FFFF}]/gu, "")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#39;")
+  );
 }
 
 /** Builds a standalone vector SVG export for a workbench figure bar chart. */
@@ -301,18 +306,18 @@ export function buildWorkbenchChartSvg({
       const x2 = toX(Math.max(0, pt.value));
       const barW = Math.max(2, x2 - x1);
       const fill = pt.value < 0 ? "#d97706" : pt.accent ? "#2563eb" : "#64748b";
-      const label = pt.label.length > 22 ? `${pt.label.slice(0, 21)}…` : pt.label;
+      const label = clipSvgText(pt.label, 210, 12);
       const valueText = [compact(pt.value), unit].filter(Boolean).join(unit === "%" ? "" : " ");
       return (
-        `<text x="${labelW - 10}" y="${y + 18}" text-anchor="end" font-size="12" fill="#334155">${escapeXml(label)}</text>` +
+        `<text x="${labelW - 10}" y="${y + 18}" text-anchor="end" font-size="12" fill="#334155"${fitSvgText(label, labelW - 22, 12)}>${escapeXml(label)}</text>` +
         `<rect x="${labelW}" y="${y + 6}" width="${plotW}" height="16" rx="3" fill="#f1f5f9" />` +
         `<rect x="${x1.toFixed(1)}" y="${y + 6}" width="${barW.toFixed(1)}" height="16" rx="3" fill="${fill}" />` +
-        `<text x="${labelW + plotW + 10}" y="${y + 18}" text-anchor="start" font-size="12" font-weight="600" fill="#0f172a">${escapeXml(valueText)}</text>`
+        `<text x="${labelW + plotW + 10}" y="${y + 18}" text-anchor="start" font-size="12" font-weight="600" fill="#0f172a"${fitSvgText(valueText, valueW - 14, 12)}>${escapeXml(valueText)}</text>`
       );
     })
     .join("");
 
-  const safeTitle = title.length > 56 ? `${title.slice(0, 55)}…` : title;
+  const safeTitle = clipSvgText(title, unit ? 500 : 600, 14);
   const caption = ["ntpo", chart.file || null].filter((p): p is string => Boolean(p)).join(" · ");
 
   return (

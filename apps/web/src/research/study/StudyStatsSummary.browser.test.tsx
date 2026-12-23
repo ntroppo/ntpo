@@ -39,3 +39,15 @@ it("adds an honest small-sample caveat when n < 5 and hides when n < 2", async (
   );
   expect(screen.getByText(/95% CI/).query()).toBeNull();
 });
+
+it("reports no p-value for identical repeats, which leave no variance to test", async () => {
+  await using screen = await render(
+    <StudyStatsSummary
+      baseline={{ mean: 100, stdDev: 0, n: 3 }}
+      condition={{ mean: 92, stdDev: 0, n: 3 }}
+      unit="ms"
+      ko
+    />,
+  );
+  expect(screen.container.textContent).toBe("");
+});

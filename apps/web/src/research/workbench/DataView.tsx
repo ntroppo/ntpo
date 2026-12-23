@@ -618,9 +618,11 @@ function Plot({
         y: value.value,
         label: r.cells[x] ?? "",
         pos: i,
+        unit: value.unit,
       },
     ];
   });
+  const cellUnits = new Set(points.map((p) => p.unit));
   const min = points.reduce((v, p) => Math.min(v, p.y), 0),
     max = points.reduce((v, p) => Math.max(v, p.y), 0);
   const minX = points.reduce((v, p) => Math.min(v, p.x), Infinity),
@@ -792,10 +794,15 @@ function Plot({
               />
             )}
           </div>
-          <PlotStatsStrip
-            values={points.map((p) => p.y)}
-            unit={!hidden.includes(unit) && units.size === 1 ? (data[0]?.cells[unit] ?? "") : ""}
-          />
+          {cellUnits.size === 1 && (
+            <PlotStatsStrip
+              values={points.map((p) => p.y)}
+              unit={
+                points[0]?.unit ||
+                (!hidden.includes(unit) && units.size === 1 ? (data[0]?.cells[unit] ?? "") : "")
+              }
+            />
+          )}
         </>
       ) : (
         <small className="text-sm text-muted-foreground">{tr("숫자 열을 선택해 주세요.")}</small>

@@ -1,0 +1,75 @@
+import "~/index.css";
+import type { StudyView } from "@ntpo/contracts";
+import { expect, it, vi } from "vite-plus/test";
+import { render } from "../../../test/render";
+import { StudyExportBar } from "./StudyExportBar";
+
+const view = {
+  digest: "d",
+  comparable: false,
+  assessment: "inconclusive",
+  material: {
+    synthetic: false,
+    question: "질문",
+    execution: "completed",
+    interpretation: "해석",
+    limitation: "한계",
+    next: "다음",
+    comparison: { compatible: false, explanation: "", baseline: null, condition: null },
+    checks: [],
+    sources: [],
+  },
+  proposal: { target: "local", digest: "p", recipe: "r" },
+} as unknown as StudyView;
+
+const bar = <StudyExportBar view={view} runs={[]} secondaryMetrics={[]} ko />;
+
+// The report prints from its own frame, so the test replaces print on that frame's window.
+function framePrint(print: () => void) {
+  const append = document.body.append.bind(document.body);
+  return vi.spyOn(document.body, "append").mockImplementation((...nodes) => {
+    append(...nodes);
+    for (const node of nodes)
+      if (node instanceof HTMLIFrameElement) {
+        const { onload } = node;
+        node.onload = (event) => {
+          if (node.contentWindow) node.contentWindow.print = print;
+          onload?.call(node, event);
+        };
+      }
+  });
+}
+
+it("removes the print frame after printing", async () => {
+  const print = vi.fn();
+  await using screen = await render(bar);
+  using _append = framePrint(print);
+  await screen.getByRole("button", { name: "인쇄 / PDF" }).click();
+  await vi.waitFor(() => expect(print).toHaveBeenCalledOnce());
+  const frame = document.querySelector<HTMLIFrameElement>("iframe[srcdoc]");
+  expect(frame?.contentDocument?.querySelector("script")).toBeNull();
+  frame?.contentWindow?.dispatchEvent(new Event("afterprint"));
+  expect(document.querySelector("iframe[srcdoc]")).toBeNull();
+});
+
+it("removes the frame and says so when the print dialog cannot open", async () => {
+  await using screen = await render(bar);
+  using _append = framePrint(() => {
+    throw new Error("blocked");
+  });
+  await screen.getByRole("button", { name: "인쇄 / PDF" }).click();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("인쇄 창을 열지 못했어요. HTML 보고서를 저장해서 인쇄해 주세요.");
+  expect(document.querySelector("iframe[srcdoc]")).toBeNull();
+});
+
+it("says so when a copy is refused", async () => {
+  await using screen = await render(bar);
+  using _write = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
+  using _exec = vi.spyOn(document, "execCommand").mockReturnValue(false);
+  await screen.getByRole("button", { name: "LaTeX 표" }).click();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("클립보드에 복사하지 못했어요.");
+});

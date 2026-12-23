@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
-import { computeNumericCellDelta, diffTextLines } from "./VersionDiff";
+import type {
+  DocumentData,
+  Version,
+  Workspace,
+} from "../../../../../packages/research-workbench-core/src/model.ts";
+import { buildVersionDiff, computeNumericCellDelta, diffTextLines } from "./VersionDiff";
 
 describe("diffTextLines", () => {
   it("reports an inserted line as one change instead of shifting every later line", () => {
@@ -42,5 +47,39 @@ describe("computeNumericCellDelta", () => {
     expect(computeNumericCellDelta("없음", "10")).toBeNull();
     expect(computeNumericCellDelta("model_a", "model_b")).toBeNull();
     expect(computeNumericCellDelta("10 ms", "10 s")).toBeNull();
+  });
+
+  it("reads signs, exponents and grouped digits without inventing a number or a unit match", () => {
+    expect(computeNumericCellDelta("−5 ms", "+3 ms")).toMatchObject({ delta: 8, pct: 160 });
+    expect(computeNumericCellDelta("1e-3", "2e-3")?.pct).toBeCloseTo(100, 6);
+    expect(computeNumericCellDelta("0", "4")).toMatchObject({ delta: 4, pct: null });
+    expect(computeNumericCellDelta("5 µs", "4 μs")).toMatchObject({ delta: -1 });
+    expect(computeNumericCellDelta("1,5", "1,7")).toBeNull();
+    expect(computeNumericCellDelta("NaN", "1")).toBeNull();
+    expect(computeNumericCellDelta("5 mW", "5 MW")).toBeNull();
+  });
+});
+
+describe("buildVersionDiff", () => {
+  it("computes a change from the stored cells when their short forms look the same", async () => {
+    const file = { name: "m.csv", size: 1, kind: "csv", encoding: "utf-8", mime: "text/csv" };
+    const version = (id: string, seq: number) =>
+      ({ id, seq, files: [{ ...file, sha: id }] }) as unknown as Version;
+    const diff = await buildVersionDiff(
+      version("v1", 1),
+      version("v2", 2),
+      { claims: [] } as unknown as Workspace,
+      async (id) =>
+        ({
+          text: "",
+          rows: [
+            ["model", "loss"],
+            ["A", id === "v1" ? "0.811234" : "0.814321"],
+          ],
+        }) as unknown as DocumentData,
+    );
+    const cell = diff.files[0]?.cells?.[0];
+    expect(cell).toMatchObject({ before: "0.811234", after: "0.814321" });
+    expect(cell?.numeric?.delta).toBeCloseTo(0.003087, 9);
   });
 });

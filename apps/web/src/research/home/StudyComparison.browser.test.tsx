@@ -114,3 +114,33 @@ it("hides the cross-study bar chart when study metrics differ", async () => {
   expect(screen.getByRole("img").query()).toBeNull();
   await expect.element(screen.getByText(/지표·단위·방향이 달라요\./)).toBeVisible();
 });
+
+it("shows no cross-study change when a compared run failed a check", async () => {
+  using _locale = researchLocaleScope("ko");
+  const shared = { metric: "p95_ms", unit: "ms", baseline: 120, project };
+  const a = makeStudy({ ...shared, id: "s1", hypothesis: "가설 1", condition: 100 });
+  const b = makeStudy({ ...shared, id: "s2", hypothesis: "가설 2", condition: 75 });
+  const failed = {
+    ...b,
+    state: {
+      ...b.state,
+      runs: b.state.runs.map((r) => ({ ...r, checks: [{ name: "단위", status: "failed" }] })),
+    },
+  } as HomeStudy;
+  await using screen = await render(<StudyComparison entries={[a, failed]} open={vi.fn()} />);
+  await expect.element(screen.getByText(/120 → 75 ms/)).toBeVisible();
+  expect(screen.getByRole("figure").query()).toBeNull();
+  expect(screen.container.textContent).not.toMatch(/-25|-45/u);
+});
+
+it("states the difference between two percentages in points only", async () => {
+  using _locale = researchLocaleScope("ko");
+  const shared = { metric: "accuracy", unit: "%", baseline: 80, project };
+  const a = makeStudy({ ...shared, id: "s1", hypothesis: "가설 1", condition: 80 });
+  const b = makeStudy({ ...shared, id: "s2", hypothesis: "가설 2", condition: 84 });
+  await using screen = await render(<StudyComparison entries={[a, b]} open={vi.fn()} />);
+  await expect
+    .element(screen.getByRole("figure").getByText("+4 %p", { exact: true }))
+    .toBeVisible();
+  expect(screen.container.textContent).not.toContain("+5.0%");
+});

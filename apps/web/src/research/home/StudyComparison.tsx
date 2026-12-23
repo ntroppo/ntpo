@@ -3,6 +3,7 @@ import { Button } from "~/components/ui/button";
 import { ChoiceSelect } from "~/components/ui/choice-select";
 import { useResearchLocale } from "../i18n";
 import { studyInfo } from "../study/studyNavigation";
+import { fittedTextLength, hasFailedCheck, reportsUnit } from "../study/studyStats";
 import type { HomeStudy } from "./useHomeStudies";
 const identity = ({ project, state }: HomeStudy) =>
   JSON.stringify([project.environmentId, project.id, state.study?.studyId]);
@@ -177,16 +178,30 @@ export function StudyComparison({
       .toSorted((x, y) => y.startedAt - x.startedAt)[0];
   const runA = latestMeasured(a);
   const runB = latestMeasured(b);
+  // A failed check or another reported unit leaves the values readable but not comparable.
+  const trusted = (row: HomeStudy, run: ReturnType<typeof latestMeasured>) =>
+    run !== undefined &&
+    run.status === "completed" &&
+    !hasFailedCheck(run.checks) &&
+    reportsUnit(run, row.state.study?.metricUnit ?? "");
+  const comparable = same && trusted(a, runA) && trusted(b, runB);
+  const changeText = (delta: number, unit: string, from?: number) => {
+    const amount = `${delta > 0 ? "+" : ""}${Number(delta.toPrecision(5))}`;
+    // A difference between two percentages is in points, not another percentage.
+    if (unit === "%") return amount + (ko ? " %p" : " pp");
+    const rate = from ? (delta / Math.abs(from)) * 100 : null;
+    return `${amount} ${unit}${rate !== null ? ` (${rate > 0 ? "+" : ""}${rate.toFixed(1)}%)` : ""}`;
+  };
   const crossDelta =
-    same && runA?.conditionValue != null && runB?.conditionValue != null
+    comparable && runA?.conditionValue != null && runB?.conditionValue != null
       ? runB.conditionValue - runA.conditionValue
       : null;
-  const crossPct =
-    crossDelta !== null && runA?.conditionValue != null && runA.conditionValue !== 0
-      ? (crossDelta / Math.abs(runA.conditionValue)) * 100
+  const crossText =
+    crossDelta !== null
+      ? changeText(crossDelta, a.state.study?.metricUnit ?? "", runA?.conditionValue ?? undefined)
       : null;
   const chartBars =
-    same &&
+    comparable &&
     runA?.baselineValue != null &&
     runA?.conditionValue != null &&
     runB?.baselineValue != null &&
@@ -244,14 +259,9 @@ export function StudyComparison({
             {metric}
             {unit ? ` (${unit})` : ""}
           </span>
-          {crossDelta !== null && (
+          {crossText !== null && (
             <span className="tabular-nums text-info-foreground">
-              {ko ? "실험값 차이" : "Condition Δ"}{" "}
-              <strong>
-                {crossDelta > 0 ? "+" : ""}
-                {Number(crossDelta.toPrecision(5))} {unit}
-                {crossPct !== null ? ` (${crossPct > 0 ? "+" : ""}${crossPct.toFixed(1)}%)` : ""}
-              </strong>
+              {ko ? "실험값 차이" : "Condition Δ"} <strong>{crossText}</strong>
             </span>
           )}
         </figcaption>
@@ -293,6 +303,8 @@ export function StudyComparison({
                   x={labelW + plotW + 10}
                   y={y + 16}
                   textAnchor="start"
+                  textLength={fittedTextLength(valueText, valueW - 12, 12)}
+                  lengthAdjust="spacingAndGlyphs"
                   className="fill-foreground text-xs font-semibold tabular-nums"
                 >
                   {valueText}
@@ -314,11 +326,9 @@ export function StudyComparison({
           <h3 className="font-semibold text-foreground">
             {ko ? "연구 결과 비교" : "Compare studies"}
           </h3>
-          {crossDelta !== null ? (
+          {crossText !== null ? (
             <span className="rounded bg-info/10 px-1.5 py-0.5 font-medium tabular-nums text-info-foreground">
-              {crossDelta > 0 ? "+" : ""}
-              {Number(crossDelta.toPrecision(5))} {a.state.study?.metricUnit}
-              {crossPct !== null ? ` (${crossPct > 0 ? "+" : ""}${crossPct.toFixed(1)}%)` : ""}
+              {crossText}
             </span>
           ) : null}
         </div>
@@ -396,7 +406,7 @@ export function StudyComparison({
             const info = studyInfo(row.state);
             const run = latestMeasured(row);
             const runDelta =
-              run?.baselineValue != null && run.conditionValue != null
+              trusted(row, run) && run?.baselineValue != null && run.conditionValue != null
                 ? run.conditionValue - run.baselineValue
                 : null;
             return (
@@ -408,7 +418,7 @@ export function StudyComparison({
                 <p className="text-muted-foreground tabular-nums">
                   {ko ? `실행 ${row.state.runs.length}건` : `${row.state.runs.length} runs`}
                   {runDelta !== null
-                    ? ` · ${ko ? "최근 변화" : "Latest delta"} ${runDelta > 0 ? "+" : ""}${Number(runDelta.toPrecision(5))} ${row.state.study?.metricUnit ?? ""}`
+                    ? ` · ${ko ? "최근 변화" : "Latest delta"} ${changeText(runDelta, row.state.study?.metricUnit ?? "")}`
                     : ""}
                 </p>
                 {info.branch && (
