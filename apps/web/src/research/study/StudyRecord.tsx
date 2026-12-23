@@ -2,6 +2,7 @@ import type { ResearchStudyState } from "@ntpo/contracts";
 import { HistoryIcon } from "~/components/solar";
 
 import { useResearchLocale, useResearchText } from "../i18n";
+import { StudyLineageTimeline } from "./StudyLineageTimeline";
 
 // Only quote recorded decisions and measurements. An option's AI rationale is not the user's reasoning.
 export function StudyRecord({ state }: { state: ResearchStudyState }) {
@@ -66,6 +67,7 @@ export function StudyRecord({ state }: { state: ResearchStudyState }) {
           ) : null,
         )}
       </dl>
+      <StudyLineageTimeline state={state} ko={ko} />
     </section>
   );
 }

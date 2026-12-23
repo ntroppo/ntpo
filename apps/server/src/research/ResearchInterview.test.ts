@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - Unit test creates a temporary directory fixture to test gatherProjectContext.
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";

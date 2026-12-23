@@ -1,5 +1,6 @@
 import type { EnvironmentId, ResearchBudgetUnit, ResearchWorkspaceMode } from "@ntpo/contracts";
 import { useId, useState, type ReactNode } from "react";
+import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import { ChoiceSelect } from "~/components/ui/choice-select";
 import { Input } from "~/components/ui/input";
@@ -7,6 +8,7 @@ import { Textarea } from "~/components/ui/textarea";
 import { useResearchText } from "../i18n";
 import { DisclosureSummary } from "../ui";
 import { StudyHosts } from "./StudyHosts";
+import { STUDY_TEMPLATES } from "./studyTemplates";
 import type { initialSetup } from "./setupDraft";
 
 type Draft = typeof initialSetup;
@@ -82,6 +84,41 @@ export function StudyExecutionEditor({
     <details className="min-w-0 text-sm">
       <DisclosureSummary>{ko ? "실행 세부 설정" : "Execution details"}</DisclosureSummary>
       <fieldset disabled={busy} className="mt-3 grid min-w-0 gap-5">
+        <div
+          role="group"
+          aria-label={ko ? "빠른 시작 템플릿" : "Quickstart templates"}
+          className="grid gap-2"
+        >
+          <p className="font-medium">{ko ? "빠른 시작 템플릿" : "Quickstart templates"}</p>
+          <div className="flex flex-wrap gap-1.5">
+            {STUDY_TEMPLATES.map((tpl) => (
+              <Button
+                key={tpl.id}
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() =>
+                  patch({
+                    metric: tpl.metric,
+                    metricUnit: tpl.metricUnit,
+                    metricDirection: tpl.metricDirection,
+                    samples: tpl.samples,
+                    baselineCommand: tpl.baselineCommand,
+                    experimentCommand: tpl.experimentCommand,
+                  })
+                }
+              >
+                {ko ? tpl.titleKo : tpl.titleEn}
+              </Button>
+            ))}
+          </div>
+          <p className="text-meta text-muted-foreground">
+            {ko
+              ? "템플릿을 누르면 지표, 측정 횟수, 예시 명령이 채워져요."
+              : "Pick a template to fill the metric, sample count, and starter commands."}
+          </p>
+        </div>
         {commands.map(([key, label]) => (
           <Field
             key={key}

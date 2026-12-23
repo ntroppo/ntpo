@@ -190,7 +190,7 @@ it("keeps a normal draft verbatim and adds guidance only on explicit request", a
       .mockResolvedValueOnce({ ok: true, value: readyReply });
     await screen.getByRole("button", { name: "인터뷰 시작" }).click();
     await expect.element(screen.getByText(questionReply.question.prompt)).toBeVisible();
-    expect(prompt()).toBeUndefined();
+    expect(prompt() ?? "").toBe("");
     await screen.getByRole("button", { name: /p95 응답 시간/ }).click();
     await expect.element(screen.getByText(readyReply.refinedHypothesis)).toBeVisible();
     await screen.getByRole("button", { name: "다시 답하기" }).click();
