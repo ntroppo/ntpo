@@ -79,33 +79,39 @@ describe("reportFiles", () => {
   });
 
   it("exports per-sample rows and secondary metric columns when present", () => {
-    const doc = baseDoc();
-    doc.study!.material = {
-      ...doc.study!.material,
-      comparison: {
-        ...doc.study!.material.comparison,
-        baseline: {
-          ...doc.study!.material.comparison.baseline!,
-          stdDev: 1,
-          sampleCount: 3,
-          samples: [99, 100, 101],
-        },
-        condition: {
-          ...doc.study!.material.comparison.condition!,
-          stdDev: 1,
-          sampleCount: 3,
-          samples: [74, 75, 76],
+    const base = baseDoc();
+    const doc: ResearchReportDocument = {
+      ...base,
+      study: {
+        ...base.study!,
+        material: {
+          ...base.study!.material,
+          comparison: {
+            ...base.study!.material.comparison,
+            baseline: {
+              ...base.study!.material.comparison.baseline!,
+              stdDev: 1,
+              sampleCount: 3,
+              samples: [99, 100, 101],
+            },
+            condition: {
+              ...base.study!.material.comparison.condition!,
+              stdDev: 1,
+              sampleCount: 3,
+              samples: [74, 75, 76],
+            },
+          },
+          secondaryMetrics: [
+            {
+              metric: "accuracy",
+              unit: "%",
+              baseline: 80.5,
+              condition: 80.2,
+              guardrail: { operator: ">=", threshold: 79, passed: true },
+            },
+          ],
         },
       },
-      secondaryMetrics: [
-        {
-          metric: "accuracy",
-          unit: "%",
-          baseline: 80.5,
-          condition: 80.2,
-          guardrail: { operator: ">=", threshold: 79, passed: true },
-        },
-      ],
     };
     const out = reportFiles(doc);
     const lines = out.csv!.split("\n");
