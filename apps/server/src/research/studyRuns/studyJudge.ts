@@ -112,6 +112,7 @@ const CheckCode = Schema.Literals([
   "units_comparable",
   "within_budget",
   "follow_up_metric",
+  "guardrail_passed",
 ]);
 
 const VerdictSchema = Schema.Struct({

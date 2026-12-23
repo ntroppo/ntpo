@@ -4,17 +4,22 @@ import type { Home, Preview } from "../../../../../packages/research-workbench-c
 import { invoke } from "../workbench/client";
 import { publishReviews } from "../workbench/directory";
 
-function reportFiles(doc: ResearchReportDocument) {
+export function reportFiles(doc: ResearchReportDocument) {
   const { version: v, study } = doc;
   const comparison = study?.material.comparison;
+  const secondary = study?.material.secondaryMetrics ?? [];
   const rows = comparison
     ? [comparison.baseline, comparison.condition].flatMap((m, i) =>
         m ? [{ ...m, role: i === 0 ? "baseline" : "condition" }] : [],
       )
     : [];
+  const hasSamples = rows.some((r) => (r.samples?.length ?? 0) >= 2);
+  const hasSecondary = secondary.length > 0;
   const quote = (s: string) => '"' + s.replaceAll('"', '""') + '"';
-  const csv = rows.length
-    ? [
+  const csv = (() => {
+    if (!rows.length && !hasSecondary) return undefined;
+    if (!hasSamples && !hasSecondary) {
+      return [
         "role,value,condition,metric,unit,evaluator,inputVersion,codeVersion,source",
         ...rows.map((m) =>
           [
@@ -31,8 +36,81 @@ function reportFiles(doc: ResearchReportDocument) {
             ].map(quote),
           ].join(","),
         ),
-      ].join("\n")
-    : undefined;
+      ].join("\n");
+    }
+    const primaryCol = rows[0]?.metric || "value";
+    const secCols = secondary.map((s) => s.metric);
+    const header = [
+      "role",
+      "condition",
+      "sample",
+      quote(primaryCol),
+      "unit",
+      ...secCols.map(quote),
+    ].join(",");
+    const dataLines: string[] = [];
+    for (const m of rows) {
+      const sampleValues =
+        m.samples && m.samples.length >= 2 ? m.samples : m.value !== null ? [m.value] : [];
+      if (sampleValues.length === 0) {
+        dataLines.push(
+          [
+            m.role,
+            quote(m.condition),
+            "summary",
+            "",
+            quote(m.unit),
+            ...secondary.map((s) =>
+              m.role === "baseline" ? (s.baseline ?? "") : (s.condition ?? ""),
+            ),
+          ].join(","),
+        );
+        continue;
+      }
+      sampleValues.forEach((sampleVal, idx) => {
+        const isFirst = idx === 0;
+        const secValues = secondary.map((s) =>
+          isFirst ? (m.role === "baseline" ? (s.baseline ?? "") : (s.condition ?? "")) : "",
+        );
+        dataLines.push(
+          [
+            m.role,
+            quote(m.condition),
+            sampleValues.length >= 2 ? String(idx + 1) : "summary",
+            sampleVal,
+            quote(m.unit),
+            ...secValues,
+          ].join(","),
+        );
+      });
+    }
+    return [header, ...dataLines].join("\n");
+  })();
+  const metricCol = hasSamples || hasSecondary ? 4 : 2;
+  const metrics = (() => {
+    if (!hasSamples && !hasSecondary) {
+      return rows.flatMap((m, i) =>
+        m.value === null
+          ? []
+          : [{ source: { file: "measurements.csv", record: i + 2, column: 2 }, value: m.value }],
+      );
+    }
+    const out: Array<{ source: { file: string; record: number; column: number }; value: number }> =
+      [];
+    let record = 2;
+    for (const m of rows) {
+      const count =
+        m.samples && m.samples.length >= 2 ? m.samples.length : m.value !== null ? 1 : 1;
+      if (m.value !== null) {
+        out.push({
+          source: { file: "measurements.csv", record, column: metricCol },
+          value: m.value,
+        });
+      }
+      record += count;
+    }
+    return out;
+  })();
   const manifest = JSON.stringify({
     schemaVersion: 1,
     requestId: v.reportId,
@@ -40,11 +118,7 @@ function reportFiles(doc: ResearchReportDocument) {
     executionAuthorized: false,
     report: { file: "report.md", sha256: v.sha256 },
     artifacts: csv ? ["measurements.csv"] : [],
-    metrics: rows.flatMap((m, i) =>
-      m.value === null
-        ? []
-        : [{ source: { file: "measurements.csv", record: i + 2, column: 2 }, value: m.value }],
-    ),
+    metrics,
     ...(study
       ? {
           studyDigest: study.digest,
@@ -52,6 +126,7 @@ function reportFiles(doc: ResearchReportDocument) {
           conditions: comparison,
           comparable: study.comparable,
           assessment: study.assessment,
+          ...(hasSecondary ? { secondaryMetrics: secondary } : {}),
         }
       : {}),
   });

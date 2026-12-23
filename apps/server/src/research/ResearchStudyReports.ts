@@ -101,7 +101,28 @@ export function studyReportTitle(question: string) {
   return (space >= 40 ? cut.slice(0, space) : cut).replace(/[\s,.;:·-]+$/u, "") + "…";
 }
 
-const renderStudyMarkdown = (m: StudyMaterial, version: number): string => {
+const cell = (text: string) => text.replaceAll("|", "\\|");
+const spread = (stdDev: number | null | undefined, count = 1) =>
+  (stdDev == null ? "" : ` ±${Number(stdDev.toPrecision(4))}`) + (count > 1 ? ` (n=${count})` : "");
+
+const secondaryTable = (metrics: NonNullable<StudyMaterial["secondaryMetrics"]>) => [
+  "",
+  "## Secondary Metrics",
+  "",
+  "| Metric | Baseline | Condition | Unit | Guardrail |",
+  "| --- | ---: | ---: | --- | --- |",
+  ...metrics.map((m) => {
+    const value = (mean: number | null, stdDev: number | null | undefined) =>
+      mean === null ? "-" : mean + spread(stdDev);
+    const rule = m.guardrail;
+    const limit = rule
+      ? `${rule.operator === ">=" ? "≥" : "≤"} ${rule.threshold}: ${rule.passed ? "passed" : m.condition === null ? "not measured" : "failed"}`
+      : "-";
+    return `| ${cell(m.metric)} | ${value(m.baseline, m.baselineStdDev)} | ${value(m.condition, m.conditionStdDev)} | ${cell(m.unit ?? "-")} | ${limit} |`;
+  }),
+];
+
+export const renderStudyMarkdown = (m: StudyMaterial, version: number): string => {
   const { baseline, condition } = m.comparison;
   const lines: string[] = [
     `# ${m.question}`,
@@ -122,12 +143,13 @@ const renderStudyMarkdown = (m: StudyMaterial, version: number): string => {
     );
     for (const row of [baseline, condition]) {
       if (!row) continue;
-      const val = row.value === null ? "-" : String(row.value);
+      const val = row.value === null ? "-" : row.value + spread(row.stdDev, row.sampleCount);
       lines.push(
         `| ${row.condition} | ${row.metric} | ${val} | ${row.unit} | ${row.inputVersion} |`,
       );
     }
   }
+  if (m.secondaryMetrics?.length) lines.push(...secondaryTable(m.secondaryMetrics));
   if (m.checks.length > 0) {
     lines.push("", "## Checks", "");
     for (const check of m.checks) {

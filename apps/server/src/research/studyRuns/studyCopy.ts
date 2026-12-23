@@ -6,7 +6,8 @@ export type CheckCode =
   | "metric_present"
   | "units_comparable"
   | "within_budget"
-  | "follow_up_metric";
+  | "follow_up_metric"
+  | "guardrail_passed";
 
 export type OutcomeCode = "running" | "unknown" | "completed" | "failed" | "stopped";
 
@@ -73,6 +74,7 @@ export const studyCopyTables = () => {
       units_comparable: "단위 비교 가능",
       within_budget: "앱 예산 한도",
       follow_up_metric: "후속 탐색 지표",
+      guardrail_passed: "보호 지표 기준",
     } satisfies Record<CheckCode, string>,
     outcome: {
       running: "실행 중",
@@ -102,6 +104,11 @@ export const studyCopyTables = () => {
     replicationRequested: "사용자가 요청한 재현 확인 실행",
     replicationNotRun: "재현 확인 미실행 (사용자가 요청할 때만 실행)",
     checksNotPassed: (names: string) => `통과하지 못한 검사: ${names}`,
+    guardrailItem: (metric: string, value: number | null, limit: string) =>
+      value === null
+        ? `${metric} 측정값 없음 (기준 ${limit})`
+        : `${metric} ${value} (기준 ${limit})`,
+    guardrailFailed: (items: string) => `보호 지표 기준을 지키지 못했어요: ${items}`,
     separateStates: "실행 성공, 검사 통과, 재현, 가설 평가는 별도 상태입니다",
     withinNoise: (delta: number, se: number) =>
       `차이 ${delta}가 표본 변동(±SE ${se})의 1.96배보다 작아 판단을 보류합니다`,
@@ -231,6 +238,7 @@ export const studyCopyTables = () => {
       units_comparable: "Units comparable",
       within_budget: "Within app budget",
       follow_up_metric: "Follow-up metric",
+      guardrail_passed: "Guardrail limits",
     },
     outcome: {
       running: "Running",
@@ -254,6 +262,11 @@ export const studyCopyTables = () => {
     replicationRequested: "Replication requested by the person",
     replicationNotRun: "Replication not run (only on request)",
     checksNotPassed: (names) => `Checks not passed: ${names}`,
+    guardrailItem: (metric, value, limit) =>
+      value === null
+        ? `${metric} not measured (required ${limit})`
+        : `${metric} ${value} (required ${limit})`,
+    guardrailFailed: (items) => `Guardrail not met: ${items}`,
     separateStates: "Execution, checks, replication and assessment are separate states",
     withinNoise: (delta, se) =>
       `The difference ${delta} is within sample variance (less than 1.96 × ±SE ${se}), so it is not assessed`,

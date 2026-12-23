@@ -5,7 +5,12 @@ import * as Schema from "effect/Schema";
 import { EnvironmentAuth } from "../auth/EnvironmentAuth.ts";
 import { SocketSession } from "../auth/SessionSocketLifetime.ts";
 import { app, dbFile, host, project, projectId, rows } from "./ResearchAllocation.testkit.ts";
-import { publishStudyRevision, classifyStudy, studyReportTitle } from "./ResearchStudyReports.ts";
+import {
+  publishStudyRevision,
+  classifyStudy,
+  renderStudyMarkdown,
+  studyReportTitle,
+} from "./ResearchStudyReports.ts";
 import { makeResearchRpcHandlers } from "./ResearchRpcHandlers.ts";
 import { ResearchService } from "./ResearchService.ts";
 import {
@@ -207,4 +212,36 @@ it("titles a study report with its question, cut at a word when it is long", () 
   assert.isTrue(title.endsWith("…"));
   assert.isTrue(long.startsWith(title.slice(0, -1)));
   assert.notMatch(title, /[\s,]…$/u);
+});
+
+it("renders sample spread and secondary guardrail metrics in markdown", () => {
+  const md = renderStudyMarkdown(
+    {
+      ...measured,
+      comparison: {
+        ...measured.comparison,
+        baseline: measured.comparison.baseline
+          ? {
+              ...measured.comparison.baseline,
+              stdDev: 0.4,
+              sampleCount: 3,
+              samples: [10, 10.4, 10.8],
+            }
+          : null,
+      },
+      secondaryMetrics: [
+        {
+          metric: "accuracy",
+          unit: "%",
+          baseline: 80.1,
+          condition: 76.5,
+          guardrail: { operator: ">=", threshold: 77.7, passed: false },
+        },
+      ],
+    },
+    2,
+  );
+  assert.include(md, "±0.4 (n=3)");
+  assert.include(md, "## Secondary Metrics");
+  assert.include(md, "| accuracy | 80.1 | 76.5 | % | ≥ 77.7: failed |");
 });
