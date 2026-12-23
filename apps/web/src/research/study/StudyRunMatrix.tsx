@@ -13,6 +13,37 @@ function relativeImprovement(run: ResearchStudyRun, lowerIsBetter: boolean | und
   return lowerIsBetter === true ? -raw : raw;
 }
 
+const mdCell = (value: string) => value.replaceAll("|", "\\|");
+
+export function buildRunMatrixMarkdown(
+  runs: ReadonlyArray<ResearchStudyRun>,
+  unit: string,
+  ko: boolean,
+): string {
+  const header = ko
+    ? "| 조건 | 기준선 | 실험 | Δ | 검사 | 장비 |"
+    : "| Condition | Baseline | Condition | Δ | Checks | Target |";
+  const rows = runs.map((run) => {
+    const base =
+      run.baselineValue == null
+        ? "-"
+        : `${formatNum(run.baselineValue)}${unit && unit !== "%" ? " " : ""}${unit}`;
+    const cond =
+      run.conditionValue == null
+        ? "-"
+        : `${formatNum(run.conditionValue)}${unit && unit !== "%" ? " " : ""}${unit}`;
+    const delta =
+      run.baselineValue != null && run.conditionValue != null
+        ? (metricChange(run.baselineValue, run.conditionValue, unit, ko)?.label ?? "-")
+        : "-";
+    const checks = run.checks ?? [];
+    const passed = checks.filter((c) => c.status === "passed").length;
+    const checkText = checks.length > 0 ? `${passed}/${checks.length}` : "-";
+    return `| ${mdCell(run.conditionLabel)} | ${base} | ${cond} | ${delta} | ${checkText} | ${mdCell(run.targetId)} |`;
+  });
+  return [header, "| --- | ---: | ---: | ---: | :---: | --- |", ...rows].join("\n");
+}
+
 export function StudyRunMatrix({
   runs,
   metric,
@@ -31,8 +62,25 @@ export function StudyRunMatrix({
   readonly onSelectRun?: ((run: ResearchStudyRun) => void) | undefined;
 }) {
   const [sort, setSort] = useState<SortKey>("newest");
+  const [copied, setCopied] = useState(false);
 
   const reference = [...runs].toSorted((a, b) => a.startedAt - b.startedAt)[0] ?? null;
+
+  const eligible = runs.filter(
+    (r) =>
+      r.status === "completed" &&
+      r.conditionValue != null &&
+      Number.isFinite(r.conditionValue) &&
+      !(r.checks ?? []).some((c) => c.status === "failed"),
+  );
+  const bestRunId =
+    lowerIsBetter !== undefined && eligible.length >= 2
+      ? (eligible.toSorted((a, b) => {
+          const av = a.conditionValue ?? 0;
+          const bv = b.conditionValue ?? 0;
+          return lowerIsBetter ? av - bv : bv - av;
+        })[0]?.runId ?? null)
+      : null;
 
   const sorted = (() => {
     const copy = [...runs];
@@ -95,6 +143,20 @@ export function StudyRunMatrix({
               {opt.label}
             </Button>
           ))}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              const md = buildRunMatrixMarkdown(sorted, unit, ko);
+              void navigator.clipboard?.writeText(md).then(() => {
+                setCopied(true);
+                window.setTimeout(() => setCopied(false), 2000);
+              });
+            }}
+          >
+            {copied ? (ko ? "복사됨" : "Copied") : ko ? "표 복사" : "Copy table"}
+          </Button>
         </div>
       </div>
 
@@ -166,7 +228,12 @@ export function StudyRunMatrix({
                   className={isCurrent ? "bg-info/5" : "hover:bg-muted/35"}
                 >
                   <th scope="row" className="max-w-[14rem] px-3 py-2 text-start font-medium">
-                    <span className="block truncate">{run.conditionLabel}</span>
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <span className="truncate">{run.conditionLabel}</span>
+                      {run.runId === bestRunId && (
+                        <Badge variant="success">{ko ? "최고 결과" : "Best"}</Badge>
+                      )}
+                    </span>
                     {isCurrent && (
                       <span className="text-2xs font-normal text-muted-foreground">
                         {ko ? "현재 보고서" : "Current"}

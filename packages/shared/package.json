@@ -846,6 +846,10 @@
     "./researchDecisionBlock": {
       "types": "./src/researchDecisionBlock.ts",
       "import": "./src/researchDecisionBlock.ts"
+    },
+    "./studyInference": {
+      "types": "./src/studyInference.ts",
+      "import": "./src/studyInference.ts"
     }
   },
   "scripts": {

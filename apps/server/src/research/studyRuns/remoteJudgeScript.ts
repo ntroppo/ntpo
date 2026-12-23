@@ -64,6 +64,12 @@ const COPY = {
     replicate: "재현 확인: 같은 조건을 한 번 더 측정",
     replicateWhy: "같은 조건에서 결과가 재현되는지 확인합니다. 직접 선택할 때만 실행합니다.",
     replicateRisk: "재현되어도 다른 조건으로 일반화되지는 않습니다.",
+    increaseSamples: (n) => "신뢰도 높이기: 명령별 " + n + "회로 늘려 재측정",
+    increaseSamplesWhy:
+      "측정 차이가 표본 변동 안에 있어 결론을 보류했어요. 횟수를 늘려 신호와 잡음을 구분해 보세요.",
+    increaseSamplesRisk: "측정 횟수가 늘어나 예산과 시간이 더 듭니다.",
+    wrapUpNegativeWhy:
+      "가설에 반하는 결과가 나왔어요. 현재 보고서로 마무리하고 다음 가설로 분기할 수 있어요.",
     otherTarget: (target) => "새 조건: " + target + "에서 같은 비교",
     otherTargetWhy: "허용된 다른 장비에서 기준선과 조건을 비교합니다. 재현 확인이 아니라 새 조건 탐색입니다.",
     otherTargetRisk: "장비 차이로 값이 달라질 수 있습니다.",
@@ -133,6 +139,12 @@ const COPY = {
     replicate: "Replicate: measure the same condition again",
     replicateWhy: "Checks whether the result repeats under the same conditions. Runs only if you choose it.",
     replicateRisk: "Even if it replicates, it does not generalize to new conditions.",
+    increaseSamples: (n) => "Higher confidence: re-run with " + n + " samples per command",
+    increaseSamplesWhy:
+      "The difference was within sample spread or tied. Increasing repetitions helps separate signal from noise.",
+    increaseSamplesRisk: "More repetitions use more budget and take longer.",
+    wrapUpNegativeWhy:
+      "The run showed evidence against the hypothesis. Keep this finding and branch to a new hypothesis.",
     otherTarget: (target) => "New condition: same comparison on " + target,
     otherTargetWhy: "Compares baseline and condition on another allowed machine. A new condition, not a replication.",
     otherTargetRisk: "Hardware differences may change the values.",

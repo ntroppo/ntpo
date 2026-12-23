@@ -5,6 +5,7 @@ import {
   buildStandaloneHtmlReport,
   buildStudyChartSvg,
   buildStudyCsv,
+  buildStudyLatexTable,
   downloadBlob,
 } from "./studyReportExport";
 import type { SecondaryMetricView } from "../study/studyStats";
@@ -33,9 +34,9 @@ export function StudyExportBar({
   readonly markdown?: string | undefined;
   readonly ko: boolean;
 }) {
-  const [status, setStatus] = useState<"" | "html" | "svg" | "csv" | "md">("");
+  const [status, setStatus] = useState<"" | "html" | "svg" | "csv" | "md" | "latex">("");
 
-  const flash = (next: "html" | "svg" | "csv" | "md") => {
+  const flash = (next: "html" | "svg" | "csv" | "md" | "latex") => {
     setStatus(next);
     window.setTimeout(() => setStatus((prev) => (prev === next ? "" : prev)), 2200);
   };
@@ -80,6 +81,11 @@ export function StudyExportBar({
     void navigator.clipboard?.writeText(text).then(() => flash("md"));
   };
 
+  const copyLatex = () => {
+    const tex = buildStudyLatexTable({ view, secondaryMetrics, ko });
+    void navigator.clipboard?.writeText(tex).then(() => flash("latex"));
+  };
+
   return (
     <div
       role="group"
@@ -106,6 +112,15 @@ export function StudyExportBar({
       <Button type="button" size="sm" variant="ghost" onClick={copyMarkdown}>
         {status === "md" ? (ko ? "복사됨" : "Copied") : ko ? "Markdown 복사" : "Copy Markdown"}
       </Button>
+      <Button type="button" size="sm" variant="ghost" onClick={copyLatex}>
+        {status === "latex"
+          ? ko
+            ? "LaTeX 복사됨"
+            : "LaTeX copied"
+          : ko
+            ? "LaTeX 표"
+            : "Copy LaTeX"}
+      </Button>
       <span role="status" aria-live="polite" className="sr-only">
         {status === "html"
           ? ko
@@ -123,7 +138,11 @@ export function StudyExportBar({
                 ? ko
                   ? "Markdown을 복사했어요."
                   : "Markdown copied."
-                : ""}
+                : status === "latex"
+                  ? ko
+                    ? "LaTeX 표를 복사했어요."
+                    : "LaTeX table copied."
+                  : ""}
       </span>
     </div>
   );

@@ -11,6 +11,7 @@ import {
   type ThreadId,
 } from "@ntpo/contracts";
 import { canonicalJson, sha256Hex } from "@ntpo/shared/researchDirectionContext";
+import { computeWelchComparison, formatPValue } from "@ntpo/shared/studyInference";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -147,6 +148,32 @@ export const renderStudyMarkdown = (m: StudyMaterial, version: number): string =
       lines.push(
         `| ${row.condition} | ${row.metric} | ${val} | ${row.unit} | ${row.inputVersion} |`,
       );
+    }
+    if (
+      m.comparison.compatible &&
+      baseline &&
+      condition &&
+      baseline.value !== null &&
+      condition.value !== null &&
+      baseline.metric === condition.metric &&
+      baseline.unit === condition.unit
+    ) {
+      const nBase = baseline.sampleCount ?? baseline.samples?.length ?? 0;
+      const nCond = condition.sampleCount ?? condition.samples?.length ?? 0;
+      const inf = computeWelchComparison(
+        { mean: baseline.value, stdDev: baseline.stdDev ?? null, n: nBase },
+        { mean: condition.value, stdDev: condition.stdDev ?? null, n: nCond },
+      );
+      if (inf) {
+        const fmtNum = (v: number) =>
+          Math.abs(v) >= 1000 ? v.toFixed(1) : Number(v.toPrecision(4)).toString();
+        const signed = (v: number) => `${v > 0 ? "+" : ""}${fmtNum(v)}`;
+        const u = baseline.unit && baseline.unit !== "%" ? ` ${baseline.unit}` : baseline.unit;
+        lines.push(
+          "",
+          `> Statistical summary: 95% CI ${signed(inf.ciLow)} to ${signed(inf.ciHigh)}${u} · Welch p = ${formatPValue(inf.pValue)} (df=${inf.df.toFixed(1)})${inf.hedgesG !== null ? ` · Hedges' g = ${Math.abs(inf.hedgesG).toFixed(2)}` : ""}${inf.smallSample ? " (small sample, directional)" : ""}`,
+        );
+      }
     }
   }
   if (m.secondaryMetrics?.length) lines.push(...secondaryTable(m.secondaryMetrics));

@@ -4,7 +4,9 @@ import {
   buildStandaloneHtmlReport,
   buildStudyChartSvg,
   buildStudyCsv,
+  buildStudyLatexTable,
   escapeHtml,
+  escapeLatex,
 } from "./studyReportExport";
 
 const view: StudyView = {
@@ -171,5 +173,49 @@ describe("studyReportExport", () => {
       },
     } as unknown as StudyView;
     expect(buildStudyChartSvg({ view: emptyView, runs: [], ko: false })).toBeNull();
+  });
+
+  it("escapes LaTeX characters and generates a booktabs table with stats and guardrails", () => {
+    expect(escapeLatex("p95_ms & acc% #1")).toBe("p95\\_ms \\& acc\\% \\#1");
+    const multiView = {
+      ...view,
+      material: {
+        ...view.material,
+        comparison: {
+          ...view.material.comparison,
+          baseline: {
+            ...view.material.comparison.baseline!,
+            stdDev: 4,
+            sampleCount: 5,
+            samples: [95, 98, 100, 102, 105],
+          },
+          condition: {
+            ...view.material.comparison.condition!,
+            stdDev: 2,
+            sampleCount: 5,
+            samples: [68, 69, 70, 71, 72],
+          },
+        },
+      },
+    } as unknown as StudyView;
+    const tex = buildStudyLatexTable({
+      view: multiView,
+      secondaryMetrics: [
+        {
+          metric: "accuracy",
+          unit: "%",
+          baseline: 80,
+          condition: 79.5,
+          guardrail: { operator: ">=", threshold: 78, passed: true },
+        },
+      ],
+      ko: false,
+    });
+    expect(tex).toContain("\\begin{table}[t]");
+    expect(tex).toContain("\\toprule");
+    expect(tex).toContain("p95\\_ms (ms) & 100 $\\pm$ 4 & 70 $\\pm$ 2 & -30\\% \\\\");
+    expect(tex).toContain("accuracy (\\%) [pass]");
+    expect(tex).toContain("% 95% CI");
+    expect(tex).toContain("Welch p =");
   });
 });

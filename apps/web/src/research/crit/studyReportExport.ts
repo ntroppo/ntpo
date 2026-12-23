@@ -522,6 +522,117 @@ export function buildStudyCsv({
   return lines.join("\n") + "\n";
 }
 
+export function escapeLatex(text: string): string {
+  return text
+    .replaceAll("\\", "\\textbackslash{}")
+    .replaceAll("{", "\\{")
+    .replaceAll("}", "\\}")
+    .replaceAll("$", "\\$")
+    .replaceAll("&", "\\&")
+    .replaceAll("#", "\\#")
+    .replaceAll("_", "\\_")
+    .replaceAll("%", "\\%")
+    .replaceAll("~", "\\textasciitilde{}")
+    .replaceAll("^", "\\textasciicircum{}");
+}
+
+/** Builds a publication-ready booktabs LaTeX table for a study report. */
+export function buildStudyLatexTable({
+  view,
+  secondaryMetrics,
+  ko,
+}: {
+  readonly view: StudyView;
+  readonly secondaryMetrics?: ReadonlyArray<SecondaryMetricView> | undefined;
+  readonly ko: boolean;
+}): string {
+  const m = view.material;
+  const { baseline, condition } = m.comparison;
+  const sec = secondaryMetrics ?? secondaryMetricsOf(m);
+  const unit = baseline?.unit ?? condition?.unit ?? "";
+  const metric = baseline?.metric ?? condition?.metric ?? "metric";
+  const baseStats = measureStats(baseline);
+  const condStats = measureStats(condition);
+  const canCompare =
+    view.comparable &&
+    m.comparison.compatible &&
+    baseline?.value != null &&
+    condition?.value != null &&
+    baseline.unit === condition.unit &&
+    baseline.metric === condition.metric &&
+    !m.checks.some((c) => c.status === "failed");
+  const delta =
+    canCompare && baseline?.value != null && condition?.value != null
+      ? changeLabel(baseline.value, condition.value, unit, false)
+      : null;
+
+  const fmtCell = (val: number | null | undefined, stdDev?: number | null) => {
+    if (val == null) return "--";
+    if (stdDev != null && stdDev > 0) return `${formatNum(val)} $\\pm$ ${formatNum(stdDev)}`;
+    return formatNum(val);
+  };
+
+  const rows: string[] = [];
+  if (baseline || condition) {
+    const label = unit ? `${escapeLatex(metric)} (${escapeLatex(unit)})` : escapeLatex(metric);
+    rows.push(
+      `${label} & ${fmtCell(baseline?.value, baseStats.stdDev)} & ${fmtCell(condition?.value, condStats.stdDev)} & ${delta ? escapeLatex(delta.replace("−", "-")) : "--"} \\\\`,
+    );
+  }
+  for (const s of sec) {
+    const u = s.unit ?? "";
+    const status = s.guardrail
+      ? s.guardrail.passed === true
+        ? " [pass]"
+        : s.guardrail.passed === false
+          ? " [fail]"
+          : ""
+      : "";
+    const label =
+      (u ? `${escapeLatex(s.metric)} (${escapeLatex(u)})` : escapeLatex(s.metric)) +
+      escapeLatex(status);
+    const secDelta =
+      s.baseline != null && s.condition != null
+        ? changeLabel(s.baseline, s.condition, u, false)
+        : null;
+    rows.push(
+      `${label} & ${fmtCell(s.baseline, s.baselineStdDev)} & ${fmtCell(s.condition, s.conditionStdDev)} & ${secDelta ? escapeLatex(secDelta.replace("−", "-")) : "--"} \\\\`,
+    );
+  }
+
+  const inf =
+    canCompare && baseline?.value != null && condition?.value != null
+      ? computeWelchComparison(
+          { mean: baseline.value, stdDev: baseStats.stdDev, n: baseStats.sampleCount },
+          { mean: condition.value, stdDev: condStats.stdDev, n: condStats.sampleCount },
+        )
+      : null;
+
+  const header = ko
+    ? "지표 & 기준선 & 실험 & $\\Delta$ \\\\"
+    : "Metric & Baseline & Condition & $\\Delta$ \\\\";
+  const comment = inf
+    ? `% 95% CI ${inf.ciLow > 0 ? "+" : ""}${formatNum(inf.ciLow)} to ${inf.ciHigh > 0 ? "+" : ""}${formatNum(inf.ciHigh)}${unit ? " " + escapeLatex(unit) : ""}, Welch p = ${formatPValue(inf.pValue)} (df=${inf.df.toFixed(1)})${inf.hedgesG !== null ? `, Hedges' g = ${Math.abs(inf.hedgesG).toFixed(2)}` : ""}\n`
+    : "";
+
+  return (
+    comment +
+    [
+      "\\begin{table}[t]",
+      "\\centering",
+      `\\caption{${escapeLatex(m.question)}}`,
+      "\\begin{tabular}{lrrr}",
+      "\\toprule",
+      header,
+      "\\midrule",
+      ...rows,
+      "\\bottomrule",
+      "\\end{tabular}",
+      "\\end{table}",
+    ].join("\n")
+  );
+}
+
 export function downloadBlob(content: string, filename: string, mimeType: string): void {
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);

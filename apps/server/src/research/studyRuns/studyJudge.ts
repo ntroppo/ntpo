@@ -57,6 +57,7 @@ export const judgeKit =
       reserved,
       remaining,
       unit: input.facts.budgetUnit,
+      currentSamples: input.facts.samples ?? 1,
       otherTarget: input.otherTarget,
       evaluation,
     });

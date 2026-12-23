@@ -71,6 +71,10 @@ it("sorts runs and flags target parity differences", async () => {
   await screen.getByRole("button", { name: "Best result" }).click();
   expect(ids()).toEqual(["r2", "r3", "r1"]);
 
+  const bestRow = screen.container.querySelector('tr[data-run-id="r2"]');
+  expect(bestRow?.textContent).toContain("Best");
+  await expect.element(screen.getByRole("button", { name: "Copy table" })).toBeVisible();
+
   await screen.getByRole("button", { name: "batch-32 · Inspect" }).click();
   expect(onSelectRun).toHaveBeenCalledExactlyOnceWith(r2);
 });

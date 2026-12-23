@@ -244,4 +244,36 @@ it("renders sample spread and secondary guardrail metrics in markdown", () => {
   assert.include(md, "±0.4 (n=3)");
   assert.include(md, "## Secondary Metrics");
   assert.include(md, "| accuracy | 80.1 | 76.5 | % | ≥ 77.7: failed |");
+  assert.notInclude(md, "Statistical summary:");
+
+  const withStats = renderStudyMarkdown(
+    {
+      ...measured,
+      comparison: {
+        ...measured.comparison,
+        baseline: measured.comparison.baseline
+          ? {
+              ...measured.comparison.baseline,
+              value: 100,
+              stdDev: 4,
+              sampleCount: 5,
+              samples: [95, 98, 100, 102, 105],
+            }
+          : null,
+        condition: measured.comparison.condition
+          ? {
+              ...measured.comparison.condition,
+              value: 80,
+              stdDev: 3,
+              sampleCount: 5,
+              samples: [76, 78, 80, 82, 84],
+            }
+          : null,
+      },
+    },
+    3,
+  );
+  assert.include(withStats, "Statistical summary: 95% CI");
+  assert.include(withStats, "Welch p = < 0.001");
+  assert.include(withStats, "Hedges' g =");
 });
