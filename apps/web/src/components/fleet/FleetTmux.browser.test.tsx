@@ -343,7 +343,8 @@ it("groups panes by session and directly attaches the chosen window without read
     await button(/기기 연결/).click();
     await expect.element(screen.getByText("세션 4개 · 창 5개")).toBeVisible();
     await expect.element(screen.getByRole("heading", { name: "dev" })).toBeVisible();
-    await expect.element(screen.getByText("접속 2")).toBeVisible();
+    expect(screen.getByText("접속 2").query()).toBeNull();
+    expect(screen.getByText("미접속").query()).toBeNull();
     expect(readTmux).toHaveBeenCalledExactlyOnceWith({ alias });
     await expect.element(button(/미리보기|이 창에 접속/)).not.toBeInTheDocument();
     await captureBoard("tmux-direct");

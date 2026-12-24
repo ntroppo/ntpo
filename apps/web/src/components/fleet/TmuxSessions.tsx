@@ -5,7 +5,6 @@ import {
   LayersIcon,
   RefreshCwIcon,
   TerminalIcon,
-  UsersIcon,
   XIcon,
 } from "../solar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -156,15 +155,6 @@ export function TmuxSessions({
                 {commandIcon(p.command)}
                 <span className="min-w-0 truncate font-mono">{p.command}</span>
               </span>
-              <span className="w-20 text-muted-foreground @min-[42rem]/list:w-1/6">
-                {p.attached
-                  ? ko
-                    ? "접속 " + p.attached
-                    : p.attached + " attached"
-                  : ko
-                    ? "미접속"
-                    : "Detached"}
-              </span>
             </span>
             {p.preview ? (
               <span className="min-w-0 truncate pl-0 font-mono text-2xs text-muted-foreground/85 @min-[31rem]/list:pl-6">
@@ -239,16 +229,6 @@ export function TmuxSessions({
                 <header className="flex min-w-0 items-center gap-2 px-2 py-1.5">
                   <LayersIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                   <h5 className="min-w-0 flex-1 text-sm font-medium wrap-anywhere">{first.name}</h5>
-                  <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-                    {first.attached > 0 && <UsersIcon aria-hidden className="size-3.5" />}
-                    {first.attached
-                      ? ko
-                        ? "접속 " + first.attached
-                        : first.attached + " attached"
-                      : ko
-                        ? "미접속"
-                        : "Detached"}
-                  </span>
                 </header>
                 {group.map(row)}
               </section>
