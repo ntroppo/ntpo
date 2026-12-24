@@ -7,7 +7,23 @@ import { cn } from "../../lib/utils";
 import { ClaudeAI, OpenAI } from "../Icons";
 import { paneIsWorking, paneNeedsAttention, useDeviceTasks } from "./deviceTasks";
 import { fleetConsoleTelemetryAtom } from "./fleetConsoleTelemetry";
-import { fleetHostRows, quotaRows } from "./fleetTelemetry";
+import { fleetHostRows, quotaRows, type FleetQuotaRow } from "./fleetTelemetry";
+
+export function summaryQuotas(
+  rows: ReadonlyArray<FleetQuotaRow>,
+  limit = 2,
+): ReadonlyArray<FleetQuotaRow> {
+  const seen = new Set<string>();
+  const out: FleetQuotaRow[] = [];
+  for (const row of rows) {
+    const key = `${row.driver}\0${row.label.trim().toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(row);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
 
 function quotaToneClass(peak: number): string {
   if (peak >= 95) return "text-heat-burning";
@@ -52,7 +68,7 @@ export function FleetSummaryBar({ snapshot }: { readonly snapshot: FleetSnapshot
     ),
     hidden: { routes: snapshot.hiddenRoutes, cloudAliases: snapshot.hiddenCloudAliases },
   });
-  const quotas = quotaRows(hostRows, 2).slice(0, 2);
+  const quotas = summaryQuotas(quotaRows(hostRows, 2), 2);
 
   return (
     <section
