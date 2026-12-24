@@ -58,6 +58,7 @@ import { setFixedTabHidden, useHiddenFixedTabs, type FixedTab } from "./fixedTab
 
 const tabWidth = 156;
 const minTabWidth = 104;
+const tabGap = 4;
 /** A split workspace names its devices, so its tab is wider than the others. */
 const splitTabShare = 4 / 3;
 
@@ -66,7 +67,8 @@ function fitWorkspaceTabs(node: HTMLDivElement | null, fixed: number, total: num
   const fit = (width: number) => {
     // Reserve one whole scrolling slot beside Home and Review even in a split pane.
     const slots = Math.min(total, Math.max(fixed + 1, Math.floor(width / minTabWidth)));
-    node.style.setProperty("--workspace-tab-width", `${width / slots}px`);
+    const gaps = Math.max(0, Math.ceil(slots) - 1) * tabGap;
+    node.style.setProperty("--workspace-tab-width", `${Math.max(0, width - gaps) / slots}px`);
   };
   fit(node.getBoundingClientRect().width);
   return observeResize(node, ([entry]) => {
@@ -256,7 +258,7 @@ function WorkspaceTab({
               data-workspace-key={workspaceKey(tab)}
               data-workspace-link={active ? "current" : "other"}
               className={cn(
-                "flex min-w-0 flex-1 items-center justify-center gap-2 self-stretch pl-3 @max-[4.5rem]/tab:px-0! outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                "flex min-w-0 flex-1 items-center justify-center gap-2 self-stretch rounded-[inherit] pl-3 @max-[4.5rem]/tab:px-0! outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                 active && !pinned
                   ? "pr-8"
                   : "pr-3 group-hover/workspace-tab:pr-8 group-focus-within/workspace-tab:pr-8 pointer-coarse:pr-8",
@@ -321,7 +323,7 @@ function FixedWorkspaceTab({
     <div className={tabClass(active)}>
       {children(
         cn(
-          "flex min-w-0 flex-1 items-center justify-center gap-2 self-stretch pl-3 @max-[4.5rem]/tab:px-0! outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          "flex min-w-0 flex-1 items-center justify-center gap-2 self-stretch rounded-[inherit] pl-3 @max-[4.5rem]/tab:px-0! outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           !close
             ? "pr-3"
             : active
@@ -355,8 +357,9 @@ function FixedWorkspaceTab({
 
 function tabClass(active: boolean) {
   return cn(
-    "@container/tab group/workspace-tab relative flex w-(--workspace-tab-width) min-w-0 shrink-0 snap-start items-center justify-center gap-1.5 rounded-md text-foreground/80 hover:bg-accent/60 hover:text-foreground",
-    active && "bg-sidebar-row-active text-foreground font-medium",
+    "@container/tab group/workspace-tab relative flex w-(--workspace-tab-width) min-w-0 shrink-0 snap-start items-center justify-center gap-1.5 rounded-lg border border-border/80 bg-muted/35 text-foreground/80 transition-colors hover:border-border hover:bg-accent/60 hover:text-foreground",
+    active &&
+      "border-foreground/20 bg-sidebar-row-active text-foreground font-medium shadow-xs dark:border-foreground/25",
   );
 }
 
@@ -407,7 +410,7 @@ function TerminalWorkspaceTab({ tab, menu = false }: { tab: TerminalStripTab; me
         data-workspace-key={"terminal:" + tab.key}
         data-workspace-link={active ? "current" : "other"}
         title={label}
-        className="flex min-w-0 flex-1 items-center justify-center gap-2 self-stretch pr-8 pl-3 @max-[4.5rem]/tab:px-0! outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="flex min-w-0 flex-1 items-center justify-center gap-2 self-stretch rounded-[inherit] pr-8 pl-3 @max-[4.5rem]/tab:px-0! outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <Icon aria-hidden className="size-3.5 shrink-0" />
         <span className="truncate @max-[4.5rem]/tab:sr-only">{label}</span>
@@ -634,10 +637,10 @@ export function OpenWorkspaces({
       <div
         ref={fitTabs}
         className={cn(
-          "flex min-w-0 self-stretch [-webkit-app-region:no-drag]",
+          "flex min-w-0 gap-1 self-stretch [-webkit-app-region:no-drag]",
           review && (hasTabs ? "min-w-21" : "min-w-14"),
         )}
-        style={{ width: total * tabWidth }}
+        style={{ width: total * tabWidth + Math.max(0, Math.ceil(total) - 1) * tabGap }}
       >
         {homeShown && (
           <FixedWorkspaceTab
@@ -695,7 +698,7 @@ export function OpenWorkspaces({
           </FixedWorkspaceTab>
         )}
         <div
-          className="flex min-w-0 flex-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none]"
+          className="flex min-w-0 flex-1 gap-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none]"
           onWheel={(event) => {
             if (!event.ctrlKey && !event.deltaX) event.currentTarget.scrollLeft += event.deltaY;
           }}

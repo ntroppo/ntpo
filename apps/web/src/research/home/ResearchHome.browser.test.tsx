@@ -395,14 +395,16 @@ it("fits two workspaces without clipping either tab beside a compact review pane
   const rail = current.parentElement!;
   await vi.waitFor(() => {
     expect(current.getBoundingClientRect().width).toBeCloseTo(rail.clientWidth, 0);
-    expect(rail.scrollLeft).toBeCloseTo(rail.clientWidth, 0);
+    expect(current.getBoundingClientRect().left).toBeCloseTo(rail.getBoundingClientRect().left, 0);
   });
   frame.style.width = "468px";
   await vi.waitFor(() => {
-    expect(current.getBoundingClientRect().width).toBeCloseTo(rail.clientWidth / 2, 0);
+    const gap = 4;
+    const expectedWidth = (rail.clientWidth - gap) / 2;
+    expect(current.getBoundingClientRect().width).toBeCloseTo(expectedWidth, 0);
     const offset = current.getBoundingClientRect().left - rail.getBoundingClientRect().left;
     // Either position is valid as long as two whole tabs fit.
-    expect(Math.min(Math.abs(offset), Math.abs(offset - rail.clientWidth / 2))).toBeLessThanOrEqual(
+    expect(Math.min(Math.abs(offset), Math.abs(offset - (expectedWidth + gap)))).toBeLessThanOrEqual(
       1,
     );
   });
