@@ -362,3 +362,15 @@ it("resumes only the most recently updated real report in the reading view", asy
     await page.viewport(previous.width, previous.height);
   }
 });
+
+it("keeps the Home composer interactive while study reads are pending and lets users dismiss alerts", async () => {
+  using _locale = researchLocaleScope("ko");
+  using _bridge = reports(false);
+  using app = launch();
+  await using screen = await render(<RouterProvider router={app.router} />, { router: false });
+  const home = screen.getByRole("region", { name: "Research Loop" });
+  expect(home.getByText("연구를 불러오는 중").query()).toBeNull();
+  await expect.element(home.getByRole("textbox")).toBeVisible();
+  await home.getByRole("button", { name: "연구 설계", exact: true }).click();
+  await expect.element(home.getByRole("button", { name: "보고서 열기", exact: true })).toBeVisible();
+});

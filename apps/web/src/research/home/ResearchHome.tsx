@@ -151,8 +151,17 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
   const t = copy[locale];
   const all = useProjects();
   const projects = all.filter((p) => !p.isScratch && p.archivedAt == null);
-  const { lastComplete, entries, failures, loading, refresh } = useHomeStudies(all);
+  const { lastComplete, entries, failures, failedEnvironmentIds, loading, refresh } =
+    useHomeStudies(all);
   const hosts = new Map(useEnvironmentIdentities().map((h) => [h.environmentId, h.label]));
+  const failedHosts = failedEnvironmentIds.map((id) => hosts.get(id) ?? id).filter(Boolean);
+  const loadError = failures
+    ? failedHosts.length > 0
+      ? locale === "ko"
+        ? `일부 작업을 불러오지 못했어요 (${failedHosts.join(", ")}). 연결 상태를 확인해 주세요.`
+        : `Some tasks could not be loaded (${failedHosts.join(", ")}). Check your connection.`
+      : t.failed
+    : null;
   const [layout, applyLayout] = useState(readLayout);
   const threads = useQuietThreadShells();
   const navigate = useNavigate();
@@ -863,7 +872,7 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
             refresh();
             refreshOrbits();
           }}
-          error={errorMessage || (failures ? t.failed : null)}
+          error={errorMessage || loadError}
           checked={lastComplete}
           open={(row, id, panel) => void run(() => open(row, id, panel))}
           missing={() =>
@@ -889,9 +898,9 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
                 }}
               />
             )}
-            {failures > 0 ? (
+            {loadError ? (
               <p role="alert" className="text-sm text-muted-foreground">
-                {t.failed}
+                {loadError}
                 {lastComplete && (
                   <span className="block text-sm text-muted-foreground">
                     {lastCheckedLabel(lastComplete, locale === "ko")}
