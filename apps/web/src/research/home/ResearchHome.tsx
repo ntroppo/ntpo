@@ -68,7 +68,7 @@ import { useLoopBridge } from "./useLoopBridge";
 import { ResearchLoopHome } from "./ResearchLoopHome";
 import { refreshOrbits } from "./useUnifiedOrbits";
 import { useHomeLaunch } from "./useHomeLaunch";
-import { lastCheckedLabel, useHomeStudies } from "./useHomeStudies";
+import { formatStudyLoadFailure, lastCheckedLabel, useHomeStudies } from "./useHomeStudies";
 import {
   HypothesisInterviewStage,
   useHypothesisInterview,
@@ -151,16 +151,10 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
   const t = copy[locale];
   const all = useProjects();
   const projects = all.filter((p) => !p.isScratch && p.archivedAt == null);
-  const { lastComplete, entries, failures, failedEnvironmentIds, loading, refresh } =
-    useHomeStudies(all);
+  const { lastComplete, entries, failures, failedDetails, loading, refresh } = useHomeStudies(all);
   const hosts = new Map(useEnvironmentIdentities().map((h) => [h.environmentId, h.label]));
-  const failedHosts = failedEnvironmentIds.map((id) => hosts.get(id) ?? id).filter(Boolean);
   const loadError = failures
-    ? failedHosts.length > 0
-      ? locale === "ko"
-        ? `일부 작업을 불러오지 못했어요 (${failedHosts.join(", ")}). 연결 상태를 확인해 주세요.`
-        : `Some tasks could not be loaded (${failedHosts.join(", ")}). Check your connection.`
-      : t.failed
+    ? (formatStudyLoadFailure(failedDetails, hosts, locale === "ko") ?? t.failed)
     : null;
   const [layout, applyLayout] = useState(readLayout);
   const threads = useQuietThreadShells();
