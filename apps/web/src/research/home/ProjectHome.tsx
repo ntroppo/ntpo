@@ -287,22 +287,34 @@ export function ProjectHome({
     <section
       data-review="project-home"
       aria-label={tr("연구 현황")}
-      className="min-h-0 min-w-0 flex-1 overflow-y-auto scrollbar-gutter-both dark:bg-black/25"
+      className={
+        "min-h-0 min-w-0 flex-1 overflow-y-auto scrollbar-gutter-both dark:bg-black/25 " +
+        (compact ? "bg-gradient-to-b from-card/40 via-transparent to-transparent" : "")
+      }
     >
       <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 py-6 break-keep sm:px-6">
         {compact && (
-          <div className="flex flex-1 flex-col items-center justify-center gap-4 py-8 text-center">
-            <img
-              src={ntpoMark}
-              draggable={false}
-              width={72}
-              height={72}
-              alt=""
-              className="opacity-50 brightness-50 dark:brightness-100"
-            />
-            <h2 className="text-page font-medium tracking-tight text-foreground">
-              {tr("무엇을 알아볼까요?")}
-            </h2>
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 py-6 text-center">
+            <div className="rounded-2xl border border-border/50 bg-card/60 p-3 shadow-xs">
+              <img
+                src={ntpoMark}
+                draggable={false}
+                width={48}
+                height={48}
+                alt=""
+                className="opacity-85 brightness-50 dark:brightness-100"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-page font-medium tracking-tight text-foreground">
+                {tr("무엇을 알아볼까요?")}
+              </h2>
+              <p className="max-w-md text-sm text-muted-foreground">
+                {ko
+                  ? "가설 설계부터 실험 비교, 시각화 보고서까지 한 곳에서 이어가요."
+                  : "Design hypotheses, compare experiments, and share visual reports in one place."}
+              </p>
+            </div>
           </div>
         )}
         {resumeReport && ordered.length > 0 && (

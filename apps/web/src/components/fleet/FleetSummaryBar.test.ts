@@ -1,6 +1,6 @@
 import { ProviderDriverKind } from "@ntpo/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { summaryQuotas } from "./FleetSummaryBar";
+import { formatQuotaWindowLabel, summaryQuotas } from "./FleetSummaryBar";
 import type { FleetQuotaRow } from "./fleetTelemetry";
 
 function row(key: string, driver: string, label: string, peak: number): FleetQuotaRow {
@@ -44,5 +44,15 @@ describe("summaryQuotas", () => {
       2,
     );
     expect(result.map((q) => q.label)).toEqual(["Codex Work", "Codex Personal"]);
+  });
+});
+
+describe("formatQuotaWindowLabel", () => {
+  it("localizes known quota windows in Korean and preserves English or unknown labels", () => {
+    expect(formatQuotaWindowLabel("Weekly", true)).toBe("주간");
+    expect(formatQuotaWindowLabel("Session", true)).toBe("세션");
+    expect(formatQuotaWindowLabel("Weekly", false)).toBe("Weekly");
+    expect(formatQuotaWindowLabel("Session", false)).toBe("Session");
+    expect(formatQuotaWindowLabel("Daily", true)).toBe("Daily");
   });
 });

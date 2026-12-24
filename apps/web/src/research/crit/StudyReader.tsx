@@ -424,7 +424,11 @@ function Comparison({
           {!condition ? (
             <p role="note">{ko ? "실험 측정값 누락" : "Experiment measurement missing"}</p>
           ) : null}
-          {bars}
+          {bars && !board ? (
+            <div className="my-3 rounded-xl border border-border/70 bg-card/50 p-4">{bars}</div>
+          ) : (
+            bars
+          )}
         </>
       )}
       {secondaryMetrics.length > 0 && (
@@ -703,7 +707,7 @@ export function StudyReader({
         reviewTarget &&
         createPortal(<ReviewHandoff summary document={document} />, reviewTarget)}
       {(!board?.target || hitLine === 1) && (
-        <header className="space-y-2">
+        <header className="space-y-3">
           {current && document && !board && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <ReviewHandoff document={document} />

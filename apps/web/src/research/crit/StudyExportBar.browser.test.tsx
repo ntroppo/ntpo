@@ -1,6 +1,7 @@
 import "~/index.css";
 import type { StudyView } from "@ntpo/contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { StudyExportBar } from "./StudyExportBar";
 
@@ -64,11 +65,19 @@ it("removes the frame and says so when the print dialog cannot open", async () =
   expect(document.querySelector("iframe[srcdoc]")).toBeNull();
 });
 
+it("opens the export menu with HTML and CSV options", async () => {
+  await using screen = await render(bar);
+  await screen.getByRole("button", { name: "내보내기" }).click();
+  await expect.element(page.getByRole("menuitem", { name: "HTML 보고서" })).toBeVisible();
+  await expect.element(page.getByRole("menuitem", { name: "CSV 데이터" })).toBeVisible();
+});
+
 it("says so when a copy is refused", async () => {
   await using screen = await render(bar);
   using _write = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
   using _exec = vi.spyOn(document, "execCommand").mockReturnValue(false);
-  await screen.getByRole("button", { name: "LaTeX 표" }).click();
+  await screen.getByRole("button", { name: "복사" }).click();
+  await page.getByRole("menuitem", { name: "LaTeX 표" }).click();
   await expect
     .element(screen.getByRole("alert"))
     .toHaveTextContent("클립보드에 복사하지 못했어요.");

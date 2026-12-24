@@ -110,11 +110,7 @@ export function SidebarDevices({ onNavigate }: { onNavigate?: () => void }) {
                     aria-hidden
                     className={cn(
                       "size-1.5 shrink-0 rounded-full",
-                      !connected
-                        ? "border border-sidebar-muted-foreground"
-                        : total
-                          ? "bg-info"
-                          : "bg-sidebar-foreground",
+                      connected ? "bg-success" : "border border-sidebar-muted-foreground",
                     )}
                   />
                   <span className="min-w-0 flex-1 truncate text-sm text-sidebar-foreground">
@@ -122,7 +118,10 @@ export function SidebarDevices({ onNavigate }: { onNavigate?: () => void }) {
                   </span>
                   <span
                     className={cn(
-                      "shrink-0 text-xs text-sidebar-muted-foreground tabular-nums",
+                      "shrink-0 text-xs tabular-nums",
+                      connected && total > 0
+                        ? "text-info-foreground/90"
+                        : "text-sidebar-muted-foreground",
                       (terminals || removable) &&
                         "pointer-fine:group-has-focus-visible/device:hidden pointer-fine:group-hover/device:hidden",
                     )}

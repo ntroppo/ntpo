@@ -357,9 +357,9 @@ function FixedWorkspaceTab({
 
 function tabClass(active: boolean) {
   return cn(
-    "@container/tab group/workspace-tab relative flex w-(--workspace-tab-width) min-w-0 shrink-0 snap-start items-center justify-center gap-1.5 rounded-lg border border-border/80 bg-muted/35 text-foreground/80 transition-colors hover:border-border hover:bg-accent/60 hover:text-foreground",
+    "@container/tab group/workspace-tab relative flex w-(--workspace-tab-width) min-w-0 shrink-0 snap-start items-center justify-center gap-1.5 rounded-lg border border-border/60 bg-muted/25 text-muted-foreground transition-colors hover:border-border hover:bg-accent/55 hover:text-foreground",
     active &&
-      "border-foreground/20 bg-sidebar-row-active text-foreground font-medium shadow-xs dark:border-foreground/25",
+      "border-foreground/25 bg-card text-foreground font-medium shadow-xs dark:border-foreground/30 dark:bg-accent/85",
   );
 }
 

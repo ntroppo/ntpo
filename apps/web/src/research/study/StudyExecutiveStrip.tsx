@@ -62,7 +62,7 @@ export function StudyExecutiveStrip({
       ? "text-success-foreground"
       : "text-warning-foreground";
 
-  const cellClass = "min-w-0 rounded-lg border border-border/70 bg-muted/25 px-3 py-2.5";
+  const cellClass = "min-w-0 rounded-xl border border-border/80 bg-card/80 px-3.5 py-3 shadow-2xs";
   const labelClass = "text-meta font-medium text-muted-foreground";
 
   return (
@@ -71,7 +71,7 @@ export function StudyExecutiveStrip({
       aria-label={ko ? "핵심 요약 지표" : "Executive summary"}
       className="grid grid-cols-2 gap-2.5 @md/reader:grid-cols-4"
     >
-      <div className={cellClass}>
+      <div className={pair ? `${cellClass} border-info/35 bg-card` : cellClass}>
         <p className={labelClass}>{ko ? "주요 변화" : "Primary delta"}</p>
         {pair ? (
           <div className="mt-1 space-y-1">

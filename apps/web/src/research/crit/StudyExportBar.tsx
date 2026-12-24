@@ -1,6 +1,15 @@
 import { useState } from "react";
 import type { ResearchStudyRun, StudyView } from "@ntpo/contracts";
 import { Button } from "~/components/ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import {
+  ChevronDownIcon,
+  CopyIcon,
+  DownloadIcon,
+  FileCodeIcon,
+  FileSpreadsheetIcon,
+  FileTextIcon,
+} from "~/components/solar";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import {
   buildStandaloneHtmlReport,
@@ -131,21 +140,15 @@ export function StudyExportBar({
           : "Could not copy to the clipboard."
         : null;
 
+  const exportSaved = status === "html" || status === "svg" || status === "csv";
+  const copySaved = status === "md" || status === "latex";
+
   return (
     <div
       role="group"
       aria-label={ko ? "보고서 내보내기" : "Export report"}
-      className="flex flex-wrap items-center gap-1"
+      className="flex flex-wrap items-center gap-1.5"
     >
-      <Button type="button" size="sm" variant="outline" onClick={exportHtml}>
-        {status === "html"
-          ? ko
-            ? "HTML 저장됨"
-            : "HTML saved"
-          : ko
-            ? "HTML 보고서"
-            : "HTML report"}
-      </Button>
       <Button type="button" size="sm" variant="outline" onClick={printReport}>
         {status === "print"
           ? ko
@@ -155,26 +158,42 @@ export function StudyExportBar({
             ? "인쇄 / PDF"
             : "Print / PDF"}
       </Button>
-      {chartSvg && (
-        <Button type="button" size="sm" variant="outline" onClick={exportSvg}>
-          {status === "svg" ? (ko ? "SVG 저장됨" : "SVG saved") : ko ? "SVG 차트" : "SVG chart"}
-        </Button>
-      )}
-      <Button type="button" size="sm" variant="outline" onClick={exportCsv}>
-        {status === "csv" ? (ko ? "CSV 저장됨" : "CSV saved") : "CSV"}
-      </Button>
-      <Button type="button" size="sm" variant="ghost" onClick={copyMarkdown}>
-        {status === "md" ? (ko ? "복사됨" : "Copied") : ko ? "Markdown 복사" : "Copy Markdown"}
-      </Button>
-      <Button type="button" size="sm" variant="ghost" onClick={copyLatex}>
-        {status === "latex"
-          ? ko
-            ? "LaTeX 복사됨"
-            : "LaTeX copied"
-          : ko
-            ? "LaTeX 표"
-            : "Copy LaTeX"}
-      </Button>
+      <Menu>
+        <MenuTrigger render={<Button type="button" size="sm" variant="outline" />}>
+          <DownloadIcon aria-hidden className="size-3.5" />
+          <span>{exportSaved ? (ko ? "저장됨" : "Saved") : ko ? "내보내기" : "Export"}</span>
+          <ChevronDownIcon aria-hidden className="size-3.5 opacity-70" />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <MenuItem onClick={exportHtml}>
+            <FileTextIcon aria-hidden />
+            {ko ? "HTML 보고서" : "HTML report"}
+          </MenuItem>
+          {chartSvg && (
+            <MenuItem onClick={exportSvg}>
+              <FileCodeIcon aria-hidden />
+              {ko ? "SVG 차트" : "SVG chart"}
+            </MenuItem>
+          )}
+          <MenuItem onClick={exportCsv}>
+            <FileSpreadsheetIcon aria-hidden />
+            {ko ? "CSV 데이터" : "CSV data"}
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
+      <Menu>
+        <MenuTrigger render={<Button type="button" size="sm" variant="ghost" />}>
+          <CopyIcon aria-hidden className="size-3.5" />
+          <span>{copySaved ? (ko ? "복사됨" : "Copied") : ko ? "복사" : "Copy"}</span>
+          <ChevronDownIcon aria-hidden className="size-3.5 opacity-70" />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <MenuItem onClick={copyMarkdown}>
+            {ko ? "Markdown 복사" : "Copy Markdown"}
+          </MenuItem>
+          <MenuItem onClick={copyLatex}>{ko ? "LaTeX 표" : "Copy LaTeX"}</MenuItem>
+        </MenuPopup>
+      </Menu>
       {failure && (
         <span role="alert" className="text-meta text-destructive-foreground">
           {failure}

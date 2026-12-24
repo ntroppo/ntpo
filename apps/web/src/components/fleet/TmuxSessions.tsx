@@ -157,7 +157,7 @@ export function TmuxSessions({
               </span>
             </span>
             {p.preview ? (
-              <span className="min-w-0 truncate pl-0 font-mono text-2xs text-muted-foreground/85 @min-[31rem]/list:pl-6">
+              <span className="ml-0 min-w-0 self-start truncate rounded bg-muted/40 px-1.5 py-0.5 font-mono text-2xs text-muted-foreground @min-[31rem]/list:ml-6">
                 {p.preview}
               </span>
             ) : null}
@@ -168,14 +168,23 @@ export function TmuxSessions({
             <span className="text-muted-foreground">{ko ? "백그라운드" : "Background"}</span>
           </>
         ) : (
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-1.5">
+          <span className="flex min-w-0 flex-1 flex-col gap-1 py-1.5">
             <span className="flex min-w-0 items-center gap-2">
-              <span className="min-w-9 font-mono text-muted-foreground">{number(p)}</span>
+              <span
+                className={cn(
+                  "min-w-9 rounded bg-muted/60 px-1.5 py-0.5 text-center font-mono text-2xs text-muted-foreground",
+                  p.active && "font-medium text-foreground",
+                )}
+              >
+                {number(p)}
+              </span>
               {commandIcon(p.command)}
-              <span className="min-w-0 flex-1 truncate font-mono">{p.command}</span>
+              <span className={cn("min-w-0 flex-1 truncate font-mono", p.active && "font-medium text-foreground")}>
+                {p.command}
+              </span>
             </span>
             {p.preview ? (
-              <span className="min-w-0 truncate pl-11 font-mono text-2xs text-muted-foreground/85">
+              <span className="ml-11 min-w-0 self-start truncate rounded bg-muted/40 px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
                 {p.preview}
               </span>
             ) : null}

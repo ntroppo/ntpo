@@ -100,10 +100,10 @@ function BarSpread({
     <>
       {sd > 0 && (
         <g data-mark="whisker">
-          <g className="stroke-background" strokeWidth={3.5}>
+          <g className="stroke-card" strokeWidth={4} strokeLinecap="round">
             {whisker}
           </g>
-          <g className="stroke-foreground" strokeWidth={1.25}>
+          <g className="stroke-foreground" strokeWidth={1.5} strokeLinecap="round">
             {whisker}
           </g>
         </g>
@@ -115,9 +115,9 @@ function BarSpread({
           data-mark="sample"
           cx={x(value)}
           cy={mid + jitter(index) * spread}
-          r={2.5}
-          className="fill-foreground stroke-background"
-          strokeWidth={1}
+          r={2.75}
+          className="fill-foreground stroke-card"
+          strokeWidth={1.25}
         />
       ))}
     </>
@@ -425,7 +425,7 @@ export function StudyProgressionSvg({
   const width = board ? measured : 420;
   const height = board ? 180 : 148;
   const left = board && Math.max(formatNum(rawMin).length, formatNum(rawMax).length) > 4 ? 76 : 48;
-  const right = referenceValue === null ? (board ? 24 : 18) : ko ? 40 : 60;
+  const right = referenceValue === null ? (board ? 24 : 18) : ko ? 56 : 74;
   const top = 14;
   const bottom = 26;
   const plotW = width - left - right;
@@ -563,7 +563,7 @@ export function StudyProgressionSvg({
               strokeWidth={1}
             />
             <text
-              x={width - right + 9}
+              x={width - right + 12}
               y={toY(referenceValue) + 4}
               className={
                 board ? "fill-muted-foreground text-meta" : "fill-muted-foreground text-3xs"

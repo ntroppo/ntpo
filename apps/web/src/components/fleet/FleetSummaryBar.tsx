@@ -25,6 +25,20 @@ export function summaryQuotas(
   return out;
 }
 
+export function formatQuotaWindowLabel(label: string, ko: boolean): string {
+  if (!ko) return label;
+  if (label === "Weekly") return "주간";
+  if (label === "Session") return "세션";
+  return label;
+}
+
+function quotaBarClass(peak: number): string {
+  if (peak >= 95) return "bg-heat-burning";
+  if (peak >= 80) return "bg-heat-hot";
+  if (peak >= 60) return "bg-heat-warm";
+  return "bg-muted-foreground/50";
+}
+
 function quotaToneClass(peak: number): string {
   if (peak >= 95) return "text-heat-burning";
   if (peak >= 80) return "text-heat-hot";
@@ -115,8 +129,9 @@ export function FleetSummaryBar({ snapshot }: { readonly snapshot: FleetSnapshot
           {quotas.map((quota) => {
             const Icon = quota.driver === "claudeAgent" ? ClaudeAI : OpenAI;
             const summary = quota.windows
-              .map((w) => `${w.label} ${Math.round(w.usedPercent)}%`)
+              .map((w) => `${formatQuotaWindowLabel(w.label, ko)} ${Math.round(w.usedPercent)}%`)
               .join(" · ");
+            const width = Math.min(100, Math.max(0, Math.round(quota.peak)));
             return (
               <span
                 key={quota.key}
@@ -125,6 +140,15 @@ export function FleetSummaryBar({ snapshot }: { readonly snapshot: FleetSnapshot
                 <Icon className="size-3.5 shrink-0" aria-hidden />
                 <span className="font-medium text-foreground">{quota.label}</span>
                 <span>{summary}</span>
+                <span
+                  aria-hidden
+                  className="inline-flex h-1.5 w-10 overflow-hidden rounded-full bg-muted"
+                >
+                  <span
+                    className={cn("h-full rounded-full transition-[width]", quotaBarClass(quota.peak))}
+                    style={{ width: `${width}%` }}
+                  />
+                </span>
               </span>
             );
           })}
