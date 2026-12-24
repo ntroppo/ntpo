@@ -8,7 +8,8 @@ import {
   MenuTrigger,
 } from "~/components/ui/menu";
 import { ReviewDialog } from "../workbench/ReviewDialog";
-import { StudyStageFlow } from "./StudyStageFlow";
+import { StudyStageFlow, StudyStageMiniFlow } from "./StudyStageFlow";
+import { DecisionFlowGraph } from "../study/DecisionFlowGraph";
 import { appendReadingQuestion } from "./revealChat";
 import { BoardResult } from "./BoardResult";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "~/components/ui/tooltip";
@@ -17,7 +18,7 @@ import { useRef, useState } from "react";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@ntpo/client-runtime/environment";
 import type { ProjectId, ResearchEvidenceRef, ScopedThreadRef } from "@ntpo/contracts";
-import { MaximizeIcon, MinimizeIcon, EllipsisIcon } from "~/components/solar";
+import { EllipsisIcon, GitBranchIcon, MaximizeIcon, MinimizeIcon } from "~/components/solar";
 import { Button } from "~/components/ui/button";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { ResearchCompass } from "../compass/ResearchCompass";
@@ -101,7 +102,7 @@ function Board({
     : ko
       ? "전체 창"
       : "Full window";
-  const { value } = useResearchResource(
+  const { value, set: setStudyState } = useResearchResource(
     studyStateKey(projectId) + (selected ? ":" + selected.id : ""),
     (c) => c.studyStateGet({ projectId, ...(selected ? { studyId: selected.id } : {}) }),
   );
@@ -146,7 +147,7 @@ function Board({
     review: ko ? "검토 · 코멘트" : "Review & comments",
     files: ko ? "파일·스냅샷" : "Files & snapshots",
     goal: ko ? "연구 목표" : "Study goal",
-    stages: ko ? "연구 단계" : "Study stages",
+    stages: ko ? "파이프라인 · 결정 흐름도" : "Pipeline & decision flow",
     settings: ko ? "연구 설정" : "Study settings",
   };
   const [reportTools, setReportTools] = useState(false);
@@ -254,6 +255,14 @@ function Board({
                   });
                 }}
               />
+              {value.study && (
+                <DecisionFlowGraph
+                  projectId={projectId}
+                  state={value}
+                  ko={ko}
+                  onChanged={setStudyState}
+                />
+              )}
             </ReviewDialog>
           )}
           {clearing && design && (
@@ -263,6 +272,22 @@ function Board({
                 cancel={() => setClearing(false)}
                 clear={() => setDraft(initialSetup)}
               />
+            </div>
+          )}
+          {value?.study && !design && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-card/40 px-3 py-1.5">
+              <div className="min-w-0 flex-1 [&>span]:mt-0">
+                <StudyStageMiniFlow state={value} />
+              </div>
+              <Button
+                type="button"
+                variant="ghost-muted"
+                size="compact"
+                onClick={() => openTool("stages")}
+              >
+                <GitBranchIcon aria-hidden className="size-3.5" />
+                {ko ? "결정 흐름도" : "Decision flow"}
+              </Button>
             </div>
           )}
           <div ref={setSummary} className="empty:hidden" />

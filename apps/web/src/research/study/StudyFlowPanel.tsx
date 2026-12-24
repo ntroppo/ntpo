@@ -48,6 +48,7 @@ import { useResearchLocale, useResearchText } from "../i18n";
 import { holdSharedTask, refreshResources } from "../resource";
 import { ResearchFailureNotice } from "../ui";
 import { QuestionV2Card } from "./QuestionV2Card";
+import { DecisionFlowGraph } from "./DecisionFlowGraph";
 import { StudyRecord } from "./StudyRecord";
 import { StudyRunRow } from "./StudyRunRow";
 
@@ -934,6 +935,18 @@ export function StudyFlowPanel(props: {
           {history}
           {settings}
         </>
+      )}
+      {props.board && study && !showForm && showBelow && (
+        <DecisionFlowGraph
+          projectId={props.projectId}
+          state={current}
+          ko={ko}
+          onChanged={(next) => {
+            state.set(next);
+            invalidate((n) => n + 1);
+          }}
+          onSelectRun={(run) => selectStudy({ id: study.studyId, run: run.runId })}
+        />
       )}
       {showBelow && entries}
       {props.boardTool !== "settings" && <ResearchFailureNotice failure={controlAction.failure} />}

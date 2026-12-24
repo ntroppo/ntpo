@@ -1,3 +1,4 @@
+import { ResultUnderstandingCard } from "../study/ResultUnderstandingCard";
 import { computeWelchComparison, formatWelchP } from "@ntpo/shared/studyInference";
 import { metricLabel } from "../i18n";
 import { nextExperimentRequest, nextExperimentQuestion } from "../study/nextExperiment";
@@ -305,6 +306,7 @@ export function ResultSummary({
       )}
       {reading}
       {limits}
+      <ResultUnderstandingCard view={view} state={state} ko={ko} />
       {children && (
         <section
           aria-label={ko ? "근거" : "Evidence"}

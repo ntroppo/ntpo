@@ -55,6 +55,7 @@ export function StudyLineageTimeline({
     ["branch", "keep", "revise", "defer", "finish", "checkpoint"].includes(e.kind),
   );
   const related = state.relatedStudyIds ?? [];
+  const runsById = new Map(state.runs.map((run) => [run.runId, run]));
   const nodes: TimelineNode[] = [
     ...state.runs.map((run) => ({
       kind: "run" as const,
@@ -155,6 +156,7 @@ export function StudyLineageTimeline({
 
           const { entry } = node;
           const isBranch = entry.kind === "branch";
+          const linkedRun = entry.runId ? runsById.get(entry.runId) : undefined;
           return (
             <li key={node.id} data-lineage-node={entry.kind} className="relative min-w-0">
               <span
@@ -166,6 +168,7 @@ export function StudyLineageTimeline({
                   <Badge variant={isBranch ? "info" : "secondary"}>
                     {entryLabel(entry.kind, ko)}
                   </Badge>
+                  {linkedRun && <Badge variant="outline">{linkedRun.conditionLabel}</Badge>}
                   <span className="wrap-anywhere text-foreground">{entry.text}</span>
                 </div>
               </div>
