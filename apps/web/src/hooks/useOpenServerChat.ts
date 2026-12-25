@@ -1,0 +1,114 @@
+import { scopeProjectRef, scopedThreadKey, scopeThreadRef } from "@ntpo/client-runtime/environment";
+import {
+  DEFAULT_MODEL_BY_PROVIDER,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type EnvironmentId,
+  type ModelSelection,
+  type ScopedProjectRef,
+  type ServerProvider,
+} from "@ntpo/contracts";
+import { useState } from "react";
+import { useComposerDraftStore } from "~/composerDraftStore";
+import { setWorkspaceView } from "~/research/shell/workspaceView";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { readProjects } from "~/state/entities";
+import { serverEnvironment } from "~/state/server";
+import { useNewThreadHandler } from "./useHandleNewThread";
+import { useScratchProject } from "./useScratchProject";
+
+export type QuickChatDriver = "claudeAgent" | "codex";
+
+export interface ServerProjectCandidate {
+  readonly environmentId: EnvironmentId;
+  readonly id: ScopedProjectRef["projectId"];
+  readonly isScratch?: boolean | undefined;
+  readonly archivedAt?: string | null | undefined;
+  readonly updatedAt?: string | undefined;
+}
+
+export function resolveServerChatModelSelection(
+  providers: ReadonlyArray<ServerProvider> | null | undefined,
+  driver: QuickChatDriver,
+): ModelSelection {
+  const list = providers ?? [];
+  const match =
+    list.find((provider) => provider.driver === driver && provider.enabled && provider.status === "ready") ??
+    list.find((provider) => provider.driver === driver && provider.enabled) ??
+    list.find((provider) => provider.driver === driver);
+  const defaultSlug =
+    DEFAULT_MODEL_BY_PROVIDER[ProviderDriverKind.make(driver)] ??
+    (driver === "claudeAgent" ? "claude-opus-5-5" : "gpt-5.4");
+  const model = match?.models[0]?.slug ?? defaultSlug;
+  const instanceId =
+    match?.instanceId ??
+    ProviderInstanceId.make(driver === "claudeAgent" ? "claude" : "codex");
+  return { instanceId, model };
+}
+
+export function resolvePreferredProjectForServer(
+  projects: ReadonlyArray<ServerProjectCandidate>,
+  environmentId: EnvironmentId,
+): ScopedProjectRef | null {
+  const candidates = projects
+    .filter(
+      (project) =>
+        project.environmentId === environmentId &&
+        project.isScratch !== true &&
+        project.archivedAt == null,
+    )
+    .toSorted((a, b) => Date.parse(b.updatedAt ?? "") - Date.parse(a.updatedAt ?? ""));
+  const picked = candidates[0];
+  return picked ? scopeProjectRef(picked.environmentId, picked.id) : null;
+}
+
+export interface OpenServerChatInput {
+  readonly environmentId: EnvironmentId;
+  readonly driver?: QuickChatDriver | undefined;
+  readonly projectRef?: ScopedProjectRef | undefined;
+  readonly initialPrompt?: string | undefined;
+}
+
+export function useOpenServerChat() {
+  const handleNewThread = useNewThreadHandler();
+  const { openScratchProject } = useScratchProject();
+  const [opening, setOpening] = useState(false);
+
+  const openServerChat = async (input: OpenServerChatInput): Promise<boolean> => {
+    if (opening) return false;
+    setOpening(true);
+    try {
+      let targetProjectRef: ScopedProjectRef | null =
+        input.projectRef ?? resolvePreferredProjectForServer(readProjects(), input.environmentId);
+      if (!targetProjectRef) {
+        const scratch = await openScratchProject(input.environmentId);
+        if (!scratch) return false;
+        targetProjectRef = scopeProjectRef(scratch.environmentId, scratch.id);
+      }
+
+      const opened = await handleNewThread(targetProjectRef);
+      if (!opened) return false;
+
+      const store = useComposerDraftStore.getState();
+      if (input.driver) {
+        const providers = appAtomRegistry.get(
+          serverEnvironment.providersValueAtom(input.environmentId),
+        );
+        const selection = resolveServerChatModelSelection(providers, input.driver);
+        store.setModelSelection(opened.draftId, selection, { replaceOptions: true });
+      }
+      if (input.initialPrompt) {
+        store.setPrompt(opened.draftId, input.initialPrompt);
+      }
+      setWorkspaceView(
+        scopedThreadKey(scopeThreadRef(input.environmentId, opened.threadId)),
+        "chat",
+      );
+      return true;
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  return { openServerChat, opening };
+}

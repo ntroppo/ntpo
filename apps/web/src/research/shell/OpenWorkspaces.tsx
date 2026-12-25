@@ -54,6 +54,8 @@ import { showContextMenuFallback } from "~/contextMenuFallback";
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "~/contextMenuSource";
 import type { DesignNavigation } from "./designView";
 import { nextTabIndex } from "./workspaceView";
+import { ProviderLogo } from "~/components/chat/ProviderLogo";
+import { QuickLaunchPopover } from "./QuickLaunchPopover";
 import { setFixedTabHidden, useHiddenFixedTabs, type FixedTab } from "./fixedTabs";
 
 const tabWidth = 156;
@@ -91,6 +93,16 @@ type Actions = {
   getDrag: () => HomeReturnThread | null;
   setDrag: (target: HomeReturnThread | null) => void;
 };
+function inferTabDriver(
+  instanceId: string | undefined,
+  model: string | undefined,
+): "claudeAgent" | "codex" | null {
+  const hint = `${instanceId ?? ""} ${model ?? ""}`.toLowerCase();
+  if (hint.includes("claude")) return "claudeAgent";
+  if (hint.includes("codex") || hint.includes("gpt-")) return "codex";
+  return null;
+}
+
 function WorkspaceTab({
   tab,
   pinned = false,
@@ -130,6 +142,15 @@ function WorkspaceTab({
   const firstLine = useComposerDraftStore((s) =>
     draftId && draft ? (s.getComposerDraft(draftId)?.prompt.trim().split("\n", 1)[0] ?? "") : null,
   );
+  const tabSelection = useComposerDraftStore((s) => {
+    if (!draftId || !draft) return shell?.modelSelection;
+    const composer = s.getComposerDraft(draftId);
+    const activeInstance = composer?.activeProvider;
+    return activeInstance ? composer.modelSelectionByProvider[activeInstance] : undefined;
+  });
+  const tabDriver = !closed && !pinned && !report
+    ? inferTabDriver(tabSelection?.instanceId, tabSelection?.model)
+    : null;
   const active =
     tab.kind === "draft"
       ? params.draftId === tab.draftId
@@ -186,7 +207,11 @@ function WorkspaceTab({
             <Link {...destination} aria-label={title} onClick={active ? design?.chat : undefined} />
           }
         >
-          <Icon aria-hidden className="shrink-0" />
+          {tabDriver ? (
+            <ProviderLogo driver={tabDriver} className="size-3.5 shrink-0" />
+          ) : (
+            <Icon aria-hidden className="shrink-0" />
+          )}
           <span className="min-w-0 flex-1">
             <span className="line-clamp-2 text-sm leading-5 wrap-anywhere">{title}</span>
             {context && (
@@ -264,14 +289,24 @@ function WorkspaceTab({
                   : "pr-3 group-hover/workspace-tab:pr-8 group-focus-within/workspace-tab:pr-8 pointer-coarse:pr-8",
               )}
             >
-              <Icon
-                aria-hidden
-                className={cn(
-                  "size-3.5 shrink-0",
-                  !pinned && "@min-[4.5rem]/tab:@max-[28rem]/workspace-strip:hidden",
-                  active ? "text-foreground" : "text-muted-foreground",
-                )}
-              />
+              {tabDriver ? (
+                <ProviderLogo
+                  driver={tabDriver}
+                  className={cn(
+                    "size-3.5 shrink-0",
+                    !pinned && "@min-[4.5rem]/tab:@max-[28rem]/workspace-strip:hidden",
+                  )}
+                />
+              ) : (
+                <Icon
+                  aria-hidden
+                  className={cn(
+                    "size-3.5 shrink-0",
+                    !pinned && "@min-[4.5rem]/tab:@max-[28rem]/workspace-strip:hidden",
+                    active ? "text-foreground" : "text-muted-foreground",
+                  )}
+                />
+              )}
               <span className="truncate @max-[4.5rem]/tab:sr-only">{title}</span>
             </Link>
           }
@@ -806,6 +841,7 @@ export function OpenWorkspaces({
           />
           <TooltipPopup>{newChatLabel}</TooltipPopup>
         </Tooltip>
+        <QuickLaunchPopover />
         {(hasTabs || closed.length > 0 || reopen.length > 0) && (
           <Menu>
             <MenuTrigger
