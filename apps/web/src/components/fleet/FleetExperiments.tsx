@@ -340,7 +340,7 @@ export function FleetExperiments({
                       <ServerIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                       <span className="wrap-anywhere">{host.label}</span>
                     </h3>
-                    {host.local ? (
+                    {host.local && host.label !== (ko ? "이 기기" : "This machine") ? (
                       <span className="text-xs text-muted-foreground">
                         {ko ? "이 기기" : "This machine"}
                       </span>

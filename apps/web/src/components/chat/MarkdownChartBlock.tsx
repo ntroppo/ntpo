@@ -107,7 +107,7 @@ function BarChartCanvas({ spec }: { readonly spec: BarChartSpec }) {
             </div>
             <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted/70">
               <div
-                className="h-full rounded-full bg-info transition-all duration-200 group-hover:bg-primary"
+                className="h-full rounded-full bg-info transition-all duration-200 group-hover:opacity-85"
                 style={{ width: `${ratio}%` }}
               />
             </div>
@@ -296,12 +296,12 @@ function KpiGridCanvas({ spec }: { readonly spec: KpiChartSpec }) {
   return (
     <div
       data-chart-kind="kpi"
-      className="grid grid-cols-1 divide-y divide-border/60 @sm/chat-lane:grid-cols-2 @sm/chat-lane:divide-y-0 @md/chat-lane:grid-cols-3"
+      className="grid grid-cols-1 divide-y divide-border/60 @sm/chat-lane:grid-cols-2 @sm/chat-lane:gap-x-6 @sm/chat-lane:gap-y-3 @sm/chat-lane:divide-y-0 @md/chat-lane:grid-cols-3"
     >
       {spec.items.map((item, idx) => (
         <div
           key={itemKeys[idx]}
-          className="flex flex-col gap-1 py-2.5 pr-4 @sm/chat-lane:border-b @sm/chat-lane:border-border/50 @sm/chat-lane:last:border-b-0"
+          className="flex flex-col gap-1 py-2.5 pr-4 @sm/chat-lane:py-1"
         >
           <span className="text-xs text-muted-foreground">{item.label}</span>
           <span className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">
