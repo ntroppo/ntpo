@@ -3,6 +3,9 @@ import { useAtomValue } from "@effect/atom-react";
 import type { FleetSnapshot } from "@ntpo/client-runtime/state/fleet";
 import { useRef, useState } from "react";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { useOpenServerChat } from "~/hooks/useOpenServerChat";
+import { ClaudeAI, OpenAI } from "../Icons";
+import { useDeviceTerminalTabs } from "./deviceTerminalTabs";
 
 import { lastCheckedLabel, useHomeStudies, type HomeStudy } from "~/research/home/useHomeStudies";
 import { useOpenStudy } from "~/research/home/useOpenStudy";
@@ -10,7 +13,7 @@ import { useResearchLocale, useResearchText } from "~/research/i18n";
 import { useProjects } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { fleetPageEnvironmentsAtom } from "~/state/fleet";
-import { ArrowRightIcon, EllipsisIcon, RefreshCwIcon, ServerIcon } from "../solar";
+import { ArrowRightIcon, EllipsisIcon, RefreshCwIcon, ServerIcon, TerminalIcon } from "../solar";
 import { Button } from "../ui/button";
 import { ToggleGroup, Toggle } from "../ui/toggle-group";
 import { ChoiceSelect } from "../ui/choice-select";
@@ -74,6 +77,8 @@ export function FleetExperiments({
   const ko = useResearchLocale() === "ko";
   const { studyRunStatus, studyQuestionKind } = useResearchText();
   const open = useOpenStudy(useNewThreadHandler());
+  const { openServerChat, opening: openingChat } = useOpenServerChat();
+  const terminals = useDeviceTerminalTabs();
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState(false);
   async function visit(study: HomeStudy, runId?: string) {
@@ -355,15 +360,74 @@ export function FleetExperiments({
                       {connectionNames[connection][ko ? 0 : 1]}
                     </span>
                   </header>
-                  <FleetTmux
-                    ko={ko}
-                    preferred={initialAlias}
-                    paneFilter={host.paneFilter}
-                    connected={savedState === "connected"}
-                    aliases={host.routes}
-                  />
+                  {host.environmentId && connection === "connected" ? (
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="compact"
+                        variant="default"
+                        disabled={openingChat}
+                        aria-label={ko ? `${host.label} Claude 대화 시작` : `Start Claude chat on ${host.label}`}
+                        onClick={() => {
+                          if (host.environmentId) {
+                            void openServerChat({
+                              environmentId: host.environmentId,
+                              driver: "claudeAgent",
+                            });
+                          }
+                        }}
+                      >
+                        <ClaudeAI aria-hidden className="size-3.5" />
+                        {ko ? "Claude 대화" : "Claude chat"}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="compact"
+                        variant="outline"
+                        disabled={openingChat}
+                        aria-label={ko ? `${host.label} Codex 대화 시작` : `Start Codex chat on ${host.label}`}
+                        onClick={() => {
+                          if (host.environmentId) {
+                            void openServerChat({
+                              environmentId: host.environmentId,
+                              driver: "codex",
+                            });
+                          }
+                        }}
+                      >
+                        <OpenAI aria-hidden className="size-3.5" />
+                        {ko ? "Codex 대화" : "Codex chat"}
+                      </Button>
+                      {host.routes[0] && terminals && window.desktopBridge?.openDeviceTerminal ? (
+                        <Button
+                          type="button"
+                          size="compact"
+                          variant="ghost-muted"
+                          onClick={() => {
+                            const alias = host.routes[0];
+                            if (!alias) return;
+                            terminals.open({
+                              target: { alias, mode: "shell" },
+                              title: `${host.label} · ${ko ? "터미널" : "Terminal"}`,
+                            });
+                          }}
+                        >
+                          <TerminalIcon aria-hidden className="size-3.5" />
+                          {ko ? "터미널" : "Terminal"}
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </>
               )}
+              {!isConfigHost(host) && host.threads.length ? (
+                <div className="mt-3">
+                  <p className="mb-1 text-xs text-muted-foreground">
+                    {ko ? "에이전트 대화" : "Agent chats"}
+                  </p>
+                  <FleetThreadList threads={host.threads} korean={ko} />
+                </div>
+              ) : null}
               {host.experiments.map((exp) => {
                 const { study, run, review } = exp;
                 const project = study.project.title;
@@ -442,13 +506,16 @@ export function FleetExperiments({
                   </div>
                 );
               })}
-              {host.threads.length ? (
-                <div className="mt-3">
-                  <p className="mb-1 text-xs text-muted-foreground">
-                    {ko ? "작업 대화" : "Threads"}
-                  </p>
-                  <FleetThreadList threads={host.threads} korean={ko} />
-                </div>
+              {!isConfigHost(host) && host.routes.length > 0 ? (
+                <FleetTmux
+                  ko={ko}
+                  secondary
+                  defaultOpen={filter !== "all" || (needle.length > 0 && host.hasTerminals)}
+                  preferred={initialAlias}
+                  paneFilter={host.paneFilter}
+                  connected={savedState === "connected"}
+                  aliases={host.routes}
+                />
               ) : null}
               {!isConfigHost(host) &&
               !host.routes.length &&

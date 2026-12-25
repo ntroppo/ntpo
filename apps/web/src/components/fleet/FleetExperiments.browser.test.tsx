@@ -219,7 +219,7 @@ it("separates identical aliases across dispatchers and port overrides, and signa
     .element(screen.getByRole("region", { name: "gpu-east", exact: true }).getByText("응답 지연"))
     .toBeVisible();
   await expect
-    .element(screen.getByRole("region", { name: "GPU 서버 01" }).getByRole("button"))
+    .element(screen.getByRole("region", { name: "GPU 서버 01" }).getByRole("button", { name: /작업 열기/ }))
     .not.toBeInTheDocument();
   state.read.mockResolvedValue({ ok: true, value: { study: null } });
   await screen.getByRole("button", { name: "새로고침" }).click();
@@ -288,6 +288,7 @@ it("lists configured SSH-only hosts without starting remote sessions or duplicat
     expect(readTmux).toHaveBeenCalledExactlyOnceWith({ alias: "shared-gpu" });
     await screen.getByRole("searchbox").fill("gpu-east");
     const east = screen.getByRole("region", { name: "GPU 서버 01" });
+    await east.getByText(/기존 tmux 세션/).click();
     await east.getByRole("button", { name: "작업 보기" }).click();
     expect(readTmux).toHaveBeenLastCalledWith({ alias: "gpu-east" });
   } finally {

@@ -20,6 +20,7 @@ export interface FleetExperiment {
 
 export interface ExperimentHost {
   readonly id: string;
+  readonly environmentId: EnvironmentId | null;
   readonly label: string;
   readonly aliases: Set<string>;
   readonly localAliases: Set<string>;
@@ -81,6 +82,7 @@ export function groupFleetExperiments(
   for (const m of snapshot.machines) {
     const host: ExperimentHost = {
       id: m.id,
+      environmentId: m.environmentId ?? null,
       label: m.label,
       aliases: new Set(),
       localAliases: new Set(),
@@ -113,6 +115,7 @@ export function groupFleetExperiments(
     if (known.has(alias)) continue;
     const host: ExperimentHost = {
       id: configHostId(alias),
+      environmentId: null,
       label: alias,
       aliases: new Set([alias]),
       localAliases: new Set([alias]),
@@ -178,6 +181,7 @@ export function groupFleetExperiments(
           if (!host) {
             host = {
               id,
+              environmentId: null,
               label:
                 (alias ?? target?.label ?? run.targetId) +
                 (target?.sshPort ? ":" + target.sshPort : ""),
@@ -197,6 +201,7 @@ export function groupFleetExperiments(
         const id = JSON.stringify(["environment", source]);
         host = {
           id,
+          environmentId: source,
           label: source,
           aliases: new Set(),
           localAliases: new Set(),
