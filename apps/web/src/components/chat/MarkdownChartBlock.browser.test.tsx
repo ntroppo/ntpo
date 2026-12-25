@@ -1,0 +1,180 @@
+import "~/index.css";
+
+import { expect, it } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+
+import { getResearchLocale, setResearchLocale } from "~/research/i18n";
+import { render } from "../../../test/render";
+import { MarkdownChartBlock } from "./MarkdownChartBlock";
+import { MarkdownTable } from "./MarkdownTable";
+
+function withKoreanLocale() {
+  const prev = getResearchLocale();
+  setResearchLocale("ko");
+  return {
+    [Symbol.dispose]() {
+      setResearchLocale(prev);
+    },
+  };
+}
+
+it("renders bar chart fenced block and toggles cleanly to code view", async () => {
+  using _locale = withKoreanLocale();
+  const code = JSON.stringify({
+    type: "bar",
+    title: "응답 지연 비교",
+    unit: "ms",
+    items: [
+      { label: "기존", value: 120 },
+      { label: "배치 처리", value: 84, baseline: 120 },
+    ],
+  });
+
+  await using screen = await render(
+    <MarkdownChartBlock
+      code={code}
+      language="ntpo-chart"
+      fenceTitle={null}
+      theme="dark"
+      isStreaming={false}
+    >
+      <pre>{code}</pre>
+    </MarkdownChartBlock>,
+  );
+
+  await expect.element(screen.getByText("응답 지연 비교")).toBeVisible();
+  await expect.element(screen.getByText("84ms")).toBeVisible();
+  await expect.element(screen.getByText("-30.0%")).toBeVisible();
+
+  await screen.getByRole("button", { name: "코드 보기" }).click();
+  await expect.element(screen.getByText(/배치 처리/)).toBeVisible();
+  await screen.getByRole("button", { name: "차트 보기" }).click();
+  await expect.element(screen.getByText("응답 지연 비교")).toBeVisible();
+});
+
+it("renders line chart and switches between line and bar modes", async () => {
+  using _locale = withKoreanLocale();
+  const code = JSON.stringify({
+    type: "line",
+    title: "학습 정확도 추이",
+    unit: "%",
+    labels: ["Ep 1", "Ep 2", "Ep 3"],
+    series: [
+      { name: "Train", values: [88, 92, 95] },
+      { name: "Val", values: [84, 89, 91] },
+    ],
+  });
+
+  await using screen = await render(
+    <MarkdownChartBlock
+      code={code}
+      language="chart"
+      fenceTitle={null}
+      theme="dark"
+      isStreaming={false}
+    >
+      <pre>{code}</pre>
+    </MarkdownChartBlock>,
+  );
+
+  await expect.element(screen.getByText("학습 정확도 추이")).toBeVisible();
+  await expect.element(screen.getByRole("img", { name: "학습 정확도 추이" })).toBeVisible();
+  await screen.getByRole("button", { name: "막대" }).click();
+  await expect.element(screen.getByText("95%")).toBeVisible();
+});
+
+it("renders KPI metrics block and falls back to code on invalid JSON", async () => {
+  using _locale = withKoreanLocale();
+  const valid = JSON.stringify({
+    metrics: [
+      { label: "정확도", value: "94.2%", delta: "+2.1%" },
+      { label: "지연", value: "84ms", delta: "-30%" },
+    ],
+  });
+
+  {
+    await using screen = await render(
+      <MarkdownChartBlock
+        code={valid}
+        language="ntpo-metrics"
+        fenceTitle={null}
+        theme="dark"
+        isStreaming={false}
+      >
+        <pre>{valid}</pre>
+      </MarkdownChartBlock>,
+    );
+    await expect.element(screen.getByText("94.2%")).toBeVisible();
+    await expect.element(screen.getByText("+2.1%")).toBeVisible();
+  }
+
+  const broken = "{not valid json";
+  await using screen = await render(
+    <MarkdownChartBlock
+      code={broken}
+      language="ntpo-chart"
+      fenceTitle={null}
+      theme="dark"
+      isStreaming={false}
+    >
+      <pre>{broken}</pre>
+    </MarkdownChartBlock>,
+  );
+  await expect.element(screen.getByText(broken)).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "코드 보기" })).not.toBeInTheDocument();
+});
+
+it("adds 1-click chart toggle only for numeric tables", async () => {
+  using _locale = withKoreanLocale();
+  {
+    await using screen = await render(
+      <MarkdownTable>
+        <thead>
+          <tr>
+            <th>모델</th>
+            <th>지연 시간</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Small</td>
+            <td>12 ms</td>
+          </tr>
+          <tr>
+            <td>Large</td>
+            <td>48 ms</td>
+          </tr>
+        </tbody>
+      </MarkdownTable>,
+    );
+
+    const chartButton = screen.getByRole("button", { name: "차트로 보기" });
+    await expect.element(chartButton).toBeVisible();
+    await chartButton.click();
+    await expect.element(screen.getByText("48ms")).toBeVisible();
+    await screen.getByRole("button", { name: "표 보기" }).click();
+    await expect.element(screen.getByRole("cell", { name: "48 ms" })).toBeVisible();
+  }
+
+  await using _screen = await render(
+    <MarkdownTable>
+      <thead>
+        <tr>
+          <th>항목</th>
+          <th>상태</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Alpha</td>
+          <td>준비됨</td>
+        </tr>
+        <tr>
+          <td>Beta</td>
+          <td>대기 중</td>
+        </tr>
+      </tbody>
+    </MarkdownTable>,
+  );
+  await expect.element(page.getByRole("button", { name: "차트로 보기" })).not.toBeInTheDocument();
+});

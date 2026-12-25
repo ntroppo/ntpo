@@ -159,6 +159,7 @@ import {
   withExtraPlugins,
   type MarkdownSourceProps,
 } from "./chat/markdownSourceProps";
+import { MarkdownChartBlock } from "./chat/MarkdownChartBlock";
 import { MarkdownMermaidCodeBlock } from "./chat/MarkdownMermaidCodeBlock";
 import { MarkdownTable } from "./chat/MarkdownTable";
 import { MarkdownDetails } from "./chat/MarkdownDetails";
@@ -1342,6 +1343,19 @@ const CHAT_MARKDOWN_COMPONENTS = {
         >
           {highlightedCode}
         </MarkdownMermaidCodeBlock>
+      );
+    }
+    if (language === "ntpo-chart" || language === "chart" || language === "ntpo-metrics") {
+      return (
+        <MarkdownChartBlock
+          code={codeBlock.code}
+          language={language}
+          fenceTitle={fenceTitle}
+          theme={resolvedTheme}
+          isStreaming={isStreaming && !isClosedCodeFence(node, text, codeBlock.code)}
+        >
+          {highlightedCode}
+        </MarkdownChartBlock>
       );
     }
     return (

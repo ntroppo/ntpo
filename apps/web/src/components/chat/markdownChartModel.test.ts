@@ -1,0 +1,148 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  buildChartSvgMarkup,
+  computeBarDeltaPercent,
+  escapeXml,
+  extractChartFromMatrix,
+  parseChartSpec,
+  parseNumericCell,
+} from "./markdownChartModel";
+
+describe("parseChartSpec", () => {
+  it("parses valid bar, line, and kpi specs", () => {
+    const bar = parseChartSpec(
+      JSON.stringify({
+        type: "bar",
+        title: "Latency",
+        unit: "ms",
+        items: [
+          { label: "Baseline", value: 120 },
+          { label: "Batched", value: 84, baseline: 120 },
+        ],
+      }),
+    );
+    expect(bar).toEqual({
+      kind: "bar",
+      title: "Latency",
+      unit: "ms",
+      items: [
+        { label: "Baseline", value: 120 },
+        { label: "Batched", value: 84, baseline: 120 },
+      ],
+    });
+
+    const line = parseChartSpec(
+      JSON.stringify({
+        kind: "line",
+        labels: ["Ep 1", "Ep 2", "Ep 3"],
+        series: [{ name: "loss", values: [1.2, 0.8, 0.5] }],
+      }),
+    );
+    expect(line?.kind).toBe("line");
+
+    const kpi = parseChartSpec(
+      JSON.stringify({
+        metrics: [
+          { label: "Accuracy", value: "94.2%", delta: "+2.1%" },
+          { label: "Latency", value: "84ms", delta: "-30%" },
+        ],
+      }),
+    );
+    expect(kpi).toEqual({
+      kind: "kpi",
+      items: [
+        { label: "Accuracy", value: "94.2%", delta: "+2.1%", tone: "positive" },
+        { label: "Latency", value: "84ms", delta: "-30%", tone: "negative" },
+      ],
+    });
+  });
+
+  it("rejects invalid JSON, non-finite numbers, and oversized series", () => {
+    expect(parseChartSpec("{broken")).toBeNull();
+    expect(parseChartSpec("")).toBeNull();
+    expect(
+      parseChartSpec(JSON.stringify({ type: "bar", items: [{ label: "A", value: "NaN" }] })),
+    ).toBeNull();
+    expect(
+      parseChartSpec(
+        JSON.stringify({
+          type: "bar",
+          items: Array.from({ length: 51 }, (_, i) => ({ label: `Item ${i}`, value: i })),
+        }),
+      ),
+    ).toBeNull();
+  });
+});
+
+describe("extractChartFromMatrix", () => {
+  it("detects a single numeric column as a bar chart with unit", () => {
+    const spec = extractChartFromMatrix(
+      ["Model", "Latency"],
+      [
+        ["Small", "12.5 ms"],
+        ["Base", "28.0 ms"],
+        ["Large", "61.2 ms"],
+      ],
+    );
+    expect(spec).toEqual({
+      kind: "bar",
+      title: "Latency",
+      unit: "ms",
+      items: [
+        { label: "Small", value: 12.5 },
+        { label: "Base", value: 28 },
+        { label: "Large", value: 61.2 },
+      ],
+    });
+  });
+
+  it("detects multiple numeric columns as a line chart", () => {
+    const spec = extractChartFromMatrix(
+      ["Epoch", "Train", "Val"],
+      [
+        ["1", "91.2%", "88.0%"],
+        ["2", "94.5%", "90.4%"],
+        ["3", "96.1%", "91.8%"],
+      ],
+    );
+    expect(spec?.kind).toBe("line");
+    if (spec?.kind === "line") {
+      expect(spec.unit).toBe("%");
+      expect(spec.series).toHaveLength(2);
+    }
+  });
+
+  it("returns null for non-numeric tables", () => {
+    expect(
+      extractChartFromMatrix(
+        ["Name", "Status", "Owner"],
+        [
+          ["Alpha", "Ready", "Team A"],
+          ["Beta", "Paused", "Team B"],
+        ],
+      ),
+    ).toBeNull();
+  });
+});
+
+describe("helpers and SVG escaping", () => {
+  it("parses numeric cells and computes delta percent safely", () => {
+    expect(parseNumericCell("1,240 ms")).toEqual({ value: 1240, unit: "ms" });
+    expect(parseNumericCell("$42.50")).toEqual({ value: 42.5, unit: "$" });
+    expect(parseNumericCell("hello")).toBeNull();
+    expect(computeBarDeltaPercent(112, 100)).toBeCloseTo(12);
+    expect(computeBarDeltaPercent(10, 0)).toBeNull();
+  });
+
+  it("escapes XML special characters in generated SVG markup", () => {
+    const svg = buildChartSvgMarkup({
+      kind: "bar",
+      title: `A & B <script>alert("x")</script>`,
+      items: [{ label: "a'b<c>", value: 42 }],
+    });
+    expect(svg).not.toContain("<script>");
+    expect(svg).toContain(escapeXml(`A & B <script>alert("x")</script>`));
+    expect(svg).toContain("a&#39;b&lt;c&gt;");
+  });
+});

@@ -1,0 +1,556 @@
+export interface BarChartItem {
+  readonly label: string;
+  readonly value: number;
+  readonly baseline?: number | undefined;
+  readonly note?: string | undefined;
+}
+
+export interface BarChartSpec {
+  readonly kind: "bar";
+  readonly title?: string | undefined;
+  readonly subtitle?: string | undefined;
+  readonly unit?: string | undefined;
+  readonly items: ReadonlyArray<BarChartItem>;
+}
+
+export interface LineChartSeries {
+  readonly name: string;
+  readonly values: ReadonlyArray<number>;
+}
+
+export interface LineChartSpec {
+  readonly kind: "line";
+  readonly title?: string | undefined;
+  readonly subtitle?: string | undefined;
+  readonly unit?: string | undefined;
+  readonly labels: ReadonlyArray<string>;
+  readonly series: ReadonlyArray<LineChartSeries>;
+}
+
+export type KpiTone = "positive" | "negative" | "neutral";
+
+export interface KpiChartItem {
+  readonly label: string;
+  readonly value: string;
+  readonly delta?: string | undefined;
+  readonly tone?: KpiTone | undefined;
+}
+
+export interface KpiChartSpec {
+  readonly kind: "kpi";
+  readonly title?: string | undefined;
+  readonly subtitle?: string | undefined;
+  readonly items: ReadonlyArray<KpiChartItem>;
+}
+
+export type InlineChartSpec = BarChartSpec | LineChartSpec | KpiChartSpec;
+
+const MAX_POINTS = 50;
+const MAX_SERIES = 6;
+const MAX_LABEL_LENGTH = 80;
+const MIN_NUMERIC_RATIO = 0.7;
+
+const UNIT_PATTERN = /^([+-]?\d+(?:\.\d+)?)\s*(%|ms|s|GiB|MB|GB|KB|TB|x\/s|tok\/s|fps|x)?$/i;
+const PREFIX_CURRENCY_PATTERN = /^(\$)\s*([+-]?\d+(?:\.\d+)?)$/;
+
+const SVG_PALETTE = [
+  "#2563eb",
+  "#0f766e",
+  "#d97706",
+  "#9333ea",
+  "#dc2626",
+  "#475569",
+] as const;
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function asTrimmedString(value: unknown, maxLength = MAX_LABEL_LENGTH): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return undefined;
+  return trimmed.length > maxLength ? trimmed.slice(0, maxLength) : trimmed;
+}
+
+function asFiniteNumber(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string") {
+    const cleaned = value.trim().replaceAll(",", "");
+    if (cleaned.length === 0) return undefined;
+    const parsed = Number(cleaned);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return undefined;
+}
+
+function asKpiTone(value: unknown): KpiTone | undefined {
+  if (value === "positive" || value === "negative" || value === "neutral") return value;
+  return undefined;
+}
+
+function inferKpiTone(delta: string | undefined): KpiTone {
+  if (!delta) return "neutral";
+  const trimmed = delta.trim();
+  if (trimmed.startsWith("+")) return "positive";
+  if (trimmed.startsWith("-")) return "negative";
+  return "neutral";
+}
+
+function parseBarSpec(obj: Record<string, unknown>): BarChartSpec | null {
+  const rawItems = Array.isArray(obj.items)
+    ? obj.items
+    : Array.isArray(obj.data)
+      ? obj.data
+      : null;
+  if (!rawItems || rawItems.length === 0 || rawItems.length > MAX_POINTS) return null;
+
+  const items: BarChartItem[] = [];
+  for (const entry of rawItems) {
+    const row = asRecord(entry);
+    if (!row) return null;
+    const label = asTrimmedString(row.label ?? row.name ?? row.x);
+    const value = asFiniteNumber(row.value ?? row.y);
+    if (!label || value === undefined) return null;
+    const baseline = asFiniteNumber(row.baseline);
+    const note = asTrimmedString(row.note, 120);
+    items.push({
+      label,
+      value,
+      ...(baseline !== undefined ? { baseline } : {}),
+      ...(note !== undefined ? { note } : {}),
+    });
+  }
+
+  return {
+    kind: "bar",
+    ...(asTrimmedString(obj.title) ? { title: asTrimmedString(obj.title) } : {}),
+    ...(asTrimmedString(obj.subtitle, 140) ? { subtitle: asTrimmedString(obj.subtitle, 140) } : {}),
+    ...(asTrimmedString(obj.unit, 16) ? { unit: asTrimmedString(obj.unit, 16) } : {}),
+    items,
+  };
+}
+
+function parseLineSpec(obj: Record<string, unknown>): LineChartSpec | null {
+  if (!Array.isArray(obj.labels) || !Array.isArray(obj.series)) return null;
+  if (
+    obj.labels.length < 2 ||
+    obj.labels.length > MAX_POINTS ||
+    obj.series.length === 0 ||
+    obj.series.length > MAX_SERIES
+  ) {
+    return null;
+  }
+
+  const labels: string[] = [];
+  for (const entry of obj.labels) {
+    const label =
+      typeof entry === "number" && Number.isFinite(entry)
+        ? String(entry)
+        : asTrimmedString(entry);
+    if (!label) return null;
+    labels.push(label);
+  }
+
+  const series: LineChartSeries[] = [];
+  for (const entry of obj.series) {
+    const row = asRecord(entry);
+    if (!row || !Array.isArray(row.values) || row.values.length !== labels.length) return null;
+    const name = asTrimmedString(row.name ?? row.label);
+    if (!name) return null;
+    const values: number[] = [];
+    for (const rawValue of row.values) {
+      const value = asFiniteNumber(rawValue);
+      if (value === undefined) return null;
+      values.push(value);
+    }
+    series.push({ name, values });
+  }
+
+  return {
+    kind: "line",
+    ...(asTrimmedString(obj.title) ? { title: asTrimmedString(obj.title) } : {}),
+    ...(asTrimmedString(obj.subtitle, 140) ? { subtitle: asTrimmedString(obj.subtitle, 140) } : {}),
+    ...(asTrimmedString(obj.unit, 16) ? { unit: asTrimmedString(obj.unit, 16) } : {}),
+    labels,
+    series,
+  };
+}
+
+function parseKpiSpec(obj: Record<string, unknown>): KpiChartSpec | null {
+  const rawItems = Array.isArray(obj.items)
+    ? obj.items
+    : Array.isArray(obj.metrics)
+      ? obj.metrics
+      : null;
+  if (!rawItems || rawItems.length === 0 || rawItems.length > MAX_POINTS) return null;
+
+  const items: KpiChartItem[] = [];
+  for (const entry of rawItems) {
+    const row = asRecord(entry);
+    if (!row) return null;
+    const label = asTrimmedString(row.label ?? row.name);
+    const rawValue = row.value;
+    const value =
+      typeof rawValue === "number" && Number.isFinite(rawValue)
+        ? formatCompactNumber(rawValue)
+        : asTrimmedString(rawValue, 40);
+    if (!label || !value) return null;
+    const delta = asTrimmedString(row.delta, 32);
+    const tone = asKpiTone(row.tone) ?? inferKpiTone(delta);
+    items.push({
+      label,
+      value,
+      ...(delta !== undefined ? { delta } : {}),
+      tone,
+    });
+  }
+
+  return {
+    kind: "kpi",
+    ...(asTrimmedString(obj.title) ? { title: asTrimmedString(obj.title) } : {}),
+    ...(asTrimmedString(obj.subtitle, 140) ? { subtitle: asTrimmedString(obj.subtitle, 140) } : {}),
+    items,
+  };
+}
+
+export function parseChartSpec(raw: string): InlineChartSpec | null {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  const obj = asRecord(parsed);
+  if (!obj) return null;
+
+  const declared = asTrimmedString(obj.kind ?? obj.type, 16)?.toLowerCase();
+  if (declared === "bar") return parseBarSpec(obj);
+  if (declared === "line") return parseLineSpec(obj);
+  if (declared === "kpi" || declared === "metrics") return parseKpiSpec(obj);
+
+  if (Array.isArray(obj.metrics)) return parseKpiSpec(obj);
+  if (Array.isArray(obj.series) && Array.isArray(obj.labels)) return parseLineSpec(obj);
+  if (Array.isArray(obj.items) || Array.isArray(obj.data)) return parseBarSpec(obj);
+  return null;
+}
+
+export function formatCompactNumber(value: number, unit?: string): string {
+  const abs = Math.abs(value);
+  let formatted: string;
+  if (Number.isInteger(value)) {
+    formatted = value.toLocaleString("en-US");
+  } else if (abs >= 100) {
+    formatted = value.toFixed(1);
+  } else if (abs >= 1) {
+    formatted = value.toFixed(2).replace(/\.?0+$/, "");
+  } else {
+    formatted = value.toFixed(3).replace(/\.?0+$/, "");
+  }
+  if (!unit) return formatted;
+  if (unit === "$") return `${value < 0 ? "-" : ""}$${formatted.replace(/^-/, "")}`;
+  return `${formatted}${unit}`;
+}
+
+export function parseNumericCell(raw: string): { value: number; unit?: string } | null {
+  const cleaned = raw.trim().replaceAll(",", "").replaceAll("\u00a0", " ");
+  if (cleaned.length === 0) return null;
+
+  const currencyMatch = PREFIX_CURRENCY_PATTERN.exec(cleaned);
+  if (currencyMatch && currencyMatch[1]) {
+    const value = Number(currencyMatch[2]);
+    if (Number.isFinite(value)) return { value, unit: currencyMatch[1] };
+  }
+
+  const match = UNIT_PATTERN.exec(cleaned);
+  if (!match) return null;
+  const value = Number(match[1]);
+  if (!Number.isFinite(value)) return null;
+  const unit = match[2];
+  return unit ? { value, unit } : { value };
+}
+
+function readTableMatrix(table: HTMLTableElement): {
+  headers: ReadonlyArray<string>;
+  rows: ReadonlyArray<ReadonlyArray<string>>;
+} | null {
+  const theadRows = table.querySelectorAll("thead tr");
+  const tbodyRows = table.querySelectorAll("tbody tr");
+  const allRows = table.querySelectorAll("tr");
+
+  const headerRow = theadRows[0] ?? allRows[0];
+  if (!headerRow) return null;
+  const headers = Array.from(headerRow.querySelectorAll("th, td"), (cell) =>
+    (cell.textContent ?? "").trim(),
+  );
+  if (headers.length < 2) return null;
+
+  const dataRowElements =
+    tbodyRows.length > 0 ? Array.from(tbodyRows) : Array.from(allRows).slice(1);
+  if (dataRowElements.length < 2 || dataRowElements.length > MAX_POINTS) return null;
+
+  const rows = dataRowElements.map((row) =>
+    Array.from(row.querySelectorAll("th, td"), (cell) => (cell.textContent ?? "").trim()),
+  );
+  return { headers, rows };
+}
+
+export function extractChartFromMatrix(
+  headers: ReadonlyArray<string>,
+  rows: ReadonlyArray<ReadonlyArray<string>>,
+): InlineChartSpec | null {
+  if (headers.length < 2 || rows.length < 2 || rows.length > MAX_POINTS) return null;
+  const numericColumns: Array<{
+    index: number;
+    name: string;
+    values: Array<number | null>;
+    unit?: string;
+  }> = [];
+
+  for (let col = 1; col < headers.length; col += 1) {
+    const name = headers[col];
+    if (!name) continue;
+    const values: Array<number | null> = [];
+    const units = new Set<string>();
+    let validCount = 0;
+    for (const row of rows) {
+      const cell = row[col] ?? "";
+      const parsed = parseNumericCell(cell);
+      if (parsed) {
+        values.push(parsed.value);
+        if (parsed.unit) units.add(parsed.unit);
+        validCount += 1;
+      } else {
+        values.push(null);
+      }
+    }
+    if (validCount >= 2 && validCount / rows.length >= MIN_NUMERIC_RATIO) {
+      const unit = units.size === 1 ? Array.from(units)[0] : undefined;
+      numericColumns.push({ index: col, name, values, ...(unit ? { unit } : {}) });
+    }
+    if (numericColumns.length >= MAX_SERIES) break;
+  }
+
+  if (numericColumns.length === 0) return null;
+
+  const labels = rows.map((row, idx) => (row[0] ?? "").trim() || `#${idx + 1}`);
+
+  if (numericColumns.length === 1) {
+    const col = numericColumns[0];
+    if (!col) return null;
+    const items: BarChartItem[] = [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const value = col.values[i];
+      if (value === null || value === undefined) continue;
+      items.push({ label: labels[i] ?? `#${i + 1}`, value });
+    }
+    if (items.length < 2) return null;
+    return {
+      kind: "bar",
+      title: col.name,
+      ...(col.unit ? { unit: col.unit } : {}),
+      items,
+    };
+  }
+
+  const sharedUnits = new Set(
+    numericColumns.flatMap((col) => (col.unit ? [col.unit] : [])),
+  );
+  const unit =
+    sharedUnits.size === 1 && numericColumns.every((col) => col.unit === Array.from(sharedUnits)[0])
+      ? Array.from(sharedUnits)[0]
+      : undefined;
+
+  const series: LineChartSeries[] = numericColumns.map((col) => ({
+    name: col.name,
+    values: col.values.map((v) => v ?? 0),
+  }));
+
+  return {
+    kind: "line",
+    labels,
+    series,
+    ...(unit ? { unit } : {}),
+  };
+}
+
+export function extractChartFromTable(table: HTMLTableElement): InlineChartSpec | null {
+  const matrix = readTableMatrix(table);
+  if (!matrix) return null;
+  return extractChartFromMatrix(matrix.headers, matrix.rows);
+}
+
+export function lineSpecToBarSpec(spec: LineChartSpec, seriesIndex = 0): BarChartSpec {
+  const active = spec.series[seriesIndex] ?? spec.series[0];
+  const items: BarChartItem[] = active
+    ? spec.labels.map((label, idx) => ({
+        label,
+        value: active.values[idx] ?? 0,
+      }))
+    : [];
+  return {
+    kind: "bar",
+    ...(spec.title ? { title: spec.title } : {}),
+    ...(active ? { subtitle: active.name } : {}),
+    ...(spec.unit ? { unit: spec.unit } : {}),
+    items,
+  };
+}
+
+export function computeBarDeltaPercent(value: number, baseline: number): number | null {
+  if (!Number.isFinite(value) || !Number.isFinite(baseline) || baseline === 0) return null;
+  return ((value - baseline) / Math.abs(baseline)) * 100;
+}
+
+export function escapeXml(raw: string): string {
+  return raw
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function renderSvgHeader(width: number, height: number, title?: string, subtitle?: string): string {
+  const parts: string[] = [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" font-family="system-ui, -apple-system, sans-serif">`,
+    `<rect width="${width}" height="${height}" rx="12" fill="#ffffff" stroke="#e2e8f0"/>`,
+  ];
+  if (title) {
+    parts.push(
+      `<text x="24" y="34" font-size="16" font-weight="600" fill="#0f172a">${escapeXml(title)}</text>`,
+    );
+  }
+  if (subtitle) {
+    parts.push(
+      `<text x="24" y="${title ? 54 : 34}" font-size="12" fill="#64748b">${escapeXml(subtitle)}</text>`,
+    );
+  }
+  return parts.join("");
+}
+
+export function buildChartSvgMarkup(spec: InlineChartSpec): string {
+  if (spec.kind === "bar") {
+    const width = 640;
+    const headerHeight = spec.title || spec.subtitle ? 72 : 28;
+    const rowHeight = 36;
+    const height = headerHeight + spec.items.length * rowHeight + 24;
+    const maxVal = Math.max(
+      ...spec.items.map((item) => Math.abs(item.value)),
+      1e-9,
+    );
+    const labelX = 24;
+    const barX = 180;
+    const maxBarWidth = 340;
+    const rows = spec.items
+      .map((item, idx) => {
+        const y = headerHeight + idx * rowHeight;
+        const barWidth = Math.max(2, (Math.abs(item.value) / maxVal) * maxBarWidth);
+        const valueText = formatCompactNumber(item.value, spec.unit);
+        return [
+          `<text x="${labelX}" y="${y + 18}" font-size="12" fill="#334155">${escapeXml(item.label.slice(0, 22))}</text>`,
+          `<rect x="${barX}" y="${y + 6}" width="${maxBarWidth}" height="16" rx="4" fill="#f1f5f9"/>`,
+          `<rect x="${barX}" y="${y + 6}" width="${barWidth.toFixed(1)}" height="16" rx="4" fill="${SVG_PALETTE[0]}"/>`,
+          `<text x="${barX + maxBarWidth + 12}" y="${y + 18}" font-size="12" font-weight="600" fill="#0f172a">${escapeXml(valueText)}</text>`,
+        ].join("");
+      })
+      .join("");
+    return `${renderSvgHeader(width, height, spec.title, spec.subtitle)}${rows}</svg>`;
+  }
+
+  if (spec.kind === "line") {
+    const width = 680;
+    const headerHeight = spec.title || spec.subtitle ? 72 : 28;
+    const plotTop = headerHeight + 12;
+    const plotLeft = 64;
+    const plotRight = width - 28;
+    const plotWidth = plotRight - plotLeft;
+    const plotHeight = 200;
+    const plotBottom = plotTop + plotHeight;
+    const height = plotBottom + 56;
+    const allValues = spec.series.flatMap((s) => s.values);
+    const rawMin = Math.min(...allValues);
+    const rawMax = Math.max(...allValues);
+    const span = rawMax - rawMin || 1;
+    const min = rawMin - span * 0.08;
+    const max = rawMax + span * 0.08;
+    const range = max - min || 1;
+    const xStep = spec.labels.length > 1 ? plotWidth / (spec.labels.length - 1) : 0;
+
+    const grid = [0, 0.25, 0.5, 0.75, 1]
+      .map((ratio) => {
+        const y = plotBottom - ratio * plotHeight;
+        const val = min + ratio * range;
+        return [
+          `<line x1="${plotLeft}" y1="${y.toFixed(1)}" x2="${plotRight}" y2="${y.toFixed(1)}" stroke="#e2e8f0" stroke-dasharray="3 3"/>`,
+          `<text x="${plotLeft - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="#64748b">${escapeXml(formatCompactNumber(val, spec.unit))}</text>`,
+        ].join("");
+      })
+      .join("");
+
+    const lines = spec.series
+      .map((s, sIdx) => {
+        const color = SVG_PALETTE[sIdx % SVG_PALETTE.length] ?? SVG_PALETTE[0];
+        const pts = s.values
+          .map((v, idx) => {
+            const x = plotLeft + idx * xStep;
+            const y = plotBottom - ((v - min) / range) * plotHeight;
+            return `${x.toFixed(1)},${y.toFixed(1)}`;
+          })
+          .join(" ");
+        return `<polyline fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts}"/>`;
+      })
+      .join("");
+
+    const xLabels = spec.labels
+      .map((label, idx) => {
+        if (spec.labels.length > 10 && idx !== 0 && idx !== spec.labels.length - 1 && idx % Math.ceil(spec.labels.length / 6) !== 0) {
+          return "";
+        }
+        const x = plotLeft + idx * xStep;
+        return `<text x="${x.toFixed(1)}" y="${plotBottom + 18}" text-anchor="middle" font-size="11" fill="#64748b">${escapeXml(label.slice(0, 12))}</text>`;
+      })
+      .join("");
+
+    const legend = spec.series
+      .map((s, sIdx) => {
+        const color = SVG_PALETTE[sIdx % SVG_PALETTE.length] ?? SVG_PALETTE[0];
+        const lx = plotLeft + sIdx * 110;
+        const ly = plotBottom + 40;
+        return `<rect x="${lx}" y="${ly - 7}" width="10" height="3" rx="1.5" fill="${color}"/><text x="${lx + 14}" y="${ly - 2}" font-size="11" fill="#334155">${escapeXml(s.name.slice(0, 14))}</text>`;
+      })
+      .join("");
+
+    return `${renderSvgHeader(width, height, spec.title, spec.subtitle)}${grid}${lines}${xLabels}${legend}</svg>`;
+  }
+
+  const width = 640;
+  const cols = Math.min(spec.items.length, 3);
+  const rowsCount = Math.ceil(spec.items.length / cols);
+  const headerHeight = spec.title || spec.subtitle ? 72 : 24;
+  const cellWidth = (width - 48) / cols;
+  const cellHeight = 76;
+  const height = headerHeight + rowsCount * cellHeight + 24;
+  const cards = spec.items
+    .map((item, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const x = 24 + col * cellWidth;
+      const y = headerHeight + row * cellHeight;
+      const deltaColor =
+        item.tone === "positive" ? "#0f766e" : item.tone === "negative" ? "#dc2626" : "#64748b";
+      return [
+        `<text x="${x}" y="${y + 18}" font-size="12" fill="#64748b">${escapeXml(item.label)}</text>`,
+        `<text x="${x}" y="${y + 44}" font-size="22" font-weight="600" fill="#0f172a">${escapeXml(item.value)}</text>`,
+        item.delta
+          ? `<text x="${x}" y="${y + 62}" font-size="12" font-weight="500" fill="${deltaColor}">${escapeXml(item.delta)}</text>`
+          : "",
+      ].join("");
+    })
+    .join("");
+  return `${renderSvgHeader(width, height, spec.title, spec.subtitle)}${cards}</svg>`;
+}
