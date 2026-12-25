@@ -2,8 +2,20 @@ import { render } from "../../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-const state = vi.hoisted(() => ({ update: vi.fn(), value: 8 as number | null }));
+const state = vi.hoisted(() => ({
+  update: vi.fn(),
+  value: 8 as number | null,
+  platforms: ["darwin"] as string[],
+}));
 
+vi.mock(import("./SettingsScopeContext"), async (original) => ({
+  ...(await original()),
+  useOptionalSettingsScope: (() => ({
+    connectedEnvironments: state.platforms.map((os) => ({
+      serverConfig: { environment: { platform: { os } } },
+    })),
+  })) as never,
+}));
 vi.mock(import("./useScopedSettings"), async (original) => ({
   ...(await original()),
   useScopedSettings: ((select: (settings: { agentMemoryLimitGiB: number | null }) => unknown) =>
@@ -22,14 +34,34 @@ vi.mock(import("./ScopedSwitch"), () => ({
 }));
 vi.mock(import("./settingsLayout"), async (original) => ({
   ...(await original()),
-  SettingsRow: ({ control }) => <div>{control}</div>,
+  SettingsRow: ({ description, control }) => (
+    <div>
+      <p>{description}</p>
+      {control}
+    </div>
+  ),
   SettingResetButton: () => <></>,
 }));
 
-import { AgentMemoryLimitSetting } from "./AgentMemoryLimitSetting";
+import {
+  AgentMemoryLimitSetting,
+  resolveAgentMemoryPlatformMode,
+} from "./AgentMemoryLimitSetting";
+
+describe("resolveAgentMemoryPlatformMode", () => {
+  it("classifies single and mixed OS scopes accurately", () => {
+    expect(resolveAgentMemoryPlatformMode(["darwin"])).toBe("macos");
+    expect(resolveAgentMemoryPlatformMode(["linux"])).toBe("linux");
+    expect(resolveAgentMemoryPlatformMode(["win32"])).toBe("windows");
+    expect(resolveAgentMemoryPlatformMode(["linux", "win32"])).toBe("linux_and_windows");
+    expect(resolveAgentMemoryPlatformMode(["darwin", "win32"])).toBe("mixed_with_macos");
+    expect(resolveAgentMemoryPlatformMode([])).toBe("macos");
+  });
+});
 
 describe("agent memory limit", () => {
   it("saves the typed limit once on blur, never the partial value", async () => {
+    state.platforms = ["darwin"];
     state.update.mockReset();
     state.value = 8;
     await using _screen = await render(<AgentMemoryLimitSetting />);
@@ -45,6 +77,7 @@ describe("agent memory limit", () => {
   });
 
   it("restores the saved limit when an update is rejected", async () => {
+    state.platforms = ["darwin"];
     state.value = 8;
     state.update.mockReset().mockImplementation((_patch, options) => options?.onFailed?.());
     await using _screen = await render(<AgentMemoryLimitSetting />);
@@ -56,6 +89,7 @@ describe("agent memory limit", () => {
   });
 
   it("shows Auto until automatic is switched off", async () => {
+    state.platforms = ["darwin"];
     state.value = null;
     state.update.mockReset();
     await using screen = await render(<AgentMemoryLimitSetting />);
@@ -69,5 +103,29 @@ describe("agent memory limit", () => {
     await screen.rerender(<AgentMemoryLimitSetting />);
     await expect.element(input).toHaveValue(16);
     await expect.element(input).toBeEnabled();
+  });
+
+  it("hides the numeric control on Windows and explains lack of support", async () => {
+    state.platforms = ["win32"];
+    await using screen = await render(<AgentMemoryLimitSetting />);
+    expect(screen.getByRole("spinbutton", { name: "Agent memory limit in GiB" }).query()).toBeNull();
+    await expect.element(screen.getByText("Not supported on Windows")).toBeVisible();
+  });
+
+  it("hides the numeric control on Linux and notes automatic systemd protection", async () => {
+    state.platforms = ["linux"];
+    await using screen = await render(<AgentMemoryLimitSetting />);
+    expect(screen.getByRole("spinbutton", { name: "Agent memory limit in GiB" }).query()).toBeNull();
+    await expect.element(screen.getByText("Managed by systemd")).toBeVisible();
+  });
+
+  it("keeps the control editable with a macOS badge in mixed scopes", async () => {
+    state.platforms = ["darwin", "win32"];
+    state.value = 16;
+    await using screen = await render(<AgentMemoryLimitSetting />);
+    await expect.element(screen.getByText("macOS only")).toBeVisible();
+    await expect
+      .element(page.getByRole("spinbutton", { name: "Agent memory limit in GiB" }))
+      .toBeVisible();
   });
 });
