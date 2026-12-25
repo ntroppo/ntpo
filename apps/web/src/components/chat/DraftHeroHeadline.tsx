@@ -32,6 +32,7 @@ import {
 } from "~/sidebarProjectGrouping";
 import { useProjects } from "~/state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
+import { fleetPageEnvironmentsAtom } from "~/state/fleet";
 import { ProjectEnvironmentBadge } from "../ProjectEnvironmentBadge";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { isProjectPinShortcut, ProjectPinButton } from "../ProjectPinButton";
@@ -53,6 +54,9 @@ import { DraftHeroProjectHeading } from "./DraftHeroProjectHeading";
 import { resolveProjectSettings } from "@ntpo/shared/projectSettings";
 import { prefetchNtpoProjectFiles } from "~/lib/ntpoProjectFileDefaults";
 import { useResearchDraftTitle } from "~/research/shell/researchDraftTitle";
+import { useResearchLocale } from "~/research/i18n";
+import { useDeviceTerminalTabs } from "../fleet/deviceTerminalTabs";
+import { FriendlyChatHero, type FriendlyAgentDriver } from "./FriendlyChatHero";
 
 // Values of the two action rows that lead the picker; project rows use logical project keys.
 const NO_PROJECT_VALUE = "no-project";
@@ -83,9 +87,12 @@ export function DraftHeroHeadline({
   threadRef,
 }: DraftHeroHeadlineProps) {
   const gt = useGT();
+  const ko = useResearchLocale() === "ko";
+  const terminals = useDeviceTerminalTabs();
   const researchTitle = useResearchDraftTitle(threadRef);
   const projects = useProjects();
   const { environments } = useEnvironments();
+  const fleetEnvironments = useAtomValue(fleetPageEnvironmentsAtom);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const setLogicalProjectDraftThreadId = useComposerDraftStore(
@@ -410,6 +417,60 @@ export function DraftHeroHeadline({
             ? projectSelector
             : gt("Add a project to start");
   const showProject = isScratchDraft ? scratchWorkspaceRoot !== null : hasResolvedProject;
+  const activeDraftSelection = useComposerDraftStore((store) => {
+    if (!draftId) return undefined;
+    const composer = store.getComposerDraft(draftId);
+    const activeInstance = composer?.activeProvider;
+    return activeInstance ? composer.modelSelectionByProvider[activeInstance] : undefined;
+  });
+  const activeDriverHint = `${activeDraftSelection?.instanceId ?? ""} ${activeDraftSelection?.model ?? ""}`.toLowerCase();
+  const heroDriver: FriendlyAgentDriver = activeDriverHint.includes("claude")
+    ? "claudeAgent"
+    : activeDriverHint.includes("codex") || activeDriverHint.includes("gpt-")
+      ? "codex"
+      : null;
+  const activeEnv = activeProjectRef
+    ? environments.find((env) => env.environmentId === activeProjectRef.environmentId)
+    : undefined;
+  const activeFleetEnv = activeProjectRef
+    ? fleetEnvironments.find((env) => env.environmentId === activeProjectRef.environmentId)
+    : undefined;
+  const serverLabel = activeEnv?.label ?? null;
+  const serverConnected = activeEnv ? activeEnv.connection.phase === "connected" : true;
+  const sshAlias = activeFleetEnv?.sshAliases[0];
+  const openTerminal =
+    sshAlias && terminals && window.desktopBridge?.openDeviceTerminal
+      ? () =>
+          terminals.open({
+            target: { alias: sshAlias, mode: "shell" },
+            title: `${activeEnv?.label ?? sshAlias} · ${ko ? "터미널" : "Terminal"}`,
+          })
+      : undefined;
+  const useFriendlyHero =
+    !researchTitle && !globalAgent && (isScratchDraft || hasResolvedProject);
+
+  if (useFriendlyHero) {
+    return (
+      <FriendlyChatHero
+        driver={heroDriver}
+        ko={ko}
+        serverLabel={serverLabel}
+        serverConnected={serverConnected}
+        onPickStarter={
+          draftId
+            ? (prompt) => {
+                useComposerDraftStore.getState().setPrompt(draftId, prompt);
+                document.querySelector<HTMLElement>("[data-chat-composer-input], textarea")?.focus();
+              }
+            : undefined
+        }
+        onOpenTerminal={openTerminal}
+      >
+        {showProject && projectSelector}
+        {orStartWithoutProject}
+      </FriendlyChatHero>
+    );
+  }
 
   return (
     <DraftHeroProjectHeading title={title}>
