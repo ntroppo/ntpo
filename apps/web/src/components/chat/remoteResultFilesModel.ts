@@ -152,7 +152,10 @@ function* messagePaths(text: string): Generator<string> {
   }
 }
 
-/** Result files a turn changed, then the ones its message mentions, without repeats. */
+/**
+ * Result files a turn changed, then the ones its message mentions, without repeats.
+ * A changed `.json` is usually config such as `package.json`, so it needs a mention.
+ */
 export function extractRemoteResultFiles(input: {
   readonly messageText: string;
   readonly turnFiles?: ReadonlyArray<{ readonly path: string }> | undefined;
@@ -163,7 +166,8 @@ export function extractRemoteResultFiles(input: {
   const entries = new Map<string, RemoteResultFileEntry>();
   const add = (path: string, source: RemoteResultFileEntry["source"]) => {
     const entry = toEntry(path, cwd, source);
-    if (entry && !entries.has(entry.path)) entries.set(entry.path, entry);
+    if (!entry || (source === "turn" && entry.extension === ".json")) return;
+    if (!entries.has(entry.path)) entries.set(entry.path, entry);
   };
   for (const file of turnFiles) {
     if (entries.size >= maxFiles) break;

@@ -21,6 +21,7 @@ import { ProposedPlanCard } from "./ProposedPlanCard";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { McpAppFrame } from "./McpAppFrame";
 import { checkpointFileTotals } from "@ntpo/client-runtime/state/thread-checkpoints";
+import { RemoteResultFilesTray } from "./RemoteResultFilesTray";
 import { ReviewChangedFiles } from "./ReviewChangedFiles";
 import { ChangedFilesCard } from "./ChangedFilesTree";
 import { useFileContextMenuHandler } from "../../fileContextMenu";
@@ -114,6 +115,14 @@ function AssistantMessageTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             />
           </AssistantCitationSource>
         </div>
+        <RemoteResultFilesTray
+          messageText={messageText}
+          turnFiles={row.assistantTurnDiffSummary?.files}
+          cwd={ctx.markdownCwd}
+          threadRef={ctx.threadRef}
+          isStreaming={Boolean(row.message.streaming)}
+          onImageExpand={ctx.onImageExpand}
+        />
         {ctx.onOpenTurnDiff ? (
           <AssistantChangedFilesSection
             turnSummary={row.assistantTurnDiffSummary}

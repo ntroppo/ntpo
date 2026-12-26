@@ -27,6 +27,25 @@ describe("result files of a turn", () => {
     ]);
   });
 
+  it("lists a JSON file only when the message mentions it", () => {
+    const turnFiles = [
+      { path: "package.json" },
+      { path: "apps/web/TSCONFIG.JSON" },
+      { path: "out/metrics.json" },
+      { path: "out/steps.jsonl" },
+    ];
+    const listed = (messageText: string, maxFiles?: number) =>
+      extractRemoteResultFiles({ messageText, turnFiles, maxFiles }).map(
+        ({ path, source }) => `${source} ${path}`,
+      );
+    expect(listed("Done.")).toEqual(["turn out/steps.jsonl"]);
+    expect(listed("Saved `out/metrics.json`.")).toEqual([
+      "turn out/steps.jsonl",
+      "message out/metrics.json",
+    ]);
+    expect(listed("Done.", 1)).toEqual(["turn out/steps.jsonl"]);
+  });
+
   it("supports images, SVG, tables and logs, and nothing else", () => {
     const kinds = extractRemoteResultFiles({
       messageText:
