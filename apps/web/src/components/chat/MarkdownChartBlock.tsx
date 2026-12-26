@@ -13,6 +13,7 @@ import {
   lineSpecToBarSpec,
   parseChartSpec,
   type BarChartSpec,
+  type CompareChartSpec,
   type InlineChartSpec,
   type KpiChartSpec,
   type LineChartSpec,
@@ -327,6 +328,63 @@ function KpiGridCanvas({ spec }: { readonly spec: KpiChartSpec }) {
   );
 }
 
+function CompareChartCanvas({
+  spec,
+  ko,
+}: {
+  readonly spec: CompareChartSpec;
+  readonly ko: boolean;
+}) {
+  const itemKeys = makeStableKeys(spec.items.map((item) => item.label));
+  return (
+    <div data-chart-kind="compare" className="space-y-2.5">
+      <div className="grid grid-cols-12 gap-2 border-b border-border/60 pb-1.5 text-xs font-medium text-muted-foreground">
+        <span className="col-span-4">{ko ? "항목" : "Metric"}</span>
+        <span className="col-span-3 text-right">{spec.beforeLabel ?? (ko ? "이전" : "Before")}</span>
+        <span className="col-span-3 text-right">{spec.afterLabel ?? (ko ? "개선" : "After")}</span>
+        <span className="col-span-2 text-right">{ko ? "변화" : "Delta"}</span>
+      </div>
+      <div className="divide-y divide-border/50">
+        {spec.items.map((item, idx) => (
+          <div
+            key={itemKeys[idx]}
+            className="grid grid-cols-12 items-center gap-2 py-2 text-sm"
+          >
+            <span className="col-span-4 min-w-0 truncate text-foreground">{item.label}</span>
+            <span className="col-span-3 text-right text-muted-foreground tabular-nums">
+              {item.before}
+            </span>
+            <span className="col-span-3 text-right font-semibold text-foreground tabular-nums">
+              {item.after}
+            </span>
+            <span className="col-span-2 flex justify-end">
+              {item.delta ? (
+                <span
+                  className={cn(
+                    "rounded-full px-1.5 py-0.5 text-xs font-medium tabular-nums",
+                    item.tone === "positive"
+                      ? "bg-success/12 text-success"
+                      : item.tone === "negative"
+                        ? "bg-destructive/12 text-destructive"
+                        : "bg-muted text-muted-foreground",
+                  )}
+                >
+                  {item.delta}
+                </span>
+              ) : null}
+            </span>
+          </div>
+        ))}
+      </div>
+      {spec.summary ? (
+        <p className="border-t border-border/50 pt-2 text-reading text-muted-foreground break-keep">
+          {spec.summary}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function InlineChartView({
   spec,
   showExport = true,
@@ -414,6 +472,8 @@ export function InlineChartView({
         <BarChartCanvas spec={activeSpec} />
       ) : activeSpec.kind === "line" ? (
         <LineChartCanvas spec={activeSpec} ko={ko} />
+      ) : activeSpec.kind === "compare" ? (
+        <CompareChartCanvas spec={activeSpec} ko={ko} />
       ) : (
         <KpiGridCanvas spec={activeSpec} />
       )}

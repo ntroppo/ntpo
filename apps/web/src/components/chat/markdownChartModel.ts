@@ -43,7 +43,25 @@ export interface KpiChartSpec {
   readonly items: ReadonlyArray<KpiChartItem>;
 }
 
-export type InlineChartSpec = BarChartSpec | LineChartSpec | KpiChartSpec;
+export interface CompareChartItem {
+  readonly label: string;
+  readonly before: string;
+  readonly after: string;
+  readonly delta?: string | undefined;
+  readonly tone?: KpiTone | undefined;
+}
+
+export interface CompareChartSpec {
+  readonly kind: "compare";
+  readonly title?: string | undefined;
+  readonly subtitle?: string | undefined;
+  readonly beforeLabel?: string | undefined;
+  readonly afterLabel?: string | undefined;
+  readonly summary?: string | undefined;
+  readonly items: ReadonlyArray<CompareChartItem>;
+}
+
+export type InlineChartSpec = BarChartSpec | LineChartSpec | KpiChartSpec | CompareChartSpec;
 
 const MAX_POINTS = 50;
 const MAX_SERIES = 6;
@@ -216,6 +234,51 @@ function parseKpiSpec(obj: Record<string, unknown>): KpiChartSpec | null {
   };
 }
 
+function parseCompareValue(raw: unknown): string | undefined {
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return formatCompactNumber(raw);
+  }
+  return asTrimmedString(raw, 48);
+}
+
+function parseCompareSpec(obj: Record<string, unknown>): CompareChartSpec | null {
+  const rawItems = Array.isArray(obj.items)
+    ? obj.items
+    : Array.isArray(obj.rows)
+      ? obj.rows
+      : null;
+  if (!rawItems || rawItems.length === 0 || rawItems.length > 20) return null;
+
+  const items: CompareChartItem[] = [];
+  for (const entry of rawItems) {
+    const row = asRecord(entry);
+    if (!row) return null;
+    const label = asTrimmedString(row.label ?? row.metric ?? row.name);
+    const before = parseCompareValue(row.before);
+    const after = parseCompareValue(row.after);
+    if (!label || !before || !after) return null;
+    const delta = asTrimmedString(row.delta, 32);
+    const tone = asKpiTone(row.tone) ?? inferKpiTone(delta);
+    items.push({
+      label,
+      before,
+      after,
+      ...(delta !== undefined ? { delta } : {}),
+      tone,
+    });
+  }
+
+  return {
+    kind: "compare",
+    ...(asTrimmedString(obj.title) ? { title: asTrimmedString(obj.title) } : {}),
+    ...(asTrimmedString(obj.subtitle, 140) ? { subtitle: asTrimmedString(obj.subtitle, 140) } : {}),
+    ...(asTrimmedString(obj.beforeLabel, 32) ? { beforeLabel: asTrimmedString(obj.beforeLabel, 32) } : {}),
+    ...(asTrimmedString(obj.afterLabel, 32) ? { afterLabel: asTrimmedString(obj.afterLabel, 32) } : {}),
+    ...(asTrimmedString(obj.summary, 240) ? { summary: asTrimmedString(obj.summary, 240) } : {}),
+    items,
+  };
+}
+
 export function parseChartSpec(raw: string): InlineChartSpec | null {
   const trimmed = raw.trim();
   if (trimmed.length === 0) return null;
@@ -232,6 +295,7 @@ export function parseChartSpec(raw: string): InlineChartSpec | null {
   if (declared === "bar") return parseBarSpec(obj);
   if (declared === "line") return parseLineSpec(obj);
   if (declared === "kpi" || declared === "metrics") return parseKpiSpec(obj);
+  if (declared === "compare" || declared === "comparison") return parseCompareSpec(obj);
 
   if (Array.isArray(obj.metrics)) return parseKpiSpec(obj);
   if (Array.isArray(obj.series) && Array.isArray(obj.labels)) return parseLineSpec(obj);
@@ -526,6 +590,41 @@ export function buildChartSvgMarkup(spec: InlineChartSpec): string {
       .join("");
 
     return `${renderSvgHeader(width, height, spec.title, spec.subtitle)}${grid}${lines}${xLabels}${legend}</svg>`;
+  }
+
+  if (spec.kind === "compare") {
+    const width = 640;
+    const headerHeight = spec.title || spec.subtitle ? 72 : 24;
+    const colHeaderHeight = 24;
+    const rowHeight = 36;
+    const summaryHeight = spec.summary ? 36 : 0;
+    const height = headerHeight + colHeaderHeight + spec.items.length * rowHeight + summaryHeight + 20;
+    const colHeaders = [
+      `<text x="24" y="${headerHeight + 14}" font-size="11" fill="#64748b">Metric</text>`,
+      `<text x="250" y="${headerHeight + 14}" font-size="11" fill="#64748b">${escapeXml(spec.beforeLabel ?? "Before")}</text>`,
+      `<text x="390" y="${headerHeight + 14}" font-size="11" fill="#64748b">${escapeXml(spec.afterLabel ?? "After")}</text>`,
+      `<line x1="24" y1="${headerHeight + 22}" x2="${width - 24}" y2="${headerHeight + 22}" stroke="#e2e8f0"/>`,
+    ].join("");
+    const rows = spec.items
+      .map((item, idx) => {
+        const y = headerHeight + colHeaderHeight + idx * rowHeight;
+        const deltaColor =
+          item.tone === "positive" ? "#0f766e" : item.tone === "negative" ? "#dc2626" : "#64748b";
+        return [
+          `<text x="24" y="${y + 22}" font-size="13" fill="#0f172a">${escapeXml(item.label)}</text>`,
+          `<text x="250" y="${y + 22}" font-size="13" fill="#64748b">${escapeXml(item.before)}</text>`,
+          `<text x="390" y="${y + 22}" font-size="13" font-weight="600" fill="#0f172a">${escapeXml(item.after)}</text>`,
+          item.delta
+            ? `<text x="530" y="${y + 22}" font-size="12" font-weight="600" fill="${deltaColor}">${escapeXml(item.delta)}</text>`
+            : "",
+          `<line x1="24" y1="${y + rowHeight}" x2="${width - 24}" y2="${y + rowHeight}" stroke="#f1f5f9"/>`,
+        ].join("");
+      })
+      .join("");
+    const summaryMarkup = spec.summary
+      ? `<text x="24" y="${headerHeight + colHeaderHeight + spec.items.length * rowHeight + 24}" font-size="12" fill="#475569">${escapeXml(spec.summary)}</text>`
+      : "";
+    return `${renderSvgHeader(width, height, spec.title, spec.subtitle)}${colHeaders}${rows}${summaryMarkup}</svg>`;
   }
 
   const width = 640;

@@ -62,6 +62,7 @@ export const SETTINGS_ACCESS = {
   ntpoBotResultsOnly: person("A person chooses which bot events appear in device notifications."),
   channelAutoPlacement: agent,
   responseStreamingMode: agent,
+  chatVisualizationMode: agent,
   enableProviderUpdateChecks: agent,
   keepAwakeWhileAgentsWork: person("A person controls whether this machine is allowed to sleep."),
   continueThreadsAfterServerUpdate: agent,

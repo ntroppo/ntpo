@@ -10,6 +10,7 @@ import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import {
   buildCodexAdditionalContext,
   buildCodexDevelopmentContext,
+  buildCodexVisualizationContext,
 } from "../../provider/CodexDeveloperInstructions.ts";
 import { codexDefaultReasoningEffortOverride } from "../../provider/CodexProvider.ts";
 import { CUA_DEFERRED_NOTE, RESTART_RELOAD_NOTE } from "./codexThreadStatuses.ts";
@@ -189,8 +190,10 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     const restartContext = input.reloadedAfterRestart
       ? { ntpo_restart_reload: { kind: "application" as const, value: RESTART_RELOAD_NOTE } }
       : {};
+    const visualizationContext = buildCodexVisualizationContext(input.chatVisualizationMode);
     const additionalContext = {
       ...ntpoContext,
+      ...visualizationContext,
       ...deferredContext,
       ...restartContext,
       ...appContext,

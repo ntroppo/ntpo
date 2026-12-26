@@ -160,6 +160,7 @@ import {
   type MarkdownSourceProps,
 } from "./chat/markdownSourceProps";
 import { MarkdownChartBlock } from "./chat/MarkdownChartBlock";
+import { MarkdownSvgBlock } from "./chat/MarkdownSvgBlock";
 import { MarkdownMermaidCodeBlock } from "./chat/MarkdownMermaidCodeBlock";
 import { MarkdownTable } from "./chat/MarkdownTable";
 import { MarkdownDetails } from "./chat/MarkdownDetails";
@@ -1345,7 +1346,12 @@ const CHAT_MARKDOWN_COMPONENTS = {
         </MarkdownMermaidCodeBlock>
       );
     }
-    if (language === "ntpo-chart" || language === "chart" || language === "ntpo-metrics") {
+    if (
+      language === "ntpo-chart" ||
+      language === "chart" ||
+      language === "ntpo-metrics" ||
+      language === "ntpo-compare"
+    ) {
       return (
         <MarkdownChartBlock
           code={codeBlock.code}
@@ -1356,6 +1362,19 @@ const CHAT_MARKDOWN_COMPONENTS = {
         >
           {highlightedCode}
         </MarkdownChartBlock>
+      );
+    }
+    if (language === "ntpo-svg" || language === "svg") {
+      return (
+        <MarkdownSvgBlock
+          code={codeBlock.code}
+          language={language}
+          fenceTitle={fenceTitle}
+          theme={resolvedTheme}
+          isStreaming={isStreaming && !isClosedCodeFence(node, text, codeBlock.code)}
+        >
+          {highlightedCode}
+        </MarkdownSvgBlock>
       );
     }
     return (

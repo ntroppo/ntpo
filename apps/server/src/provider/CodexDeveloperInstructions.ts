@@ -9,6 +9,8 @@ import {
   ntpoBrowserInstructions,
   ntpoOrchestrationSections,
 } from "@ntpo/provider-core/server/orchestrationInstructions";
+import type { ChatVisualizationMode } from "@ntpo/contracts/settings";
+import { buildChatVisualizationInstructions } from "@ntpo/provider-core/server/chatVisualizationInstructions";
 import { NTPO_DEVELOPMENT_INSTRUCTIONS } from "@ntpo/provider-core/server/developmentInstructions";
 
 /** Codex silently truncates additionalContext values over 1,000 tokens, counted as UTF-8 bytes / 4. */
@@ -50,6 +52,14 @@ export function buildCodexDevelopmentContext(): Record<
   V2TurnStartParams__AdditionalContextEntry
 > {
   return { ntpo_code_development: { kind: "application", value: NTPO_DEVELOPMENT_INSTRUCTIONS } };
+}
+
+export function buildCodexVisualizationContext(
+  mode?: ChatVisualizationMode | undefined,
+): Record<string, V2TurnStartParams__AdditionalContextEntry> {
+  if (mode === undefined) return {};
+  const value = buildChatVisualizationInstructions(mode);
+  return value === null ? {} : { ntpo_code_visualization: { kind: "application", value } };
 }
 
 export interface CodexRuntimeInfo {

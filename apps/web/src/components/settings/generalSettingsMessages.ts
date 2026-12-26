@@ -1,6 +1,7 @@
 import { msg } from "gt-react";
 import { IDLE_COMPACTION_MODES } from "@ntpo/contracts/settings";
 import type {
+  ChatVisualizationMode,
   IdleCompactionMode,
   QuitConfirmationMode,
   ResponseStreamingMode,
@@ -15,6 +16,18 @@ export const RESPONSE_STREAMING_MODE_LABELS: Record<ResponseStreamingMode, strin
 export const RESPONSE_STREAMING_MODE_DESCRIPTIONS: Record<ResponseStreamingMode, string> = {
   turn: msg("Text appears once the agent finishes its turn."),
   paragraph: msg("Each paragraph or code block appears as soon as it is complete."),
+};
+
+export const CHAT_VISUALIZATION_MODE_LABELS: Record<ChatVisualizationMode, string> = {
+  off: msg("Off"),
+  smart: msg("Smart"),
+  report: msg("Report"),
+};
+
+export const CHAT_VISUALIZATION_MODE_DESCRIPTIONS: Record<ChatVisualizationMode, string> = {
+  off: msg("Reply with text and tables only; use the table chart toggle when needed."),
+  smart: msg("Add KPI strips, charts, Before/After cards, Mermaid, or SVG diagrams when they clarify comparisons or flows."),
+  report: msg("Structure experiments, benchmarks, and analyses as compact visual reports with charts and diagrams."),
 };
 
 export const SIDEBAR_PROJECT_SORT_ORDER_LABELS: Record<SidebarProjectSortOrder, string> = {

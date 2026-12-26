@@ -485,6 +485,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["output token paragraph buffered wait turn legacy"],
   },
   {
+    id: "chat-visualization",
+    title: msg("Auto visualization"),
+    to: "/settings/general",
+    scope: "project-defaults",
+    searchTerms: [
+      "chart graph diagram svg kpi mermaid visual compare before after 자동 시각화 차트",
+    ],
+  },
+  {
     id: "hide-whitespace-changes",
     title: msg("Hide whitespace changes"),
     to: "/settings/general",

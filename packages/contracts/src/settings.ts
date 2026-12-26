@@ -964,6 +964,9 @@ export interface BranchNamingOptions {
 export const ResponseStreamingMode = Schema.Literals(["turn", "paragraph"]);
 export type ResponseStreamingMode = typeof ResponseStreamingMode.Type;
 
+export const ChatVisualizationMode = Schema.Literals(["off", "smart", "report"]);
+export type ChatVisualizationMode = typeof ChatVisualizationMode.Type;
+
 export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "agentWorkspaceAccess",
   "agentTerminalAccess",
@@ -995,6 +998,7 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "continueThreadsAfterServerUpdate",
   "codexTurnsSurviveServerStop",
   "responseStreamingMode",
+  "chatVisualizationMode",
   "standingInstructions",
 ] as const;
 export type ProjectScopedServerSettingKey = (typeof PROJECT_SCOPED_SERVER_SETTING_KEYS)[number];
@@ -1037,6 +1041,7 @@ export const ProjectSettingsOverrides = Schema.Struct({
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),
   ...Restart.RestartSettingsPatchFields,
   responseStreamingMode: Schema.optionalKey(ResponseStreamingMode),
+  chatVisualizationMode: Schema.optionalKey(ChatVisualizationMode),
   standingInstructions: Schema.optionalKey(StandingInstructions),
   providerInstances: Schema.optionalKey(
     Schema.Record(ProviderInstanceId, ProjectProviderInstanceOverride),
@@ -1197,6 +1202,9 @@ export const ServerSettings = Schema.Struct({
   ),
   responseStreamingMode: ResponseStreamingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("paragraph" as const)),
+  ),
+  chatVisualizationMode: ChatVisualizationMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed("smart" as const)),
   ),
   enableProviderUpdateChecks: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
@@ -1628,6 +1636,7 @@ const ServerSettingsPatchFields = Schema.Struct({
   ...NtpoBotSettingsPatchFields,
   channelAutoPlacement: Schema.optionalKey(Schema.Boolean),
   responseStreamingMode: Schema.optionalKey(ResponseStreamingMode),
+  chatVisualizationMode: Schema.optionalKey(ChatVisualizationMode),
   enableProviderUpdateChecks: Schema.optionalKey(Schema.Boolean),
   keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
   ...Restart.RestartSettingsPatchFields,

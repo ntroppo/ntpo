@@ -1,4 +1,5 @@
 import { commandOperations, fileOperations } from "../../research/ResearchApprovalOperations.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import { makeCodexThreadTitle } from "./CodexThreadTitle.ts";
 import { brokenRuntimeError } from "../../provider/providerCompatibility.ts";
 import {
@@ -641,6 +642,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   const derivedCache = yield* MemoryDerivedCache.MemoryDerivedCache;
   const survivors = yield* Effect.serviceOption(CodexSurvivors.CodexSurvivors);
   const detached = yield* Effect.serviceOption(CodexDetachedAppServers);
+  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const memorySnapshots = Option.getOrUndefined(
     yield* Effect.serviceOption(MemorySnapshot.MemorySnapshot),
@@ -6322,6 +6324,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             }
             const offeredModels =
               adapterOptions.offeredModels === undefined ? [] : yield* adapterOptions.offeredModels;
+            const chatVisualizationMode = Option.isSome(serverSettings)
+              ? yield* serverSettings.value.getSettings.pipe(
+                  Effect.map((settings) => settings.chatVisualizationMode),
+                  Effect.orElseSucceed(() => "smart" as const),
+                )
+              : undefined;
             const turnStartParams = yield* buildCodexTurnStartParams({
               nativeThreadId: threadId,
               codexInput,
@@ -6336,6 +6344,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               reloadedAfterRestart: restartNotices.has(threadId),
               subscriptionSharing: adapterOptions.resolveRuntime !== undefined,
               cyberAccess: codexCyberAccess(offeredModels, turnInput.modelSelection.model),
+              ...(chatVisualizationMode === undefined ? {} : { chatVisualizationMode }),
               ...(turnInput.appContext === undefined ? {} : { appContext: turnInput.appContext }),
             });
             const prepareMemory = memoryDelivery.prepare(

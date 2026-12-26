@@ -12,6 +12,7 @@ import { describe, it } from "vite-plus/test";
 import {
   buildCodexAdditionalContext,
   buildCodexDevelopmentContext,
+  buildCodexVisualizationContext,
   CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES,
 } from "./CodexDeveloperInstructions.ts";
 
@@ -156,6 +157,23 @@ describe("buildCodexAdditionalContext", () => {
       kind: "application",
       value: NTPO_DEVELOPMENT_INSTRUCTIONS,
     });
+  });
+
+  it("emits visualization context only for smart and report modes within the byte cap", () => {
+    NodeAssert.deepEqual(buildCodexVisualizationContext(undefined), {});
+    NodeAssert.deepEqual(buildCodexVisualizationContext("off"), {});
+    const smart = buildCodexVisualizationContext("smart");
+    const report = buildCodexVisualizationContext("report");
+    NodeAssert.equal(smart.ntpo_code_visualization?.kind, "application");
+    NodeAssert.equal(report.ntpo_code_visualization?.kind, "application");
+    NodeAssert.ok(
+      Buffer.byteLength(smart.ntpo_code_visualization?.value ?? "", "utf8") <
+        CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES,
+    );
+    NodeAssert.ok(
+      Buffer.byteLength(report.ntpo_code_visualization?.value ?? "", "utf8") <
+        CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES,
+    );
   });
 
   it("names only tools and paths the NTPO registry has", () => {

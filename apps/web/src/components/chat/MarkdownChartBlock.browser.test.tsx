@@ -178,3 +178,36 @@ it("adds 1-click chart toggle only for numeric tables", async () => {
   );
   await expect.element(page.getByRole("button", { name: "차트로 보기" })).not.toBeInTheDocument();
 });
+
+it("renders Before/After compare card with deltas and summary", async () => {
+  using _locale = withKoreanLocale();
+  const code = JSON.stringify({
+    type: "compare",
+    title: "최적화 전후 비교",
+    beforeLabel: "기존",
+    afterLabel: "개선",
+    items: [
+      { label: "p95 지연", before: "142ms", after: "61ms", delta: "-57%", tone: "positive" },
+      { label: "정확도", before: "91.8%", after: "92.3%", delta: "+0.5%p", tone: "positive" },
+    ],
+    summary: "정확도를 유지하면서 지연 시간을 절반 이상 줄였어요.",
+  });
+
+  await using screen = await render(
+    <MarkdownChartBlock
+      code={code}
+      language="ntpo-compare"
+      fenceTitle={null}
+      theme="dark"
+      isStreaming={false}
+    >
+      <pre>{code}</pre>
+    </MarkdownChartBlock>,
+  );
+
+  await expect.element(screen.getByText("최적화 전후 비교")).toBeVisible();
+  await expect.element(screen.getByText("142ms")).toBeVisible();
+  await expect.element(screen.getByText("61ms")).toBeVisible();
+  await expect.element(screen.getByText("-57%")).toBeVisible();
+  await expect.element(screen.getByText("정확도를 유지하면서 지연 시간을 절반 이상 줄였어요.")).toBeVisible();
+});

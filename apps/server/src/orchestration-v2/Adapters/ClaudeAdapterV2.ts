@@ -349,6 +349,8 @@ import {
   NTPO_CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS,
   NTPO_ORCHESTRATION_INSTRUCTIONS,
 } from "@ntpo/provider-core/server/orchestrationInstructions";
+import type { ChatVisualizationMode } from "@ntpo/contracts/settings";
+import { buildChatVisualizationInstructions } from "@ntpo/provider-core/server/chatVisualizationInstructions";
 import { NTPO_DEVELOPMENT_INSTRUCTIONS } from "@ntpo/provider-core/server/developmentInstructions";
 import * as ClaudeRuntimeSkills from "./ClaudeRuntimeSkills.ts";
 import {
@@ -581,6 +583,7 @@ export function makeClaudeQueryOptions(input: {
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
+  readonly chatVisualizationMode?: ChatVisualizationMode;
   readonly flagEnvironment?: Readonly<Record<string, string>>;
   readonly toolSearchOverride?: "true";
 }): ClaudeAgentSdkQueryOptions {
@@ -597,9 +600,14 @@ export function makeClaudeQueryOptions(input: {
   } = input.settings === undefined
     ? {}
     : parseCliArgs(input.settings.launchArgs, claudeLaunchArgParseOptions).flags;
+  const visualizationInstructions =
+    input.chatVisualizationMode === undefined
+      ? null
+      : buildChatVisualizationInstructions(input.chatVisualizationMode);
   const launchAppendSystemPrompt = [
     input.appendSystemPromptFileText?.replace(/\r?\n$/, ""),
     launchArgAppendSystemPrompt,
+    visualizationInstructions,
   ].filter((text): text is string => typeof text === "string" && text.length > 0);
   const requestThinkingSummaries =
     compiledSelection.settings.alwaysThinkingEnabled !== false &&
@@ -8714,6 +8722,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           );
           const appendSystemPromptFileText = yield* Effect.fromResult(appendResult);
           const launchArgSettings = yield* Effect.fromResult(settingsResult);
+          const chatVisualizationMode = Option.isSome(serverSettings)
+            ? yield* serverSettings.value.getSettings.pipe(
+                Effect.map((settings) => settings.chatVisualizationMode),
+                Effect.orElseSucceed(() => "smart" as const),
+              )
+            : undefined;
           const catalog = yield* routeModelCatalog(
             modelCatalog,
             cwd,
@@ -8814,6 +8828,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ],
             supportedDialogKinds: ["resume_return"],
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
+            ...(chatVisualizationMode === undefined ? {} : { chatVisualizationMode }),
             flagEnvironment: openedSubagentPolicy.environment,
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
           });

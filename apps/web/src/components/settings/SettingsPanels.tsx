@@ -10,7 +10,11 @@ import {
   globalIdleCompaction,
   type SidebarProjectGroupingMode,
 } from "@ntpo/contracts";
-import { DEFAULT_UNIFIED_SETTINGS, type ResponseStreamingMode } from "@ntpo/contracts/settings";
+import {
+  DEFAULT_UNIFIED_SETTINGS,
+  type ChatVisualizationMode,
+  type ResponseStreamingMode,
+} from "@ntpo/contracts/settings";
 import { AboutVersionTitle } from "./AboutVersionTitle";
 import { OptionalWorkspaceModulesSection } from "./BetaSettingsPanel";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
@@ -50,6 +54,8 @@ import { ComposerSettingsSection } from "./ComposerSettingsSection";
 import { DiffSettingsSection } from "./DiffSettingsSection";
 import { AboutVersionSection } from "./AboutVersionSection";
 import {
+  CHAT_VISUALIZATION_MODE_DESCRIPTIONS,
+  CHAT_VISUALIZATION_MODE_LABELS,
   RESPONSE_STREAMING_MODE_LABELS,
   RESPONSE_STREAMING_MODE_DESCRIPTIONS,
   TIMESTAMP_FORMAT_LABELS,
@@ -66,6 +72,7 @@ export function GeneralSettingsPanel() {
   const { targets } = useSettingsScope();
   const idleCompaction = scopedIdleCompaction(targets.length > 0 ? targets : [{ settings }]);
   const mixedResponseStreamingMode = useScopedSettingsMixed(["responseStreamingMode"]);
+  const mixedChatVisualizationMode = useScopedSettingsMixed(["chatVisualizationMode"]);
   const lastEnabledProjectGroupingMode = useRef<SidebarProjectGroupingMode>(
     readLastEnabledProjectGroupingMode(),
   );
@@ -196,6 +203,53 @@ export function GeneralSettingsPanel() {
                 </SelectItem>
                 <SelectItem hideIndicator value="paragraph">
                   {m(RESPONSE_STREAMING_MODE_LABELS.paragraph)}
+                </SelectItem>
+              </SelectPopup>
+            </Select>
+          }
+        />
+        <SettingsRow
+          serverScoped
+          settingKeys={["chatVisualizationMode"]}
+          {...setting("chat-visualization")}
+          description={m(CHAT_VISUALIZATION_MODE_DESCRIPTIONS[settings.chatVisualizationMode])}
+          resetAction={
+            settings.chatVisualizationMode !== DEFAULT_UNIFIED_SETTINGS.chatVisualizationMode ? (
+              <SettingResetButton
+                label={gt("auto visualization")}
+                onClick={() =>
+                  updateSettings({
+                    chatVisualizationMode: DEFAULT_UNIFIED_SETTINGS.chatVisualizationMode,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Select
+              value={mixedChatVisualizationMode ? null : settings.chatVisualizationMode}
+              onValueChange={(value) => {
+                if (value === "off" || value === "smart" || value === "report") {
+                  updateSettings({ chatVisualizationMode: value });
+                }
+              }}
+            >
+              <SelectTrigger variant="soft" aria-label={gt("Auto visualization")}>
+                <SelectValue>
+                  {(value: ChatVisualizationMode | null) =>
+                    value === null ? gt("Mixed") : m(CHAT_VISUALIZATION_MODE_LABELS[value])
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                <SelectItem hideIndicator value="off">
+                  {m(CHAT_VISUALIZATION_MODE_LABELS.off)}
+                </SelectItem>
+                <SelectItem hideIndicator value="smart">
+                  {m(CHAT_VISUALIZATION_MODE_LABELS.smart)}
+                </SelectItem>
+                <SelectItem hideIndicator value="report">
+                  {m(CHAT_VISUALIZATION_MODE_LABELS.report)}
                 </SelectItem>
               </SelectPopup>
             </Select>
@@ -482,6 +536,53 @@ export function GeneralSettingsPanel() {
                     {m(idleCompactionLabel(mode.value))}
                   </SelectItem>
                 ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
+        <SettingsRow
+          serverScoped
+          settingKeys={["chatVisualizationMode"]}
+          {...setting("chat-visualization")}
+          description={m(CHAT_VISUALIZATION_MODE_DESCRIPTIONS[settings.chatVisualizationMode])}
+          resetAction={
+            settings.chatVisualizationMode !== DEFAULT_UNIFIED_SETTINGS.chatVisualizationMode ? (
+              <SettingResetButton
+                label={gt("auto visualization")}
+                onClick={() =>
+                  updateSettings({
+                    chatVisualizationMode: DEFAULT_UNIFIED_SETTINGS.chatVisualizationMode,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Select
+              value={mixedChatVisualizationMode ? null : settings.chatVisualizationMode}
+              onValueChange={(value) => {
+                if (value === "off" || value === "smart" || value === "report") {
+                  updateSettings({ chatVisualizationMode: value });
+                }
+              }}
+            >
+              <SelectTrigger variant="soft" aria-label={gt("Auto visualization")}>
+                <SelectValue>
+                  {(value: ChatVisualizationMode | null) =>
+                    value === null ? gt("Mixed") : m(CHAT_VISUALIZATION_MODE_LABELS[value])
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                <SelectItem hideIndicator value="off">
+                  {m(CHAT_VISUALIZATION_MODE_LABELS.off)}
+                </SelectItem>
+                <SelectItem hideIndicator value="smart">
+                  {m(CHAT_VISUALIZATION_MODE_LABELS.smart)}
+                </SelectItem>
+                <SelectItem hideIndicator value="report">
+                  {m(CHAT_VISUALIZATION_MODE_LABELS.report)}
+                </SelectItem>
               </SelectPopup>
             </Select>
           }

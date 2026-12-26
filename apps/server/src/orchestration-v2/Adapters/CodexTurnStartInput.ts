@@ -1,4 +1,5 @@
 import type { ModelSelection, ServerProviderModel } from "@ntpo/contracts";
+import type { ChatVisualizationMode } from "@ntpo/contracts/settings";
 import type * as ProviderAdapter from "@ntpo/provider-core/server/ProviderAdapter";
 import type * as CodexSchema from "effect-codex-app-server/schema";
 
@@ -29,4 +30,5 @@ export interface CodexTurnStartInput {
   readonly configuredReasoningSummary?: CodexSchema.V2TurnStartParams__ReasoningSummary;
   /** Set only for a model that offers Cyber Access; custom models never do. */
   readonly cyberAccess?: { readonly defaultProgram: string | undefined } | undefined;
+  readonly chatVisualizationMode?: ChatVisualizationMode | undefined;
 }

@@ -56,6 +56,25 @@ describe("parseChartSpec", () => {
         { label: "Latency", value: "84ms", delta: "-30%", tone: "negative" },
       ],
     });
+
+    const compare = parseChartSpec(
+      JSON.stringify({
+        type: "compare",
+        title: "Before / After",
+        beforeLabel: "Baseline",
+        afterLabel: "Optimized",
+        items: [{ label: "p95", before: "142ms", after: "61ms", delta: "-57%", tone: "positive" }],
+        summary: "Cut latency in half.",
+      }),
+    );
+    expect(compare).toEqual({
+      kind: "compare",
+      title: "Before / After",
+      beforeLabel: "Baseline",
+      afterLabel: "Optimized",
+      items: [{ label: "p95", before: "142ms", after: "61ms", delta: "-57%", tone: "positive" }],
+      summary: "Cut latency in half.",
+    });
   });
 
   it("rejects invalid JSON, non-finite numbers, and oversized series", () => {
