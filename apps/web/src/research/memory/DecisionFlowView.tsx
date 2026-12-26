@@ -90,8 +90,8 @@ function DecisionStep({
             </div>
           ))}
         </dl>
-        {/* Without an action the sentence only repeats the outcome, the note or the verdict. */}
-        {node.action ? (
+        {/* With both recorded, the row above already reads as action → outcome. */}
+        {node.action && !node.outcome ? (
           <p className="text-sm wrap-anywhere text-muted-foreground">
             {describeDecisionOutcome(node, ko)}
           </p>

@@ -84,9 +84,11 @@ it("reads the records as a decision flow, oldest first, narrowed by the verdict 
   expect(headings()).toEqual([success.title, failure.title, hold.title]);
   await expect.element(steps.nth(0)).toMatchTextContent(/^#1/);
   await expect.element(steps.nth(2)).toMatchTextContent(/^#3/);
+  await expect.element(steps.nth(1).getByText("batch 256 → 512", { exact: true })).toBeVisible();
   await expect
-    .element(steps.nth(1).getByText("batch 256 → 512 → 메모리 부족으로 중단"))
+    .element(steps.nth(1).getByText("메모리 부족으로 중단", { exact: true }))
     .toBeVisible();
+  await expect.element(steps.nth(1).getByText(/512 → 메모리/)).not.toBeInTheDocument();
   await expect.element(steps.nth(1).getByText("256을 넘기지 않기")).toBeVisible();
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(360);
   await captureBoard("decision-flow-360");

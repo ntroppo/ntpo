@@ -11,8 +11,9 @@ import { useFilesystemReadAccess } from "~/state/filesystem";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { WorkspaceMutationIdContext } from "./ChatMarkdownMedia";
+import { CsvExplorerChart } from "./CsvExplorerChart";
+import { detectCsvExplorerColumns } from "./csvExplorerModel";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
-import { InlineChartView } from "./InlineChartView";
 import { ResultImage, ResultLog, ResultSvg, ResultTable } from "./RemoteResultFileBodies";
 import { loadRemoteTextPreview, type RemoteTextPreviewResult } from "./remoteResultFileFetch";
 import { parseDelimitedResultPreview, type RemoteResultFileEntry } from "./remoteResultFilesModel";
@@ -94,7 +95,7 @@ function PreviewPanel({
     file.kind === "table" && loaded?.kind === "text"
       ? parseDelimitedResultPreview(loaded.text, file.extension === ".tsv" ? "\t" : ",")
       : null;
-  const chartSpec = table?.chartSpec ?? null;
+  const canChart = table !== null && detectCsvExplorerColumns(table).yCandidates.length > 0;
 
   const retry = () => {
     setRetrying(true);
@@ -214,8 +215,8 @@ function PreviewPanel({
       );
     if (table === null)
       return <ResultLog name={file.name} text={loaded.text} partial={loaded.truncated} ko={ko} />;
-    return showChart && chartSpec ? (
-      <InlineChartView spec={chartSpec} />
+    return showChart && canChart ? (
+      <CsvExplorerChart name={file.name} table={table} threadRef={threadRef} ko={ko} />
     ) : (
       <ResultTable
         name={file.name}
@@ -242,7 +243,7 @@ function PreviewPanel({
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-1">
-          {chartSpec ? (
+          {canChart ? (
             <TableViewToggle showChart={showChart} onChange={setShowChart} ko={ko} />
           ) : null}
           <Button

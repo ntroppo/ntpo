@@ -137,6 +137,64 @@ it("shows a CSV as a table or a chart, and saves it from the preview or the chip
   await vi.waitFor(() => expect(state.saved).toEqual(["eval_metrics.csv", "eval_metrics.csv"]));
 });
 
+it("explores a CSV by its columns and chart type", async () => {
+  using _state = setup({
+    "runs/eval_metrics.csv": file(
+      "epoch,val_loss,accuracy,lr,f1,note\n1,0.89,71.5,3e-4,0.6,a\n2,0.5,80.25,2e-4,0.7,b\n3,0.34,88,1e-4,0.8,c\n",
+    ),
+  });
+  await using screen = await render(tray());
+  const kind = () =>
+    screen.container.querySelector("[data-chart-kind]")?.getAttribute("data-chart-kind");
+  const stats = page.getByRole("list", { name: "열 요약" });
+
+  await chip("eval_metrics.csv").click();
+  await chip("차트").click();
+  const xAxis = page.getByRole("combobox", { name: "X축 열" });
+  await expect.element(xAxis).toMatchTextContent("epoch");
+  await expect.element(chip("val_loss")).toHaveAttribute("aria-pressed", "true");
+  await expect.element(chip("accuracy")).toHaveAttribute("aria-pressed", "true");
+  await expect.element(chip("epoch")).not.toBeInTheDocument();
+  await expect.element(chip("note")).not.toBeInTheDocument();
+  await expect
+    .element(stats.getByText("val_loss: 최소 0.34 · 최대 0.89 · 변화 -61.8%"))
+    .toBeVisible();
+  await expect.element(chip("보고서에 고정")).toBeVisible();
+
+  await chip("accuracy").click();
+  await expect.element(stats.getByRole("listitem")).toHaveLength(1);
+  await chip("lr").click();
+  await expect.element(stats.getByText(/^lr: 최소 1e-4 · 최대 3e-4/)).toBeVisible();
+  await chip("f1").click();
+  await expect.element(chip("accuracy")).toBeDisabled();
+  expect(screen.container.querySelectorAll("polyline")).toHaveLength(3);
+
+  expect(kind()).toBe("line");
+  await chip("막대").click();
+  await vi.waitFor(() => expect(kind()).toBe("bar"));
+  await expect.element(page.getByText("3 · val_loss")).toBeInTheDocument();
+  await chip("선형").click();
+  await vi.waitFor(() => expect(kind()).toBe("line"));
+
+  await xAxis.click();
+  await page.getByRole("option", { name: "val_loss" }).click();
+  await expect.element(xAxis).toMatchTextContent("val_loss");
+  await expect.element(stats.getByRole("listitem")).toHaveLength(2);
+
+  await chip("lr").click();
+  await chip("f1").click();
+  await expect.element(page.getByText("차트로 볼 Y축 열을 골라 주세요.")).toBeVisible();
+});
+
+it("offers a chart for a long CSV and says how much of it is drawn", async () => {
+  const rows = Array.from({ length: 250 }, (_, row) => `${row},${row * 2}`).join("\n");
+  using _state = setup({ "runs/eval_metrics.csv": file(`step,loss\n${rows}\n`) });
+  await using _screen = await render(tray());
+  await chip("eval_metrics.csv").click();
+  await chip("차트").click();
+  await expect.element(page.getByText("처음 200행 기준 · 값 200개 중 50개 표시")).toBeVisible();
+});
+
 it("counts the rows a long table leaves out", async () => {
   const rows = Array.from({ length: 250 }, (_, row) => `${row},x`).join("\n");
   using _state = setup({ "runs/eval_metrics.csv": file(`step,note\n${rows}\n`) });

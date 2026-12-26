@@ -543,13 +543,16 @@ function ChartActionBar({
 export function InlineChartView({
   spec,
   showExport = true,
+  showModeSwitch = true,
   pinContext,
   onRunAction,
   className,
 }: {
   readonly spec: InlineChartSpec;
   readonly showExport?: boolean | undefined;
-  /** The chart's source. Charts derived from a table have none and cannot be pinned. */
+  /** Off when the caller has its own line and bar control. */
+  readonly showModeSwitch?: boolean | undefined;
+  /** The chart's source. Without one, the chart cannot be pinned. */
   readonly pinContext?: PinContext | undefined;
   readonly onRunAction?: ((prompt: string) => void) | undefined;
   readonly className?: string | undefined;
@@ -557,10 +560,9 @@ export function InlineChartView({
   const ko = useResearchLocale() === "ko";
   const [lineAsBar, setLineAsBar] = useState(false);
 
-  const canSwitchMode = spec.kind === "line";
+  const canSwitchMode = showModeSwitch && spec.kind === "line";
   const exportLabel = ko ? "SVG 저장" : "Save SVG";
-  const activeSpec: InlineChartSpec =
-    spec.kind === "line" && lineAsBar ? lineSpecToBarSpec(spec) : spec;
+  const activeSpec: InlineChartSpec = canSwitchMode && lineAsBar ? lineSpecToBarSpec(spec) : spec;
 
   return (
     <div data-inline-chart className={cn("space-y-3 px-3.5 py-3 text-start", className)}>

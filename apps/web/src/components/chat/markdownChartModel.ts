@@ -419,6 +419,8 @@ export function formatCompactNumber(value: number, unit?: string): string {
     formatted = value.toFixed(1);
   } else if (abs >= 1) {
     formatted = value.toFixed(2).replace(/\.?0+$/, "");
+  } else if (abs < 0.001 && abs > 1e-12) {
+    formatted = Number(value.toPrecision(3)).toExponential();
   } else {
     formatted = value.toFixed(3).replace(/\.?0+$/, "");
   }
