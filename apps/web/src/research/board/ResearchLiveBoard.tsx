@@ -27,6 +27,9 @@ import { CritReportViewer, ReviewSidePanel } from "../crit/CritReportViewer";
 import { EvidencePanel } from "../evidence/EvidencePanel";
 import { useResearchLocale, useResearchText } from "../i18n";
 import { DecisionInbox } from "../inbox/DecisionInbox";
+import { ExperimentMemoryBanner } from "../memory/ExperimentMemoryBanner";
+import { ExperimentMemoryTimeline } from "../memory/ExperimentMemoryTimeline";
+import { saveExperimentMemoryToProject } from "../memory/saveExperimentMemoryToProject";
 import { ReadingScope, useReadingScroll } from "../shell/readingPosition";
 import { useThreadResearch } from "../shell/threadResearch";
 import { StudyFlowPanel, studyStateKey } from "../study/StudyFlowPanel";
@@ -148,6 +151,7 @@ function Board({
     files: ko ? "파일·스냅샷" : "Files & snapshots",
     goal: ko ? "연구 목표" : "Study goal",
     stages: ko ? "파이프라인 · 결정 흐름도" : "Pipeline & decision flow",
+    memory: ko ? "실험 기억" : "Experiment memory",
     settings: ko ? "연구 설정" : "Study settings",
   };
   const [reportTools, setReportTools] = useState(false);
@@ -290,6 +294,13 @@ function Board({
               </Button>
             </div>
           )}
+          {!result && (
+            <ExperimentMemoryBanner
+              projectKey={projectId}
+              onUseInChat={nextRound}
+              onOpenTimeline={() => openTool("memory")}
+            />
+          )}
           <div ref={setSummary} className="empty:hidden" />
           <StudyFlowPanel
             board
@@ -323,7 +334,13 @@ function Board({
                   </div>
                 )}
                 {tool && tool !== "stages" && (
-                  <ReviewDialog key={tool} title={labels[tool]} withHeader wide dismiss={dismiss}>
+                  <ReviewDialog
+                    key={tool}
+                    title={labels[tool]}
+                    withHeader={tool !== "memory"}
+                    wide
+                    dismiss={dismiss}
+                  >
                     {tool === "review" && (
                       <>
                         <ReviewSidePanel projectId={projectId} />
@@ -335,6 +352,21 @@ function Board({
                         <EvidencePanel projectId={projectId} {...thread} jump={showEvidence} />
                         {!result && report}
                       </>
+                    )}
+                    {tool === "memory" && (
+                      <ExperimentMemoryTimeline
+                        projectKey={projectId}
+                        onUseInChat={(prompt) => {
+                          dismiss();
+                          nextRound(prompt);
+                        }}
+                        onSyncRepo={(entries) =>
+                          saveExperimentMemoryToProject(
+                            { environmentId: threadRef.environmentId, projectId },
+                            entries,
+                          )
+                        }
+                      />
                     )}
                     {tool === "goal" && <ResearchCompass projectId={projectId} />}
                     {(tool === "settings" || tool === "files") && settings}

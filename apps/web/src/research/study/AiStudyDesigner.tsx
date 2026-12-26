@@ -10,6 +10,10 @@ import { useThreadProjection } from "~/state/entities";
 
 import { revealChat } from "../board/revealChat";
 import { sendWhenOpened } from "../home/autoSend";
+import {
+  selectProjectExperimentMemories,
+  useExperimentMemoryStore,
+} from "../memory/experimentMemoryStore";
 import { extractPlan } from "./StudyFromChat";
 import { InterviewDecisions } from "./InterviewDecisions";
 import { initialSetup, suggestedFields } from "./setupDraft";
@@ -21,6 +25,8 @@ import { chosenMetric } from "./DesignMetric";
 
 export function AiStudyDesigner(props: {
   readonly threadRef?: ScopedThreadRef | undefined;
+  /** The project whose experiment memories the interview starts from. */
+  readonly projectKey?: string | undefined;
   readonly draft: typeof initialSetup;
   readonly patch: (values: Partial<typeof initialSetup>) => void;
   readonly ko: boolean;
@@ -29,7 +35,7 @@ export function AiStudyDesigner(props: {
   /** Placed under the design and above "Refine with AI", so the primary step comes first. */
   readonly actions?: ReactNode;
 }) {
-  const { draft, patch, ko } = props;
+  const { draft, patch, ko, projectKey } = props;
   const [interviewFirst, setInterviewFirst] = useState(true);
   const [inspectRepo, setInspectRepo] = useState(true);
   const [composerConflict, setComposerConflict] = useState(false);
@@ -60,12 +66,17 @@ export function AiStudyDesigner(props: {
       return;
     }
     setComposerConflict(false);
+    const memory = useExperimentMemoryStore.getState();
     const prompt = buildStudyInterviewPrompt({
       topic,
       currentDraft: draft,
       interviewFirst,
       inspectRepo,
       ko,
+      experimentMemory:
+        projectKey && memory.isAutoInjectEnabled(projectKey)
+          ? selectProjectExperimentMemories(memory.entries, projectKey)
+          : undefined,
     });
     patch({ showForm: true });
     store.setPrompt(target, prompt);

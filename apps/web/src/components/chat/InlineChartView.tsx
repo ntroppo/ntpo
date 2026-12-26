@@ -1,14 +1,10 @@
-import { use, useState } from "react";
+import { useState } from "react";
 
 import { DownloadIcon } from "~/components/solar";
-import { useComposerHandleContext } from "~/composerHandleContext";
 import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useResearchLocale } from "~/research/i18n";
 import { Button } from "../ui/button";
-import { toastManager } from "../ui/toast";
-import { ChartActionContext } from "./chartActionContext";
-import { fillActiveComposerPrompt } from "./fillActiveComposerPrompt";
 import {
   buildChartSvgMarkup,
   computeBarDeltaPercent,
@@ -25,6 +21,8 @@ import {
   type MonitorChartSpec,
 } from "./markdownChartModel";
 import { type PinContext, PinVisualButton } from "./PinVisualButton";
+import { SaveChartMemoryButton } from "./SaveChartMemoryButton";
+import { useInsertIntoComposer } from "./useInsertIntoComposer";
 
 const SERIES_STROKES = [
   "stroke-info",
@@ -504,32 +502,9 @@ function ChartActionBar({
   readonly ko: boolean;
   readonly onRunAction?: ((prompt: string) => void) | undefined;
 }) {
-  const composerRef = useComposerHandleContext();
-  const askElsewhere = use(ChartActionContext);
+  const insertIntoComposer = useInsertIntoComposer();
+  const run = onRunAction ?? insertIntoComposer;
   const keys = makeStableKeys(actions.map((action) => action.label));
-
-  const run = (prompt: string) => {
-    const handler = onRunAction ?? askElsewhere;
-    if (handler) {
-      handler(prompt);
-      return;
-    }
-    const composer = composerRef?.current;
-    const filled = composer
-      ? composer.insertTextAtEnd(prompt, { ensureLeadingBoundary: true })
-      : fillActiveComposerPrompt(prompt);
-    if (filled) {
-      composer?.focusAtEnd({ expand: true });
-      return;
-    }
-    toastManager.add({
-      type: "error",
-      title: ko ? "입력창에 넣지 못했어요" : "Unable to add to chat",
-      description: ko
-        ? "지금은 입력창을 쓸 수 없어요. 잠시 후 다시 시도해 주세요."
-        : "The composer is unavailable right now. Try again in a moment.",
-    });
-  };
 
   return (
     <div
@@ -587,7 +562,7 @@ export function InlineChartView({
               <p className="text-xs text-muted-foreground">{spec.subtitle}</p>
             ) : null}
           </div>
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {canSwitchMode ? (
               <div
                 role="group"
@@ -640,6 +615,9 @@ export function InlineChartView({
                 title={spec.title ?? (ko ? "차트" : "Chart")}
                 context={pinContext}
               />
+            ) : null}
+            {pinContext?.threadRef ? (
+              <SaveChartMemoryButton spec={spec} threadRef={pinContext.threadRef} ko={ko} />
             ) : null}
           </div>
         </div>

@@ -892,6 +892,7 @@ export function StudyFlowPanel(props: {
           <AiStudyDesigner
             key={"interview:" + scope}
             threadRef={props.threadRef}
+            projectKey={props.projectId}
             draft={draft}
             patch={patch}
             ko={ko}

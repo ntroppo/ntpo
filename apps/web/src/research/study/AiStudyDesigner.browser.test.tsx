@@ -15,6 +15,8 @@ import {
   THREAD_ID,
 } from "../fixtures.testkit";
 import { researchLocaleScope } from "../harness.testkit";
+import { experimentMemoryScope } from "../memory/experimentMemory.testkit";
+import { useExperimentMemoryStore } from "../memory/experimentMemoryStore";
 import { chosenWorkspaceView } from "../shell/workspaceView";
 import { StudyFlowPanel } from "./StudyFlowPanel";
 
@@ -322,3 +324,28 @@ it("loads the project default only by request and previews it before applying", 
   await expect.element(screen.getByRole("heading", { name: "이번 질문" })).toBeVisible();
   expect(fake.inputsOf("studyConfigure")).toHaveLength(0);
 });
+
+it.each([true, false])(
+  "starts the interview from this project's memories only when automatic reference is on (%s)",
+  async (enabled) => {
+    using _memory = experimentMemoryScope([
+      { title: "배치 크기 512", verdict: "failure", doNotRetry: true, projectKey: PROJECT_ID },
+      { title: "다른 프로젝트의 실험", projectKey: "other" },
+    ]);
+    useExperimentMemoryStore.getState().setAutoInject(PROJECT_ID, enabled);
+    const { thread, ui } = fixture(`memory-${enabled}`, async () => ({
+      payloadJson: null,
+      updatedAt: null,
+    }));
+    const store = useComposerDraftStore.getState();
+    using cleanup = new DisposableStack();
+    cleanup.defer(() => store.clearComposerContent(thread));
+    await using screen = await render(ui);
+    await screen.getByRole("textbox", { name: "처음 질문" }).fill("배치 크기를 늘리면 빨라질까?");
+    await screen.getByRole("button", { name: "보내기", exact: true }).click();
+    const prompt = store.getComposerDraft(thread)?.prompt ?? "";
+    expect(prompt).toContain("배치 크기를 늘리면 빨라질까?");
+    expect(prompt.includes("[실패 · 재시도 금지] 배치 크기 512")).toBe(enabled);
+    expect(prompt).not.toContain("다른 프로젝트의 실험");
+  },
+);

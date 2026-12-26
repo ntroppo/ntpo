@@ -8,7 +8,7 @@ const COMPOSER_SELECTORS = [
 function isUsable(element: HTMLElement): boolean {
   return (
     element.getClientRects().length > 0 &&
-    element.closest("[inert]") === null &&
+    element.closest("[inert], [data-not-a-composer]") === null &&
     element.getAttribute("aria-readonly") !== "true" &&
     !element.matches(":disabled, :read-only")
   );

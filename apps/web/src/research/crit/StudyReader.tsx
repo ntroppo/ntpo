@@ -29,7 +29,7 @@ import type {
   StudyView,
 } from "@ntpo/contracts";
 import { type ReactNode, useContext, useState, useSyncExternalStore } from "react";
-import { useResearch, useResearchResource } from "../context";
+import { ResearchHost, useResearch, useResearchResource } from "../context";
 import { useResearchLocale, useResearchText } from "../i18n";
 import { createResource } from "../resource";
 import { MetricText } from "../MetricText";
@@ -38,6 +38,8 @@ import { StudyRunRow } from "../study/StudyRunRow";
 import { StudyRunMatrix } from "../study/StudyRunMatrix";
 import { StudySecondaryMetrics } from "../study/StudySecondaryMetrics";
 import { StudyExecutiveStrip, trustedPair } from "../study/StudyExecutiveStrip";
+import { ExperimentMemoryTimeline } from "../memory/ExperimentMemoryTimeline";
+import { saveExperimentMemoryToProject } from "../memory/saveExperimentMemoryToProject";
 import { PinnedVisualsSection } from "./PinnedVisualsSection";
 import { RunAutoCompareMatrix } from "./RunAutoCompareMatrix";
 import { StudyExportBar } from "./StudyExportBar";
@@ -568,6 +570,7 @@ export function StudyReader({
   const [inspected, inspect] = useState<Inspected | null>(null);
   const { view, failed } = useRead(locator);
   const context = useContext(BoardResult);
+  const environmentId = useContext(ResearchHost);
   const board = current && context?.state.latestReportId === locator.reportId ? context : null;
   if (!view || denied)
     return failed || denied ? (
@@ -836,6 +839,20 @@ export function StudyReader({
         </p>
       )}
       <PinnedVisualsSection projectKey={locator.projectId} />
+      <ExperimentMemoryTimeline
+        inReport
+        projectKey={locator.projectId}
+        onUseInChat={context?.onNextRound}
+        onSyncRepo={
+          environmentId
+            ? (entries) =>
+                saveExperimentMemoryToProject(
+                  { environmentId, projectId: locator.projectId },
+                  entries,
+                )
+            : undefined
+        }
+      />
       {m.execution === "not_started" && (
         <p className="text-reading text-warning-foreground">
           {ko

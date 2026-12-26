@@ -1,0 +1,173 @@
+import "~/index.css";
+
+import { expect, it, vi } from "vite-plus/test";
+
+import { render } from "../../../test/render";
+import { experimentMemoryScope } from "./experimentMemory.testkit";
+import type { ExperimentMemoryEntry } from "./experimentMemoryModel";
+import { useExperimentMemoryStore } from "./experimentMemoryStore";
+import { ExperimentMemoryTimeline } from "./ExperimentMemoryTimeline";
+import type { ExperimentMemorySyncResult } from "./syncExperimentMemory";
+
+const success = { title: "KV 캐시 적용", result: "p95 142ms → 61ms", serverLabel: "gpu-a" };
+const failure = {
+  title: "배치 크기 512",
+  verdict: "failure",
+  doNotRetry: true,
+  hypothesis: "처리량이 두 배가 된다",
+  change: "batch 256 → 512",
+  result: "메모리 부족으로 중단",
+  lesson: "256을 넘기지 않기",
+} as const;
+const hold = { title: "학습률 예열", verdict: "hold" } as const;
+
+it("lists one project's memories and narrows them by verdict and search", async () => {
+  using _memory = experimentMemoryScope([
+    success,
+    failure,
+    hold,
+    { title: "다른 프로젝트", projectKey: "other" },
+  ]);
+  await using screen = await render(<ExperimentMemoryTimeline projectKey="mine" />);
+  const rows = screen.getByRole("listitem");
+
+  await expect.element(screen.getByText("실패 · 재시도 금지")).toBeVisible();
+  await expect.element(screen.getByText("성공 · 채택")).toBeVisible();
+  await expect.element(screen.getByText("gpu-a")).toBeVisible();
+  await expect.element(screen.getByText("처리량이 두 배가 된다")).toBeVisible();
+  await expect.element(screen.getByText("256을 넘기지 않기")).toBeVisible();
+  expect(rows.all()).toHaveLength(3);
+
+  await screen.getByRole("button", { name: "실패 교훈" }).click();
+  await expect.element(screen.getByText(success.title)).not.toBeInTheDocument();
+  expect(rows.all()).toHaveLength(1);
+
+  await screen.getByRole("button", { name: "전체" }).click();
+  const search = screen.getByRole("searchbox", { name: "실험 기억 검색" });
+  await search.fill("GPU-A");
+  await expect.element(screen.getByText(failure.title)).not.toBeInTheDocument();
+  await expect.element(screen.getByText(success.title)).toBeVisible();
+  await search.fill("없는 실험");
+  await expect.element(screen.getByText("조건에 맞는 기억이 없어요.")).toBeVisible();
+});
+
+it("adds a record, changes its retry rule and deletes it after confirming", async () => {
+  using _memory = experimentMemoryScope();
+  await using screen = await render(<ExperimentMemoryTimeline projectKey="mine" />);
+  await expect.element(screen.getByText(/아직 저장한 실험이 없어요/)).toBeVisible();
+
+  await screen.getByRole("button", { name: "기록 추가" }).click();
+  const save = screen.getByRole("button", { name: "저장", exact: true });
+  await expect.element(save).toBeDisabled();
+  await screen.getByRole("button", { name: "실패", exact: true }).click();
+  await screen.getByRole("textbox", { name: "제목" }).fill("드롭아웃 0.5");
+  await screen.getByRole("textbox", { name: "교훈" }).fill("0.3부터 확인하기");
+  await save.click();
+  await expect.element(screen.getByRole("heading", { name: "드롭아웃 0.5" })).toBeVisible();
+  await expect.element(save).not.toBeInTheDocument();
+
+  await screen.getByRole("switch", { name: "재시도 금지: 드롭아웃 0.5" }).click();
+  await expect.element(screen.getByText("실패 · 재시도 금지")).toBeVisible();
+
+  await screen.getByRole("button", { name: "삭제: 드롭아웃 0.5" }).click();
+  expect(useExperimentMemoryStore.getState().entries).toHaveLength(1);
+  await screen.getByRole("button", { name: "삭제 확인: 드롭아웃 0.5" }).click();
+  await expect.element(screen.getByText("드롭아웃 0.5")).not.toBeInTheDocument();
+  expect(useExperimentMemoryStore.getState().entries).toHaveLength(0);
+});
+
+it("puts one memory after the chat draft and leaves its own open form alone", async () => {
+  using _memory = experimentMemoryScope([failure]);
+  await using screen = await render(
+    <>
+      <ExperimentMemoryTimeline projectKey="mine" />
+      <textarea aria-label="메시지" defaultValue="작성 중" />
+    </>,
+  );
+  await screen.getByRole("button", { name: "기록 추가" }).click();
+  await screen.getByRole("button", { name: `참고하기: ${failure.title}` }).click();
+  await expect
+    .element(screen.getByRole("textbox", { name: "메시지" }))
+    .toHaveValue(
+      "작성 중\n지난 실험에서 배운 점이에요. 재시도 금지로 표시한 방법은 다시 제안하지 말아 주세요.\n" +
+        "- [실패 · 재시도 금지] 배치 크기 512 / 변경: batch 256 → 512 / 결과: 메모리 부족으로 중단 / 교훈: 256을 넘기지 않기",
+    );
+  await expect.element(screen.getByRole("textbox", { name: "가설" })).toHaveValue("");
+});
+
+it("turns automatic reference off for this project only", async () => {
+  using _memory = experimentMemoryScope([success]);
+  await using screen = await render(<ExperimentMemoryTimeline projectKey="mine" />);
+  const auto = screen.getByRole("switch", { name: "자동 참고" });
+  await expect.element(auto).toBeChecked();
+  await auto.click();
+  await expect.element(auto).not.toBeChecked();
+  const { isAutoInjectEnabled } = useExperimentMemoryStore.getState();
+  expect([isAutoInjectEnabled("mine"), isAutoInjectEnabled("other")]).toEqual([false, true]);
+});
+
+const saveFile = ".ntpo/experiment-memory.md 저장";
+
+it("reports the real outcome of saving the project file", async () => {
+  using _memory = experimentMemoryScope([success]);
+  const sync = vi
+    .fn<(entries: ReadonlyArray<ExperimentMemoryEntry>) => Promise<ExperimentMemorySyncResult>>()
+    .mockResolvedValueOnce({ ok: false, error: "디스크가 가득 찼어요" })
+    .mockResolvedValueOnce({ ok: true, path: ".ntpo/experiment-memory.md" });
+  await using screen = await render(
+    <ExperimentMemoryTimeline projectKey="mine" onSyncRepo={sync} />,
+  );
+  await screen.getByRole("button", { name: saveFile }).click();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("파일을 저장하지 못했어요. 디스크가 가득 찼어요");
+
+  await screen.getByRole("button", { name: saveFile }).click();
+  const saved = screen.getByText(".ntpo/experiment-memory.md에 저장했어요.");
+  await expect.element(saved).toBeVisible();
+  await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+  expect(sync.mock.lastCall?.[0]).toMatchObject([success]);
+
+  // The notice describes the file, so it goes once the file is behind.
+  useExperimentMemoryStore
+    .getState()
+    .addEntry({ projectKey: "mine", verdict: "hold", doNotRetry: false, title: "새 기록" });
+  await expect.element(saved).not.toBeInTheDocument();
+});
+
+it("asks before an empty list replaces the project file", async () => {
+  using _memory = experimentMemoryScope();
+  const sync = vi.fn(async () => ({ ok: true as const, path: ".ntpo/experiment-memory.md" }));
+  await using screen = await render(
+    <ExperimentMemoryTimeline projectKey="mine" onSyncRepo={sync} />,
+  );
+  await screen.getByRole("button", { name: saveFile }).click();
+  await expect.element(screen.getByRole("alert")).toMatchTextContent(/기존 파일의 기록이 지워져요/);
+  expect(sync).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "빈 파일로 저장" }).click();
+  await expect.element(screen.getByText(/에 저장했어요/)).toBeVisible();
+  expect(sync).toHaveBeenCalledOnce();
+});
+
+it("shows that a change was not saved when browser storage is full", async () => {
+  using _memory = experimentMemoryScope([failure]);
+  await using screen = await render(<ExperimentMemoryTimeline projectKey="mine" />);
+  using _full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("full", "QuotaExceededError");
+  });
+  await screen.getByRole("switch", { name: `재시도 금지: ${failure.title}` }).click();
+  await expect.element(screen.getByRole("alert")).toMatchTextContent(/저장 공간이 부족해서/);
+  await expect.element(screen.getByText("실패 · 재시도 금지")).toBeVisible();
+});
+
+it("stays out of a report until there is a memory, then survives deleting the last one", async () => {
+  using _memory = experimentMemoryScope();
+  await using screen = await render(<ExperimentMemoryTimeline projectKey="mine" inReport />);
+  expect(screen.container.textContent).toBe("");
+  const entry = useExperimentMemoryStore
+    .getState()
+    .addEntry({ projectKey: "mine", verdict: "hold", doNotRetry: false, title: "첫 기록" });
+  await expect.element(screen.getByRole("heading", { name: "첫 기록" })).toBeVisible();
+  useExperimentMemoryStore.getState().removeEntry(entry?.id ?? "");
+  await expect.element(screen.getByText(/아직 저장한 실험이 없어요/)).toBeVisible();
+});
