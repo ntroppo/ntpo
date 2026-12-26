@@ -53,11 +53,14 @@ export function useConnectionDiagnosis(environment: EnvironmentPresentation) {
 /** The failure headline alone, for banners outside Settings. */
 export function ConnectionDiagnosisHeadline({
   environment,
+  detail = null,
 }: {
   readonly environment: EnvironmentPresentation;
+  /** What the failure said, after the headline on the same line. */
+  readonly detail?: string | null;
 }) {
   const { diagnosis, state } = useConnectionDiagnosis(environment);
-  if (diagnosis === null) return null;
+  if (diagnosis === null) return detail;
   const failure = state.lastFailure;
   // This page's own server has no diagnosis card, so the way back is said here.
   const step =
@@ -67,7 +70,8 @@ export function ConnectionDiagnosisHeadline({
   return (
     <>
       {diagnosis.headline}
-      {step === undefined ? null : <span className="block">{step}</span>}
+      {step === undefined ? null : <span className="ms-1">{step}</span>}
+      {detail === null ? null : ` · ${detail}`}
     </>
   );
 }

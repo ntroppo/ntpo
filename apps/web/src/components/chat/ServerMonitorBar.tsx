@@ -1,5 +1,4 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { matchFleetHostEntries } from "@ntpo/client-runtime/state/fleet-heat";
 import { cpuPercent, memoryPercent } from "@ntpo/client-runtime/state/host-metrics";
 import type { EnvironmentId, HostGpuMetric, HostStatusMetrics } from "@ntpo/contracts";
 import { useContext, useId, useState } from "react";
@@ -13,6 +12,9 @@ import { fleetHostReportsAtom } from "~/state/fleetHostMetrics";
 import { HOST_STATUS_REFRESH_MS, refreshHostStatus } from "~/state/hostStatus";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { fleetConsoleTelemetryAtom } from "../fleet/fleetConsoleTelemetry";
+import { OpenServerTerminalButton } from "./OpenServerTerminalButton";
+import { evaluateDiskUsage, formatDiskFreeSummary, formatDiskWarningPill } from "./remoteDiskGuard";
+import { environmentHostEntry } from "./threadHost";
 
 const HOT_GPU_CELSIUS = 85;
 const HIGH_LOAD_PERCENT = 85;
@@ -40,19 +42,12 @@ function useServerTelemetry(environmentId: EnvironmentId) {
   const environments = useAtomValue(fleetPageEnvironmentsAtom);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const environment = environments.find((candidate) => candidate.environmentId === environmentId);
-  const entry = matchFleetHostEntries({
-    machines: environments.map((candidate) => ({
-      id: candidate.environmentId,
-      label: candidate.label,
-      environmentId: candidate.environmentId,
-      sshHost: null,
-    })),
-    sshAliases: new Map(
-      environments.map((candidate) => [candidate.environmentId, candidate.sshAliases]),
-    ),
+  const entry = environmentHostEntry({
+    environmentId,
+    environments,
     reports,
     primaryEnvironmentId,
-  }).get(environmentId);
+  });
   const relayed = entry !== undefined && entry.host !== null;
 
   // The Fleet page refreshes every machine; a chat refreshes only the read that covers its own.
@@ -76,6 +71,7 @@ function useServerTelemetry(environmentId: EnvironmentId) {
     gpus: entry.metrics.gpus ?? [],
     live: entry.reachability === "ok" && entry.lastKnown !== true,
     remote: relayed || environment.sshAliases.length > 0,
+    sshAlias: environment.sshAliases[0] ?? null,
   };
 }
 
@@ -114,6 +110,7 @@ function Meter({
   percent,
   detail,
   hot = false,
+  highPercent = HIGH_LOAD_PERCENT,
 }: {
   /** What the reading belongs to, for assistive tech; the row already shows it. */
   readonly name: string;
@@ -122,6 +119,8 @@ function Meter({
   readonly detail: string;
   /** Marks the bar whatever its level, for a GPU running hot. */
   readonly hot?: boolean | undefined;
+  /** Where the level alone marks the bar. */
+  readonly highPercent?: number | undefined;
 }) {
   const value = Math.min(100, Math.max(0, percent));
   return (
@@ -142,7 +141,7 @@ function Meter({
         <div
           className={cn(
             "h-full rounded-full",
-            hot || value >= HIGH_LOAD_PERCENT ? "bg-warning" : "bg-foreground/55",
+            hot || value >= highPercent ? "bg-warning" : "bg-foreground/55",
           )}
           style={{ width: `${value}%` }}
         />
@@ -208,9 +207,11 @@ export function ServerMonitorBar({ environmentId }: { readonly environmentId: En
   const [expanded, setExpanded] = useState(false);
   const detailId = useId();
   if (telemetry === null) return null;
-  const { label, metrics, gpus, live, remote } = telemetry;
+  const { label, metrics, gpus, live, remote, sshAlias } = telemetry;
   const readings = gpus.length > 0 ? gpuReadings(gpus, ko) : remote ? hostReadings(metrics) : [];
-  if (readings.length === 0) return null;
+  const diskInfo = evaluateDiskUsage(metrics.disk);
+  const diskAlert = diskInfo !== null && diskInfo.level !== "ok";
+  if (readings.length === 0 && !diskAlert) return null;
 
   const cpu = cpuPercent(metrics);
   const memory = memoryPercent(metrics);
@@ -237,6 +238,18 @@ export function ServerMonitorBar({ environmentId }: { readonly environmentId: En
         />
         <span className="max-w-2/5 shrink-0 truncate font-medium text-foreground">{label}</span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{line.join(" · ")}</span>
+        {diskInfo !== null && diskInfo.level !== "ok" ? (
+          <span
+            className={cn(
+              "min-w-0 truncate rounded-full px-1.5",
+              diskInfo.level === "critical"
+                ? "bg-destructive/12 text-destructive-foreground"
+                : "bg-warning/12 text-warning-foreground",
+            )}
+          >
+            {formatDiskWarningPill(diskInfo.level, diskInfo.availableBytes, ko)}
+          </span>
+        ) : null}
         <ChevronDownIcon
           aria-hidden
           className={cn("size-3.5 shrink-0 text-muted-foreground", expanded && "rotate-180")}
@@ -262,6 +275,20 @@ export function ServerMonitorBar({ environmentId }: { readonly environmentId: En
               {memory === null ? null : (
                 <Meter name={label} label="RAM" percent={memory} detail={hostMemory(metrics)} />
               )}
+            </div>
+          ) : null}
+          {diskInfo !== null ? (
+            <div className="flex items-center gap-4 py-2.5">
+              <Meter
+                name={label}
+                label={ko ? "디스크" : "Disk"}
+                percent={diskInfo.usedPercent}
+                detail={formatDiskFreeSummary(diskInfo, ko)}
+                hot={diskAlert}
+                // A large disk is fine at 90% used, so only the disk's own level marks it.
+                highPercent={Infinity}
+              />
+              {diskAlert ? <OpenServerTerminalButton sshAlias={sshAlias} label={label} /> : null}
             </div>
           ) : null}
         </div>

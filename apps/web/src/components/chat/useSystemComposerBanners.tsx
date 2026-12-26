@@ -8,7 +8,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@ntpo/client-runtime/state/runtime";
-import { WifiOffIcon } from "~/components/solar";
+import { CopyIcon, HardDriveIcon, WifiOffIcon } from "~/components/solar";
+import { useResearchLocale } from "~/research/i18n";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { environmentCatalog } from "../../connection/catalog";
 import { ConnectionDiagnosisHeadline } from "../settings/ConnectionDiagnosisDetails";
@@ -39,12 +40,19 @@ import {
   supportsDesktopAppUpdate,
   supportsServerUpdateThreadContinuation,
 } from "../../versionSkew";
-import { CopyIcon } from "~/components/solar";
 import { EnvironmentConnectionProgressLabel } from "../EnvironmentConnectionProgress";
 import { connectionStatusText } from "@ntpo/client-runtime/connection";
 import { runtimeDrainAtom } from "../../state/server";
 import { useCopyConnectionDiagnostic } from "../../hooks/useCopyConnectionDiagnostic";
 import { reconcileSshConnectionPresentation } from "@ntpo/client-runtime/connection";
+import { OpenServerTerminalButton } from "./OpenServerTerminalButton";
+import { formatDiskFreeSummary, isDiskSpaceError } from "./remoteDiskGuard";
+import {
+  NO_THREAD_HOST_VALUE_ATOM,
+  reportedDiskWarningAtom,
+  sshAliasAtom,
+  telemetryDiskWarningAtom,
+} from "./threadHost";
 
 export type EnvironmentUnavailableState = {
   readonly environmentId: EnvironmentId;
@@ -74,6 +82,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     automaticEnvironment,
     autoUpdateEnvironments,
   } = input;
+  const ko = useResearchLocale() === "ko";
   const navigate = useNavigate();
   const copyConnectionDiagnostic = useCopyConnectionDiagnostic(activeEnvironment);
   const retryEnvironment = useAtomCommand(environmentCatalog.retryNow, { reportFailure: false });
@@ -174,6 +183,27 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
   const serverUpdateFailureDismissed =
     serverUpdateState === dismissedServerUpdateState ||
     isServerUpdateFailureDismissed(serverUpdateState);
+  const supportsStorageUsage = serverConfig?.environment.capabilities.storageUsage === true;
+  const reportedDiskWarning = useAtomValue(
+    activeThreadEnvironmentId !== null && supportsStorageUsage
+      ? reportedDiskWarningAtom(activeThreadEnvironmentId)
+      : NO_THREAD_HOST_VALUE_ATOM,
+  );
+  const telemetryDiskWarning = useAtomValue(
+    activeThreadEnvironmentId !== null
+      ? telemetryDiskWarningAtom(activeThreadEnvironmentId)
+      : NO_THREAD_HOST_VALUE_ATOM,
+  );
+  const diskWarning = reportedDiskWarning ?? telemetryDiskWarning;
+  const [dismissedDiskWarningKey, setDismissedDiskWarningKey] = useState<string | null>(null);
+  const targetId =
+    activeEnvironmentUnavailableState?.environmentId ??
+    activeThreadEnvironmentId ??
+    activeEnvironment?.environmentId ??
+    null;
+  const sshAlias = useAtomValue(
+    targetId === null ? NO_THREAD_HOST_VALUE_ATOM : sshAliasAtom(targetId),
+  );
   return (() => {
     const items: ComposerBannerStackItem[] = [];
     const updateRunning = serverUpdateState.status === "running";
@@ -182,19 +212,29 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
       : null;
     const disconnectAction =
       canDisconnectActiveEnvironment && activeEnvironmentUnavailableState ? (
-        <Button
-          size="xs"
-          variant="ghost"
-          disabled={disconnectingEnvironment}
-          title="Hide this server's threads. Switch it on again in Connections."
-          onClick={() =>
-            void handleDisconnectActiveEnvironmentStable(
-              activeEnvironmentUnavailableState.environmentId,
-            )
-          }
-        >
-          Disconnect server
-        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={disconnectingEnvironment}
+                onClick={() =>
+                  void handleDisconnectActiveEnvironmentStable(
+                    activeEnvironmentUnavailableState.environmentId,
+                  )
+                }
+              />
+            }
+          >
+            {ko ? "연결 해제" : "Disconnect server"}
+          </TooltipTrigger>
+          <TooltipPopup side="top">
+            {ko
+              ? "이 서버의 대화를 숨겨요. 연결 설정에서 다시 켤 수 있어요."
+              : "Hide this server's threads. Switch it on again in Connections."}
+          </TooltipPopup>
+        </Tooltip>
       ) : undefined;
     const environmentReconnecting =
       unavailableConnection !== null &&
@@ -203,39 +243,63 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     const suppressUnavailableBanner =
       environmentReconnecting && (updateRunning || !reconnectWarningGraceElapsed);
     if (activeEnvironmentUnavailableState && unavailableConnection && !suppressUnavailableBanner) {
+      const { label } = activeEnvironmentUnavailableState;
+      const { error, failureSuppressed } = unavailableConnection;
+      const statusText = connectionStatusText(unavailableConnection);
+      const diskFull = isDiskSpaceError(error) || isDiskSpaceError(statusText);
+      const detail = error ?? (failureSuppressed ? statusText : null);
+      const describe = () => {
+        if (diskFull) {
+          return ko
+            ? "서버 디스크가 가득 차서 ntpo 런타임을 시작할 수 없어요. 터미널에서 용량을 정리한 뒤 다시 연결해 주세요."
+            : "The server disk is full, so the ntpo runtime cannot start. Open a terminal to free space, then reconnect.";
+        }
+        if (unavailableConnection.unreachable) {
+          return ko
+            ? "서버가 절전 상태이거나 네트워크에 연결되지 않았을 수 있어요. 자동으로 다시 시도해요."
+            : "The host may be asleep or off the network. ntpo keeps trying.";
+        }
+        // Without an error the attempt is still running, so nothing has failed to explain.
+        if (sshAlias !== null && error !== null && unavailableConnection.phase !== "unsupported") {
+          return ko
+            ? `원격 런타임에 연결하지 못했어요. 디스크 용량·권한을 확인하거나 터미널로 바로 접속할 수 있어요. · ${error}`
+            : `Could not reach the remote runtime. Check disk space or permissions, or open a terminal. · ${error}`;
+        }
+        return activeEnvironment ? (
+          <ConnectionDiagnosisHeadline environment={activeEnvironment} detail={detail} />
+        ) : (
+          detail
+        );
+      };
+      const copyLabel = ko ? "진단 복사" : "Copy diagnostic";
+      const retryLabel = environmentReconnecting
+        ? ko
+          ? "다시 시도"
+          : "Retry now"
+        : ko
+          ? "다시 연결"
+          : "Reconnect";
       items.push({
         id: `environment-unavailable:${activeEnvironmentUnavailableState.environmentId}`,
 
         variant:
-          unavailableConnection.phase === "error"
+          diskFull || unavailableConnection.phase === "error"
             ? "error"
             : unavailableConnection.unreachable
               ? "default"
               : "warning",
-        icon: <WifiOffIcon />,
-        title: (
-          <>
-            {activeEnvironmentUnavailableState.label} ·{" "}
-            <EnvironmentConnectionProgressLabel connection={unavailableConnection} />
-          </>
-        ),
-        description: unavailableConnection.unreachable ? (
-          "The host may be asleep or off the network. ntpo keeps trying."
+        icon: diskFull ? <HardDriveIcon /> : <WifiOffIcon />,
+        title: diskFull ? (
+          `${label} · ${ko ? "디스크 공간 부족" : "Out of disk space"}`
         ) : (
           <>
-            {activeEnvironment ? (
-              <ConnectionDiagnosisHeadline environment={activeEnvironment} />
-            ) : null}
-            {unavailableConnection.error !== null || unavailableConnection.failureSuppressed ? (
-              <span className="block line-clamp-2">
-                {connectionStatusText(unavailableConnection)}
-              </span>
-            ) : null}
+            {label} · <EnvironmentConnectionProgressLabel connection={unavailableConnection} />
           </>
         ),
+        description: describe(),
         actions: (
           <>
-            {}
+            <OpenServerTerminalButton sshAlias={sshAlias} label={label} />
             <Button
               size="xs"
               variant="ghost"
@@ -245,7 +309,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
                 )
               }
             >
-              {environmentReconnecting ? "Retry now" : "Reconnect"}
+              {retryLabel}
             </Button>
             {disconnectAction}
             <Tooltip>
@@ -254,17 +318,68 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
                   <Button
                     size="icon-xs"
                     variant="ghost"
-                    aria-label="Copy diagnostic"
+                    aria-label={copyLabel}
                     onClick={copyConnectionDiagnostic}
                   />
                 }
               >
                 <CopyIcon />
               </TooltipTrigger>
-              <TooltipPopup side="top">Copy diagnostic</TooltipPopup>
+              <TooltipPopup side="top">{copyLabel}</TooltipPopup>
             </Tooltip>
           </>
         ),
+      });
+    }
+    const diskWarningKey =
+      diskWarning !== null ? `${activeThreadEnvironmentId}:${diskWarning.level}` : null;
+    if (
+      !activeEnvironmentUnavailableState &&
+      activeThreadEnvironmentId !== null &&
+      diskWarning !== null &&
+      dismissedDiskWarningKey !== diskWarningKey
+    ) {
+      const critical = diskWarning.level === "critical";
+      const label =
+        activeEnvironment?.label ?? serverConfig?.environment.label ?? activeThreadEnvironmentId;
+      const summary = formatDiskFreeSummary(diskWarning, ko);
+      const headline = critical
+        ? ko
+          ? "디스크가 거의 가득 찼어요"
+          : "Disk almost full"
+        : ko
+          ? "디스크 여유 공간이 부족해요"
+          : "Low disk space";
+      items.push({
+        id: `disk-warning:${diskWarningKey}`,
+        variant: critical ? "error" : "warning",
+        priority: critical ? "urgent" : "notice",
+        icon: <HardDriveIcon />,
+        title: `${label} · ${headline}`,
+        description: ko
+          ? `${summary} · 가득 차면 원격 연결이 끊길 수 있어요.`
+          : `${summary} · Remote connection may fail if full.`,
+        actions: (
+          <>
+            <OpenServerTerminalButton sshAlias={sshAlias} label={label} />
+            {supportsStorageUsage ? (
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() =>
+                  void navigate({
+                    to: "/settings/storage",
+                    search: { machine: activeThreadEnvironmentId },
+                  })
+                }
+              >
+                {ko ? "저장소 관리" : "Storage"}
+              </Button>
+            ) : null}
+          </>
+        ),
+        dismissLabel: ko ? "디스크 경고 닫기" : "Dismiss disk warning",
+        onDismiss: () => setDismissedDiskWarningKey(diskWarningKey),
       });
     }
     if (

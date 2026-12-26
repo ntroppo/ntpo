@@ -5,7 +5,9 @@ import { EnvironmentId, type HostGpuMetric, type HostStatusEntry } from "@ntpo/c
 import { expect, it, vi } from "vite-plus/test";
 
 import { researchLocaleScope } from "~/research/harness.testkit";
-import { render } from "../../../test/render";
+import { captureBoard } from "~/research/shell/researchBoard.testkit";
+import { render, stubGlobal } from "../../../test/render";
+import { DeviceTerminalContext } from "../fleet/deviceTerminalTabs";
 import { ServerMonitorBar } from "./ServerMonitorBar";
 
 const fixture = vi.hoisted(() => ({
@@ -136,6 +138,87 @@ it("sums several GPUs of the same name and lists each one", async () => {
   await bar.click();
   await expect.element(screen.getByRole("listitem").nth(1)).toMatchTextContent(/48%/);
   expect(screen.getByRole("listitem").all()).toHaveLength(2);
+});
+
+const withDisk = (gpus: ReadonlyArray<HostGpuMetric> | undefined, freeGiB: number) => {
+  const entry = hostEntry(gpus);
+  if (!entry.metrics) throw new Error("The fixture has metrics");
+  return {
+    ...entry,
+    metrics: {
+      ...entry.metrics,
+      disk: { path: "/home/user", availableBytes: freeGiB * GIB, totalBytes: 2000 * GIB },
+    },
+  };
+};
+
+function terminalBar(environmentId: EnvironmentId) {
+  const open = vi.fn();
+  return {
+    open,
+    ui: (
+      <DeviceTerminalContext
+        value={{
+          tabs: [],
+          strip: [],
+          activeId: undefined,
+          open,
+          closeTab: vi.fn(),
+          disconnect: vi.fn(),
+        }}
+      >
+        {monitorBar(environmentId)}
+      </DeviceTerminalContext>
+    ),
+  };
+}
+
+it("keeps a healthy disk out of the line and shows it in the details", async () => {
+  using _locale = setup([[server, [withDisk([a100], 200)]]]);
+  using _bridge = stubGlobal("desktopBridge", { openDeviceTerminal: vi.fn() });
+  await using screen = await render(terminalBar(server).ui);
+  const bar = screen.getByRole("button", { name: /gpu-01/ });
+  await expect.element(bar).toHaveTextContent("gpu-01GPU 92% · VRAM 64.2/80.0 GiB · 71°C");
+
+  await bar.click();
+  const disk = screen.getByRole("meter", { name: "gpu-01 디스크" });
+  await expect.element(disk).toHaveAttribute("aria-valuetext", "남은 200 GB / 1.95 TB");
+  await expect.element(disk).toHaveAttribute("aria-valuenow", "90");
+  await expect.element(disk.element().querySelector("div")).not.toHaveClass("bg-warning");
+  await expect.element(screen.getByRole("button", { name: "터미널 열기" })).not.toBeInTheDocument();
+});
+
+it.each([
+  ["low", 40, "디스크 부족 · 남은 40.0 GB"],
+  ["almost full", 2, "디스크 거의 가득 참 · 남은 2.00 GB"],
+] as const)("warns about a disk that is %s and opens a shell there", async (_, free, pill) => {
+  using _locale = setup([[server, [withDisk([a100], free)]]]);
+  using _bridge = stubGlobal("desktopBridge", { openDeviceTerminal: vi.fn() });
+  const { open, ui } = terminalBar(server);
+  await using screen = await render(ui);
+  await expect.element(screen.getByText(pill, { exact: true })).toBeVisible();
+
+  await screen.getByRole("button", { name: /gpu-01/ }).click();
+  await expect
+    .element(screen.getByRole("meter", { name: "gpu-01 디스크" }).element().querySelector("div"))
+    .toHaveClass("bg-warning");
+  await captureBoard(`server-monitor-disk-${free}`);
+  await screen.getByRole("button", { name: "터미널 열기" }).click();
+  expect(open).toHaveBeenCalledExactlyOnceWith({
+    target: { alias: "gpu-01", mode: "shell" },
+    title: "gpu-01 · 터미널",
+  });
+});
+
+it("warns about the disk of a machine that has nothing else to show", async () => {
+  using _locale = setup([[desk, [withDisk(undefined, 2)]]]);
+  await using screen = await render(monitorBar(desk));
+  await expect
+    .element(screen.getByRole("button", { name: /desk/ }))
+    .toHaveTextContent("desk디스크 거의 가득 참 · 남은 2.00 GB");
+  await screen.getByRole("button", { name: /desk/ }).click();
+  await expect.element(screen.getByRole("meter", { name: "desk 디스크" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "터미널 열기" })).not.toBeInTheDocument();
 });
 
 it("shows CPU and memory for an SSH server the primary answers for", async () => {
