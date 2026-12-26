@@ -43,7 +43,7 @@ it("counts the memories and adds the lessons to the composer", async () => {
   );
   await expect.element(screen.getByText("이 프로젝트의 실험 기록 2건이 있어요")).toBeVisible();
   await expect.element(screen.getByText("실패 기록 1건")).toBeVisible();
-  await screen.getByRole("button", { name: "이 기억 참고하기" }).click();
+  await screen.getByRole("button", { name: "이 기록 참고하기" }).click();
   await expect
     .element(screen.getByRole("textbox", { name: "메시지" }))
     .toHaveValue(

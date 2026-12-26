@@ -50,7 +50,7 @@ export function ExperimentMemoryBanner({
           size="compact"
           onClick={() => insert(formatExperimentMemoryPromptBlock(entries, ko))}
         >
-          {ko ? "이 기억 참고하기" : "Use in chat"}
+          {ko ? "이 기록 참고하기" : "Use in chat"}
         </Button>
         {onOpenTimeline ? (
           <Button type="button" variant="ghost-muted" size="compact" onClick={onOpenTimeline}>

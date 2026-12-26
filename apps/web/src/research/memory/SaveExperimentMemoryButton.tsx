@@ -74,7 +74,7 @@ function MemoryReview({
         {failed ? (
           <p role="alert" className="text-sm text-destructive-foreground">
             {ko
-              ? "저장하지 못했어요. 브라우저 저장 공간이 부족해요. 필요 없는 기억을 삭제한 뒤 다시 시도해 주세요."
+              ? "저장하지 못했어요. 브라우저 저장 공간이 부족해요. 필요 없는 기록을 삭제한 뒤 다시 시도해 주세요."
               : "Not saved. Browser storage is full. Delete memories you no longer need, then try again."}
           </p>
         ) : null}

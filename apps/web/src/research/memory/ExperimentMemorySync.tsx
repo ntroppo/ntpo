@@ -62,7 +62,7 @@ export function ExperimentMemorySync({
         <div role="alert" className="flex basis-full flex-wrap items-center gap-2 text-sm">
           <span className="text-warning-foreground">
             {ko
-              ? "저장한 기억이 없어요. 계속하면 기존 파일의 기록이 지워져요."
+              ? "저장한 기록이 없어요. 계속하면 기존 파일의 기록이 지워져요."
               : "There are no memories to save. Continuing clears the records in an existing file."}
           </span>
           <Button type="button" variant="warning-outline" size="xs" onClick={() => void sync()}>

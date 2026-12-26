@@ -109,7 +109,7 @@ export function ExperimentMemoryRow({
             {confirming ? (
               <>
                 <span role="status" className="text-sm text-muted-foreground">
-                  {ko ? "이 기억을 삭제할까요?" : "Delete this memory?"}
+                  {ko ? "이 기록을 삭제할까요?" : "Delete this memory?"}
                 </span>
                 <Button
                   type="button"

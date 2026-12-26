@@ -50,7 +50,7 @@ it("lists one project's memories and narrows them by verdict and search", async 
   await expect.element(screen.getByText(failure.title)).not.toBeInTheDocument();
   await expect.element(screen.getByText(success.title)).toBeVisible();
   await search.fill("없는 실험");
-  await expect.element(screen.getByText("조건에 맞는 기억이 없어요.")).toBeVisible();
+  await expect.element(screen.getByText("조건에 맞는 기록이 없어요.")).toBeVisible();
 });
 
 it("reads the records as a decision flow, oldest first, narrowed by the verdict filter", async () => {

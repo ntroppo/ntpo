@@ -153,7 +153,7 @@ export function ExperimentMemoryTimeline({
           className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive-foreground"
         >
           {ko
-            ? "브라우저 저장 공간이 부족해서 마지막 변경을 저장하지 못했어요. 필요 없는 기억을 삭제한 뒤 다시 시도해 주세요."
+            ? "브라우저 저장 공간이 부족해서 마지막 변경을 저장하지 못했어요. 필요 없는 기록을 삭제한 뒤 다시 시도해 주세요."
             : "Browser storage is full, so the last change was not saved. Delete memories you no longer need, then try again."}
         </p>
       ) : null}
@@ -219,7 +219,7 @@ export function ExperimentMemoryTimeline({
           </div>
           {visible.length === 0 ? (
             <p role="status" className="py-2 text-sm text-muted-foreground">
-              {ko ? "조건에 맞는 기억이 없어요." : "No memories match."}
+              {ko ? "조건에 맞는 기록이 없어요." : "No memories match."}
             </p>
           ) : view === "flow" ? (
             <DecisionFlowView entries={visible} ko={ko} onUseInChat={insert} />
