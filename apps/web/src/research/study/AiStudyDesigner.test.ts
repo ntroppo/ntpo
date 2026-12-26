@@ -74,7 +74,7 @@ describe("AI interview-first study designer", () => {
     });
     expect(prompt.startsWith(plain)).toBe(true);
     expect(prompt).toContain(
-      "- [실패 · 재시도 금지] 배치 4배 / 교훈: 메모리가 부족해요\n- [성공] 캐시 64MB",
+      "- [실패 · 재시도 금지] 배치 4배 / 메모: 메모리가 부족해요\n- [성공] 캐시 64MB",
     );
     expect(prompt).not.toContain("gpu-box");
     expect(prompt.endsWith("마지막 메모")).toBe(true);

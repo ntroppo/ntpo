@@ -38,7 +38,7 @@ it("lists one project's memories and narrows them by verdict and search", async 
   await expect.element(screen.getByText("256을 넘기지 않기")).toBeVisible();
   expect(rows.all()).toHaveLength(3);
 
-  await screen.getByRole("button", { name: "실패 교훈" }).click();
+  await screen.getByRole("button", { name: "실패 기록" }).click();
   await expect.element(screen.getByText(success.title)).not.toBeInTheDocument();
   expect(rows.all()).toHaveLength(1);
 
@@ -61,7 +61,7 @@ it("adds a record, changes its retry rule and deletes it after confirming", asyn
   await expect.element(save).toBeDisabled();
   await screen.getByRole("button", { name: "실패", exact: true }).click();
   await screen.getByRole("textbox", { name: "제목" }).fill("드롭아웃 0.5");
-  await screen.getByRole("textbox", { name: "교훈" }).fill("0.3부터 확인하기");
+  await screen.getByRole("textbox", { name: "메모" }).fill("0.3부터 확인하기");
   await save.click();
   await expect.element(screen.getByRole("heading", { name: "드롭아웃 0.5" })).toBeVisible();
   await expect.element(save).not.toBeInTheDocument();
@@ -89,8 +89,8 @@ it("puts one memory after the chat draft and leaves its own open form alone", as
   await expect
     .element(screen.getByRole("textbox", { name: "메시지" }))
     .toHaveValue(
-      "작성 중\n지난 실험에서 배운 점이에요. 재시도 금지로 표시한 방법은 다시 제안하지 말아 주세요.\n" +
-        "- [실패 · 재시도 금지] 배치 크기 512 / 변경: batch 256 → 512 / 결과: 메모리 부족으로 중단 / 교훈: 256을 넘기지 않기",
+      "작성 중\n이전 실험 기록이에요. 재시도 금지로 표시한 방법은 다시 제안하지 말아 주세요.\n" +
+        "- [실패 · 재시도 금지] 배치 크기 512 / 변경: batch 256 → 512 / 결과: 메모리 부족으로 중단 / 메모: 256을 넘기지 않기",
     );
   await expect.element(screen.getByRole("textbox", { name: "가설" })).toHaveValue("");
 });

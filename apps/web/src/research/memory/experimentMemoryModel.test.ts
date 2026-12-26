@@ -43,13 +43,13 @@ describe("experiment memory file", () => {
 
 ntpo에 저장한 실험 기록으로 만든 파일이에요. 직접 고친 내용은 다음에 저장할 때 덮어써요.
 
-## 실패 교훈 · 재시도 금지
+## 실패 기록 · 재시도 금지
 
 - **배치 \\*4배\\*** (재시도 금지)
   - 가설: 처리량이 늘어나요
   - 변경: batch 32 → 128
   - 결과: OOM
-  - 교훈: 메모리를 먼저 재요
+  - 메모: 메모리를 먼저 재요
   - 서버: gpu-box
   - 시각: 2026-01-03 09:30 UTC
 
@@ -113,7 +113,8 @@ describe("context lessons", () => {
 });
 
 describe("memory draft from a chat message", () => {
-  it("reads the title, result and lesson of a structured failure report", () => {
+  // Older reports and memory files label the note "교훈".
+  it.each(["메모", "교훈"])("reads a structured failure report with a %s section", (label) => {
     expect(
       extractMemoryDraftFromMessage(
         [
@@ -122,7 +123,7 @@ describe("memory draft from a chat message", () => {
           "학습을 3번 돌렸어요.",
           "- **결과:** 2 epoch에서 `OOM`으로 멈췄어요",
           "",
-          "### 교훈",
+          `### ${label}`,
           "배치를 늘리기 전에 메모리를 재요.",
         ].join("\n"),
       ),

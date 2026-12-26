@@ -11,7 +11,7 @@ const LONG_FIELDS = [
   ["hypothesis", "가설", "Hypothesis"],
   ["change", "변경", "Change"],
   ["result", "결과", "Result"],
-  ["lesson", "교훈", "Lesson"],
+  ["lesson", "메모", "Note"],
 ] as const;
 
 export function ExperimentMemoryFields({

@@ -26,7 +26,7 @@ const FILTERS: ReadonlyArray<{
 }> = [
   { value: "all", ko: "전체", en: "All" },
   { value: "success", ko: "성공", en: "Success" },
-  { value: "failure", ko: "실패 교훈", en: "Failure lessons" },
+  { value: "failure", ko: "실패 기록", en: "Failures" },
   { value: "hold", ko: "보류", en: "On hold" },
 ];
 
@@ -107,7 +107,7 @@ export function ExperimentMemoryTimeline({
     (entry) => (filter === "all" || entry.verdict === filter) && (!query || matches(entry, query)),
   );
   const insert = onUseInChat ?? insertIntoComposer;
-  const heading = ko ? "실험 기억 · 실패 교훈" : "Experiment memory";
+  const heading = ko ? "실험 기록" : "Experiment records";
 
   return (
     <section
@@ -190,7 +190,7 @@ export function ExperimentMemoryTimeline({
                 type="search"
                 size="compact"
                 aria-label={ko ? "실험 기억 검색" : "Search experiment memory"}
-                placeholder={ko ? "제목, 결과, 교훈 검색" : "Search titles, results, lessons"}
+                placeholder={ko ? "제목, 결과, 메모 검색" : "Search titles, results, notes"}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />

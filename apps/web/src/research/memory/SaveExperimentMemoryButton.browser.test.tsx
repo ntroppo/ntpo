@@ -21,7 +21,7 @@ vi.mock("~/state/entities", async (original) => ({
 const message = [
   "## 배치 크기 512 실험",
   "- 결과: 메모리 부족으로 중단했어요",
-  "- 교훈: 256을 넘기지 않기",
+  "- 메모: 256을 넘기지 않기",
 ].join("\n");
 
 it("prefills the review from the message and saves what the person corrected", async () => {
@@ -40,7 +40,7 @@ it("prefills the review from the message and saves what the person corrected", a
     .toBeVisible();
   await expect.element(dialog.getByRole("switch", { name: "재시도 금지" })).toBeChecked();
   await expect
-    .element(dialog.getByRole("textbox", { name: "교훈" }))
+    .element(dialog.getByRole("textbox", { name: "메모" }))
     .toHaveValue("256을 넘기지 않기");
 
   await title.fill("배치 512는 메모리 부족");

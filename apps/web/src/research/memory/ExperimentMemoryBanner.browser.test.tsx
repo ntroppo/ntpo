@@ -42,13 +42,13 @@ it("counts the memories and adds the lessons to the composer", async () => {
     </>,
   );
   await expect.element(screen.getByText("이 프로젝트의 실험 기억 2건이 있어요")).toBeVisible();
-  await expect.element(screen.getByText("실패 교훈 1건")).toBeVisible();
+  await expect.element(screen.getByText("실패 기록 1건")).toBeVisible();
   await screen.getByRole("button", { name: "이 기억 참고하기" }).click();
   await expect
     .element(screen.getByRole("textbox", { name: "메시지" }))
     .toHaveValue(
-      "지난 실험에서 배운 점이에요. 재시도 금지로 표시한 방법은 다시 제안하지 말아 주세요.\n" +
-        "- [실패 · 재시도 금지] 배치 크기 512 / 교훈: 256을 넘기지 않기\n- [성공] KV 캐시 적용",
+      "이전 실험 기록이에요. 재시도 금지로 표시한 방법은 다시 제안하지 말아 주세요.\n" +
+        "- [실패 · 재시도 금지] 배치 크기 512 / 메모: 256을 넘기지 않기\n- [성공] KV 캐시 적용",
     );
   await screen.getByRole("button", { name: "타임라인" }).click();
   expect(openTimeline).toHaveBeenCalledOnce();
@@ -58,7 +58,7 @@ it("leaves the failure count out when nothing failed", async () => {
   using _memory = experimentMemoryScope([{ title: "KV 캐시 적용" }]);
   await using screen = await render(<ExperimentMemoryBanner projectKey="mine" />);
   await expect.element(screen.getByText("이 프로젝트의 실험 기억 1건이 있어요")).toBeVisible();
-  await expect.element(screen.getByText(/실패 교훈/)).not.toBeInTheDocument();
+  await expect.element(screen.getByText(/실패 기록/)).not.toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: "타임라인" })).not.toBeInTheDocument();
 });
 

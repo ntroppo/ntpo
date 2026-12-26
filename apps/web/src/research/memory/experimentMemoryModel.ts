@@ -51,7 +51,7 @@ const MARKDOWN_SECTIONS: ReadonlyArray<{
   readonly verdict: ExperimentVerdict;
   readonly heading: string;
 }> = [
-  { verdict: "failure", heading: "실패 교훈 · 재시도 금지" },
+  { verdict: "failure", heading: "실패 기록 · 재시도 금지" },
   { verdict: "success", heading: "채택된 성공" },
   { verdict: "hold", heading: "보류 · 추가 확인" },
 ];
@@ -62,7 +62,7 @@ function markdownEntry(entry: ExperimentMemoryEntry): string {
     ["가설", entry.hypothesis],
     ["변경", entry.change],
     ["결과", entry.result],
-    ["교훈", entry.lesson],
+    ["메모", entry.lesson],
     ["서버", entry.serverLabel],
     ["시각", entry.createdAt.replace(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}).*Z$/, "$1 $2 UTC")],
   ];
@@ -112,7 +112,7 @@ function promptBullet(entry: ExperimentMemoryEntry, ko: boolean): string {
   const fields: ReadonlyArray<readonly [string, string | undefined]> = [
     [ko ? "변경" : "Change", entry.change],
     [ko ? "결과" : "Result", entry.result],
-    [ko ? "교훈" : "Lesson", entry.lesson],
+    [ko ? "메모" : "Note", entry.lesson],
   ];
   return [
     `- [${verdict}${avoid}] ${clip(oneLine(entry.title), 80)}`,
@@ -159,8 +159,8 @@ export function formatExperimentMemoryPromptBlock(
   if (lessons.length === 0) return "";
   return [
     ko
-      ? "지난 실험에서 배운 점이에요. 재시도 금지로 표시한 방법은 다시 제안하지 말아 주세요."
-      : "Lessons from past experiments. Do not propose approaches marked do not retry.",
+      ? "이전 실험 기록이에요. 재시도 금지로 표시한 방법은 다시 제안하지 말아 주세요."
+      : "Previous experiment records. Do not propose approaches marked do not retry.",
     ...lessons.map((entry) => promptBullet(entry, ko)),
   ].join("\n");
 }
@@ -225,7 +225,8 @@ function splitMessage(markdown: string) {
 }
 
 const RESULT_LABEL = "(?:실험\\s*)?결과|results?";
-const LESSON_LABEL = "교훈|배운\\s*점|결론|lessons?(?:\\s+learned)?|takeaways?|conclusions?";
+const LESSON_LABEL =
+  "메모|교훈|배운\\s*점|결론|notes?|lessons?(?:\\s+learned)?|takeaways?|conclusions?";
 const GENERIC_LINE = new RegExp(
   `^(?:${RESULT_LABEL}|${LESSON_LABEL}|요약|정리|summary|overview)\\s*[:：]?$`,
   "i",

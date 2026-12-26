@@ -36,7 +36,7 @@ export function ExperimentMemoryRow({
   const createdAt = new Date(entry.createdAt);
   const useLabel = ko ? "참고하기" : "Use in chat";
   const deleteLabel = ko ? "삭제" : "Delete";
-  const lessonLabel = ko ? "교훈" : "Lesson";
+  const lessonLabel = ko ? "메모" : "Note";
   const lines = [
     { label: ko ? "가설" : "Hypothesis", text: entry.hypothesis },
     { label: ko ? "변경" : "Change", text: entry.change },
