@@ -43,6 +43,43 @@ describe("AI interview-first study designer", () => {
     expect(prompt).not.toContain("ntpo_research_study_draft_setup");
   });
 
+  it("adds past lessons to the interview, avoided failures first, and nothing without them", () => {
+    const input = { topic: "캐시 크기", interviewFirst: true, inspectRepo: true, ko: true };
+    const lesson = {
+      id: "1",
+      projectKey: "project",
+      verdict: "success",
+      doNotRetry: false,
+      title: "캐시 64MB",
+      createdAt: "2026-02-01T00:00:00.000Z",
+    } as const;
+    const plain = buildStudyInterviewPrompt(input);
+    expect(buildStudyInterviewPrompt({ ...input, experimentMemory: [] })).toBe(plain);
+
+    const prompt = buildStudyInterviewPrompt({
+      ...input,
+      notes: ["마지막 메모"],
+      experimentMemory: [
+        lesson,
+        {
+          ...lesson,
+          id: "2",
+          verdict: "failure",
+          doNotRetry: true,
+          title: "배치 4배",
+          lesson: "메모리가 부족해요",
+          serverLabel: "gpu-box",
+        },
+      ],
+    });
+    expect(prompt.startsWith(plain)).toBe(true);
+    expect(prompt).toContain(
+      "- [실패 · 재시도 금지] 배치 4배 / 교훈: 메모리가 부족해요\n- [성공] 캐시 64MB",
+    );
+    expect(prompt).not.toContain("gpu-box");
+    expect(prompt.endsWith("마지막 메모")).toBe(true);
+  });
+
   it("survives a reload with its commands and restores full AI drafts from server workspace state", () => {
     const localJson = serializeSetupDraft({
       ...initialSetup,

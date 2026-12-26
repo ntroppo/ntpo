@@ -1,3 +1,7 @@
+import {
+  type ExperimentMemoryEntry,
+  formatExperimentMemoryPromptBlock,
+} from "../memory/experimentMemoryModel";
 import { initialSetup } from "./setupDraft";
 
 export function buildStudyInterviewPrompt(input: {
@@ -7,6 +11,7 @@ export function buildStudyInterviewPrompt(input: {
   readonly inspectRepo: boolean;
   readonly ko: boolean;
   readonly notes?: readonly string[] | undefined;
+  readonly experimentMemory?: ReadonlyArray<ExperimentMemoryEntry> | undefined;
 }): string {
   const { ko, currentDraft, inspectRepo, interviewFirst } = input;
   const topic = input.topic.trim() || currentDraft?.hypothesis?.trim() || "";
@@ -54,6 +59,8 @@ export function buildStudyInterviewPrompt(input: {
         .join(" · "),
     );
   }
+  const memory = formatExperimentMemoryPromptBlock(input.experimentMemory ?? [], ko);
+  if (memory) lines.push("", memory);
   if (input.notes?.length) lines.push("", ...input.notes);
   return lines.join("\n");
 }
