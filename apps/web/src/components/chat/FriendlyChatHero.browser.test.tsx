@@ -1,37 +1,41 @@
 import "~/index.css";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { FriendlyChatHero } from "./FriendlyChatHero";
 
-it("renders friendly Claude copy, connected server label, and populates starters without auto-sending", async () => {
-  const onPickStarter = vi.fn();
-  const onOpenTerminal = vi.fn();
-  await using screen = await render(
-    <FriendlyChatHero
-      driver="claudeAgent"
-      ko
-      serverLabel="gpu-01"
-      serverConnected
-      onPickStarter={onPickStarter}
-      onOpenTerminal={onOpenTerminal}
-    />,
-  );
+it.each(["claudeAgent", "codex", null] as const)(
+  "shows only the Korean heading for driver %s",
+  async (driver) => {
+    await using screen = await render(<FriendlyChatHero driver={driver} ko />);
 
-  await expect.element(screen.getByRole("heading", { name: "Claude와 대화를 시작해 보세요" })).toBeVisible();
-  await expect.element(screen.getByText("gpu-01")).toBeVisible();
+    await expect.element(screen.getByRole("heading", { name: "무엇을 해볼까요?" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("group", { name: "추천 시작 질문" }))
+      .not.toBeInTheDocument();
+    await expect.element(screen.getByRole("button", { name: "터미널" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button").elements()).toHaveLength(0);
+  },
+);
 
-  await screen.getByRole("button", { name: "최근 실행 로그를 표와 차트로 정리해 줘" }).click();
-  expect(onPickStarter).toHaveBeenCalledExactlyOnceWith("최근 실행 로그를 표와 차트로 정리해 줘");
+it("shows only the English heading", async () => {
+  await using screen = await render(<FriendlyChatHero driver="codex" ko={false} />);
 
-  await screen.getByRole("button", { name: "터미널" }).click();
-  expect(onOpenTerminal).toHaveBeenCalledOnce();
+  await expect.element(screen.getByRole("heading", { name: "What can we work on?" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("group", { name: "Suggested starters" }))
+    .not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "Terminal" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button").elements()).toHaveLength(0);
 });
 
-it("renders Codex English copy cleanly", async () => {
+it("shows the project selector as the only control when passed", async () => {
   await using screen = await render(
-    <FriendlyChatHero driver="codex" ko={false} serverLabel="lab-node" />,
+    <FriendlyChatHero driver="claudeAgent" ko>
+      <button type="button">ntpo</button>
+    </FriendlyChatHero>,
   );
 
-  await expect.element(screen.getByRole("heading", { name: "Start chatting with Codex" })).toBeVisible();
-  await expect.element(screen.getByText("lab-node")).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "무엇을 해볼까요?" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "ntpo" })).toBeVisible();
+  expect(screen.getByRole("button").elements()).toHaveLength(1);
 });
