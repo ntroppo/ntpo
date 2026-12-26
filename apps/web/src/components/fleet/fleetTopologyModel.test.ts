@@ -287,7 +287,7 @@ describe("work items", () => {
       ["result", "reporting"],
       ["Claude", "waiting"],
       ["Claude", "iterating"],
-      ["Claude", "reporting"],
+      ["Claude", "iterating"],
       ["python", "experiment"],
     ]);
     expect(server!.workItems[0]).toMatchObject({ title: "Batching helps", studyId: "study" });
@@ -295,8 +295,8 @@ describe("work items", () => {
     expect(server!.phaseCounts).toEqual({
       waiting: 3,
       experiment: 2,
-      iterating: 1,
-      reporting: 2,
+      iterating: 2,
+      reporting: 1,
     });
     expect(server!.isIdle).toBe(false);
   });

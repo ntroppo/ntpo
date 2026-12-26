@@ -250,8 +250,12 @@ A direct link still opens its destination.
 **Fleet** in the rail beside the thread sidebar shows how many threads are
 running or need you across every connected machine. Hover over it for a count per machine.
 Open Fleet from the rail or command palette to see the **Threads** list grouped by machine.
-Choose **Fleet graph** to see how the machines and agents connect. Select a machine to filter
-the list, or choose **Show all** to clear the filter. Use **Connections** to manage machines.
+Choose **Fleet graph** to see each server and the threads, study runs and tmux tasks on it, marked
+as experiment, iterating, waiting for your reply, or reporting a result. A server running separate
+GPU experiments shows one row per GPU. Select a server to filter the list and to open a Claude or
+Codex chat or a terminal there, or choose **Show all** to clear the filter. For a server without
+ntpo, the chat starts on this device with a draft message that names the SSH host. Use
+**Connections** to manage machines.
 The list keeps threads in the order they started, so rows stay put while they work. A thread
 leaves once it finishes and stays while it needs an approval or answer; open finished threads
 from the sidebar. Only top-level threads count: subagents are part of their parent's work, and
@@ -282,15 +286,10 @@ Connections. Its graph shows up to six machines (five on narrower phones) and th
 each, with the rest as **+N**; tap a machine to show only its threads, or an agent to open its
 thread.
 
-A machine in the graph turns amber, orange, or red as it gets busier, and a machine near its
-limit catches fire. Heat comes from the same reading as **Settings → Connections → Hosts**: CPU
-use, load per core, memory, and the fullest provider quota window; hover a machine to see which
-one is high. A machine that stopped answering shows no heat until it reports again.
-
 At the top, **Fleet telemetry** shows CPU, memory, and load for each machine for up to ten
 minutes, provider quota, runs started and finished in the last hour, and alerts for machines that
-are reconnecting, unreachable, under heavy load, or on a different ntpo version. It uses the same reading as the
-graph's heat, refreshed every 15 seconds while the page is open. A machine shows "No metrics"
+are reconnecting, unreachable, under heavy load, or on a different ntpo version. It uses the same reading as
+**Settings → Connections → Hosts**, refreshed every 15 seconds while the page is open. A machine shows "No metrics"
 when no connected machine reports on it. Collapse the panel to a one-line summary; it stays
 collapsed until you open it again.
 

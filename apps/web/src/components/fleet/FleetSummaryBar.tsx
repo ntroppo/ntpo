@@ -1,11 +1,18 @@
 import { useAtomValue } from "@effect/atom-react";
 import { fleetSshConfigScopes, type FleetSnapshot } from "@ntpo/client-runtime/state/fleet";
+import type { DesktopTmuxPane } from "@ntpo/contracts";
 import { useResearchLocale } from "~/research/i18n";
 import { fleetPageEnvironmentsAtom } from "~/state/fleet";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { cn } from "../../lib/utils";
 import { ClaudeAI, OpenAI } from "../Icons";
-import { paneIsWorking, paneNeedsAttention, useDeviceTasks } from "./deviceTasks";
+import {
+  paneIsWorking,
+  paneNeedsAttention,
+  readablePanes,
+  useDeviceTasks,
+  type DeviceSnapshot,
+} from "./deviceTasks";
 import { fleetConsoleTelemetryAtom } from "./fleetConsoleTelemetry";
 import { fleetHostRows, quotaRows, type FleetQuotaRow } from "./fleetTelemetry";
 
@@ -23,6 +30,21 @@ export function summaryQuotas(
     if (out.length >= limit) break;
   }
   return out;
+}
+
+/** Two aliases can reach the same server, so a pane counts once however many lists hold it. */
+export function summaryPaneCounts(devices: Iterable<DeviceSnapshot>) {
+  const panes = new Map<string, DesktopTmuxPane>();
+  for (const device of devices)
+    for (const pane of readablePanes(device) ?? [])
+      if (!panes.has(pane.key)) panes.set(pane.key, pane);
+  let attention = 0;
+  let working = 0;
+  for (const pane of panes.values()) {
+    if (paneNeedsAttention(pane)) attention++;
+    else if (paneIsWorking(pane)) working++;
+  }
+  return { attention, working };
 }
 
 export function formatQuotaWindowLabel(label: string, ko: boolean): string {
@@ -53,18 +75,9 @@ export function FleetSummaryBar({ snapshot }: { readonly snapshot: FleetSnapshot
   const environments = useAtomValue(fleetPageEnvironmentsAtom);
   const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
 
-  let tmuxAttention = 0;
-  let tmuxWorking = 0;
-  for (const device of tasks.devices.values()) {
-    if (device.kind !== "list") continue;
-    for (const pane of device.panes) {
-      if (paneNeedsAttention(pane)) tmuxAttention++;
-      else if (paneIsWorking(pane)) tmuxWorking++;
-    }
-  }
-
-  const attentionCount = snapshot.totals.attention + tmuxAttention;
-  const workingCount = snapshot.totals.running + tmuxWorking;
+  const tmux = summaryPaneCounts(tasks.devices.values());
+  const attentionCount = snapshot.totals.attention + tmux.attention;
+  const workingCount = snapshot.totals.running + tmux.working;
 
   const scopes = fleetSshConfigScopes(environments);
   const primaryScope = primaryEnvironmentId === null ? undefined : scopes.get(primaryEnvironmentId);
@@ -145,7 +158,10 @@ export function FleetSummaryBar({ snapshot }: { readonly snapshot: FleetSnapshot
                   className="inline-flex h-1.5 w-10 overflow-hidden rounded-full bg-muted"
                 >
                   <span
-                    className={cn("h-full rounded-full transition-[width]", quotaBarClass(quota.peak))}
+                    className={cn(
+                      "h-full rounded-full transition-[width]",
+                      quotaBarClass(quota.peak),
+                    )}
                     style={{ width: `${width}%` }}
                   />
                 </span>

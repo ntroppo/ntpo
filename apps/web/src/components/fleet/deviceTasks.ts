@@ -14,6 +14,14 @@ export type DeviceSnapshot =
     };
 type DeviceErrorCode = Extract<DesktopTmuxResult, { kind: "error" }>["code"];
 
+/** The last list stays valid while it is read again, so a refresh does not empty the device. */
+export function readablePanes(
+  snapshot: DeviceSnapshot | undefined,
+): readonly DesktopTmuxPane[] | null {
+  if (snapshot?.kind === "list") return snapshot.panes;
+  return snapshot?.kind === "loading" && snapshot.refreshing ? snapshot.panes : null;
+}
+
 /** Failures that can pass without the person changing anything, such as a device that is off. */
 export const connectsByItself = (code: DeviceErrorCode) =>
   code === "ssh" || code === "timeout" || code === "busy";

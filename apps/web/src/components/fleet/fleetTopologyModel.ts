@@ -2,7 +2,7 @@ import type { DesktopTmuxPane, EnvironmentId, HostStatusMetrics } from "@ntpo/co
 import type { FleetThread } from "@ntpo/client-runtime/state/fleet";
 import { studyInfo } from "~/research/study/studyNavigation";
 import { isConfigHost } from "./configuredGraph";
-import { paneStatus, type DeviceSnapshot } from "./deviceTasks";
+import { paneStatus, readablePanes, type DeviceSnapshot } from "./deviceTasks";
 import {
   isFleetConnectionReachable,
   isFleetConnectionWait,
@@ -26,6 +26,26 @@ const PHASE_LABELS: Record<FleetWorkPhase, readonly [string, string]> = {
 
 export function fleetWorkPhaseLabel(phase: FleetWorkPhase, ko: boolean): string {
   return PHASE_LABELS[phase][ko ? 0 : 1];
+}
+
+const PHASE_ORDER: ReadonlyArray<FleetWorkPhase> = [
+  "experiment",
+  "iterating",
+  "waiting",
+  "reporting",
+];
+
+/** The phases with work in them, in the order the legend lists them. */
+export function fleetActivePhases(counts: Record<FleetWorkPhase, number>) {
+  return PHASE_ORDER.flatMap((phase) =>
+    counts[phase] > 0 ? [{ phase, count: counts[phase] }] : [],
+  );
+}
+
+export function fleetPhaseSummary(counts: Record<FleetWorkPhase, number>, ko: boolean): string {
+  return fleetActivePhases(counts)
+    .map(({ phase, count }) => `${fleetWorkPhaseLabel(phase, ko)} ${count}`)
+    .join(" · ");
 }
 
 export interface FleetTopologyWorkItem {
@@ -69,6 +89,13 @@ export interface FleetTopologyServer {
   readonly phaseCounts: Record<FleetWorkPhase, number>;
   /** No active work. A server whose connection is unknown may still be busy. */
   readonly isIdle: boolean;
+}
+
+/** All of a server's work. GPU lanes hang below the server's own line, so their work comes last. */
+export function fleetServerItems(
+  server: Pick<FleetTopologyServer, "gpuLanes" | "workItems">,
+): ReadonlyArray<FleetTopologyWorkItem> {
+  return [...server.workItems, ...server.gpuLanes.flatMap((lane) => lane.items)];
 }
 
 const MAX_GPU_INDEX = 32;
@@ -153,7 +180,8 @@ function experimentItem(exp: FleetExperiment): FleetTopologyWorkItem | null {
 const THREAD_PHASES: Record<FleetThread["state"], FleetWorkPhase> = {
   attention: "waiting",
   running: "iterating",
-  reported: "reporting",
+  // A launch on an SSH host that is still starting or running, not a finished result.
+  reported: "iterating",
 };
 
 function threadItem(thread: FleetThread): FleetTopologyWorkItem {
@@ -175,12 +203,6 @@ function gpuClaim(phase: FleetWorkPhase, text: string) {
   if (phase !== "experiment" && phase !== "iterating") return {};
   const gpuIndices = parseGpuIndicesHint(text);
   return gpuIndices.length > 0 ? { gpuIndices } : {};
-}
-
-/** The last list stays valid while it is read again, so a refresh does not empty the server. */
-function readPanes(snapshot: DeviceSnapshot | undefined): readonly DesktopTmuxPane[] | null {
-  if (snapshot?.kind === "list") return snapshot.panes;
-  return snapshot?.kind === "loading" && snapshot.refreshing ? snapshot.panes : null;
 }
 
 function connectionStateOf(
@@ -273,7 +295,7 @@ export function buildFleetTopology(input: {
     const panes = new Map<string, DesktopTmuxPane>();
     let listedAlias: string | undefined;
     for (const alias of aliases) {
-      const list = readPanes(input.deviceSnapshots.get(alias));
+      const list = readablePanes(input.deviceSnapshots.get(alias));
       if (list === null) continue;
       listedAlias ??= alias;
       for (const pane of list) if (!panes.has(pane.key)) panes.set(pane.key, pane);

@@ -1,6 +1,6 @@
-import { ProviderDriverKind } from "@ntpo/contracts";
+import { ProviderDriverKind, type DesktopTmuxPane } from "@ntpo/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { formatQuotaWindowLabel, summaryQuotas } from "./FleetSummaryBar";
+import { formatQuotaWindowLabel, summaryPaneCounts, summaryQuotas } from "./FleetSummaryBar";
 import type { FleetQuotaRow } from "./fleetTelemetry";
 
 function row(key: string, driver: string, label: string, peak: number): FleetQuotaRow {
@@ -44,6 +44,46 @@ describe("summaryQuotas", () => {
       2,
     );
     expect(result.map((q) => q.label)).toEqual(["Codex Work", "Codex Personal"]);
+  });
+});
+
+describe("summaryPaneCounts", () => {
+  const pane = (key: string, agentState: DesktopTmuxPane["agentState"]): DesktopTmuxPane => ({
+    key,
+    session: "$1",
+    name: key,
+    window: 0,
+    index: 0,
+    command: "claude",
+    attached: 0,
+    dead: false,
+    ...(agentState === undefined ? {} : { agentState }),
+  });
+
+  it("counts a pane once when two aliases reach the same server", () => {
+    const panes = [pane("a", "waiting_input"), pane("b", "working")];
+    expect(
+      summaryPaneCounts([
+        { kind: "list", panes },
+        { kind: "list", panes: [...panes, pane("c", "working")] },
+      ]),
+    ).toEqual({ attention: 1, working: 2 });
+  });
+
+  it("keeps the last counts while a device is read again", () => {
+    const panes = [pane("a", "waiting_input"), pane("b", "working")];
+    expect(
+      summaryPaneCounts([{ kind: "loading", refreshing: true, panes, failed: undefined }]),
+    ).toEqual({ attention: 1, working: 1 });
+  });
+
+  it("counts nothing for a device that failed or was never read", () => {
+    expect(
+      summaryPaneCounts([
+        { kind: "error", code: "timeout" },
+        { kind: "loading", refreshing: false, panes: [], failed: "timeout" },
+      ]),
+    ).toEqual({ attention: 0, working: 0 });
   });
 });
 

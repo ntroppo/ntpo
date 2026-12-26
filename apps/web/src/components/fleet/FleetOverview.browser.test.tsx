@@ -37,7 +37,13 @@ vi.mock("~/state/fleet", async () => {
     useFleetCloudAgents: () => [],
   };
 });
-vi.mock("~/state/fleetHostMetrics", () => ({ useFleetHostMetrics: () => new Map() }));
+vi.mock("~/state/fleetHostMetrics", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    useFleetHostMetrics: () => new Map(),
+    fleetHostReportsAtom: Atom.make(() => ({ reports: new Map(), sources: [] })),
+  };
+});
 vi.mock("~/state/environments", async (original) => ({
   ...(await original<typeof import("~/state/environments")>()),
   usePrimaryEnvironmentId: () => desk,
@@ -178,6 +184,12 @@ it.each([1100, 390, 320])(
       await expect.element(screen.getByRole("tab", { name: "연결" })).not.toBeInTheDocument();
       await screen.getByRole("tab", { name: "장비 구성도" }).click();
       await expect.element(screen.getByRole("region", { name: "작업 요약" })).toBeVisible();
+      const graph = screen.getByRole("region", { name: "장비 구성도" });
+      await expect
+        .element(graph.getByRole("button", { name: alias + " 실험 중 1 개선 중 1 답변 대기 1" }))
+        .toBeVisible();
+      await expect.element(screen.getByText(/머신|작업이 없어요/)).not.toBeInTheDocument();
+      await captureBoard("fleet-topology-" + width);
     } finally {
       document.documentElement.classList.toggle("dark", dark);
       localStorage.removeItem(registeredAliasesKey);
