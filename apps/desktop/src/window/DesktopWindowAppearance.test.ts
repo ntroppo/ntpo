@@ -17,7 +17,7 @@ describe("window appearance", () => {
         setTitleBarOverlay,
       } as unknown as BrowserWindow;
       yield* syncWindowAppearance(window, true, "win32", false, false);
-      expect(setBackgroundColor).toHaveBeenCalledWith("#191919");
+      expect(setBackgroundColor).toHaveBeenCalledWith("#171717");
       expect(setTitleBarOverlay).not.toHaveBeenCalled();
     }),
   );
@@ -36,7 +36,7 @@ describe("window appearance", () => {
         setTitleBarOverlay,
       } as unknown as BrowserWindow;
       yield* syncWindowAppearance(window, true, platform, false, overlay);
-      expect(setBackgroundColor).toHaveBeenCalledWith("#191919");
+      expect(setBackgroundColor).toHaveBeenCalledWith("#171717");
       expect(setTitleBarOverlay).toHaveBeenCalledTimes(overlay ? 1 : 0);
     }),
   );

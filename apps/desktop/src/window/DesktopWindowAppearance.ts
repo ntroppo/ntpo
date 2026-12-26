@@ -17,7 +17,7 @@ type WindowTitleBarOptions = Pick<
 >;
 
 export function getInitialWindowBackgroundColor(shouldUseDarkColors: boolean): string {
-  return shouldUseDarkColors ? "#191919" : "#f9f9f9";
+  return shouldUseDarkColors ? "#171717" : "#fafaf9";
 }
 
 export function getWindowTitleBarOptions(

@@ -164,7 +164,7 @@ export function LoadingButton({
       disabled={state !== "idle"}
       aria-busy={state === "loading"}
       className={cn(
-        "inline-grid h-9 min-w-24 place-items-center rounded-lg bg-info px-4 text-sm font-semibold text-white transition-[background-color,opacity] hover:bg-info/90 disabled:cursor-default",
+        "inline-grid h-9 min-w-24 place-items-center rounded-lg bg-info px-4 text-sm font-semibold text-white dark:text-background transition-[background-color,opacity] hover:bg-info/90 disabled:cursor-default",
         className,
       )}
     >

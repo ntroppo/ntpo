@@ -104,7 +104,7 @@ export function buildStartupRecoveryHtml(input: {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <title>${title}</title><style>
 :root{color-scheme:light dark;font:14px/1.6 system-ui,-apple-system,'Segoe UI',sans-serif;background:#fff;color:#1f2937}
-@media(prefers-color-scheme:dark){:root{background:#191919;color:#ededed}}
+@media(prefers-color-scheme:dark){:root{background:#171717;color:#ededed}}
 body{margin:24px}h1{font-size:22px;line-height:1.3}p{margin:12px 0}nav{display:flex;flex-wrap:wrap;gap:16px;margin:20px 0}
 a{color:inherit;text-underline-offset:4px}pre{max-height:180px;overflow:auto;padding:12px;border:1px solid #80808060;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,monospace}
 footer{font-size:12px;opacity:.7;overflow-wrap:anywhere}

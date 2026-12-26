@@ -121,7 +121,7 @@ describe("assembled material platform and window service", () => {
       assert.equal(f.model.handleReads, 0);
       f.close();
       assert.equal(f.model.material, "none");
-      assert.equal(f.model.backing, "#f9f9f9");
+      assert.equal(f.model.backing, "#fafaf9");
     }),
   );
 
@@ -269,7 +269,7 @@ describe("assembled material platform and window service", () => {
         assert.equal(f.state.allocations, 1);
         yield* f.material.syncAppearance(f.window, true, false);
         f.close();
-        assert.equal(f.model.backing, "#191919");
+        assert.equal(f.model.backing, "#171717");
         assert.equal(f.state.liveViews.size, 0);
         assert.equal(f.state.activeConstraints.size, 0);
         const mutations = f.state.mutations;
@@ -293,10 +293,10 @@ describe("assembled material platform and window service", () => {
         f.state.fail = "tint";
         yield* f.material.syncAppearance(f.window, true, false);
         assert.equal((yield* f.material.getState(1)).reason, "native-failed");
-        assert.equal(f.model.backing, "#191919");
+        assert.equal(f.model.backing, "#171717");
         assert.equal(f.state.liveViews.size, 0);
         assert.equal(f.state.activeConstraints.size, 0);
-        assert.equal(releaseBacking, "#191919");
+        assert.equal(releaseBacking, "#171717");
       }),
   );
 });

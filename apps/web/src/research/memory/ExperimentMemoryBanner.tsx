@@ -1,5 +1,4 @@
 import { useInsertIntoComposer } from "~/components/chat/useInsertIntoComposer";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { useResearchLocale } from "../i18n";
 import { formatExperimentMemoryPromptBlock } from "./experimentMemoryModel";
@@ -38,9 +37,10 @@ export function ExperimentMemoryBanner({
             : `Experiment memories in this project: ${entries.length}`}
         </span>
         {failures > 0 ? (
-          <Badge variant="warning">
+          <span className="inline-flex items-center gap-1.5 text-meta text-muted-foreground">
+            <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-destructive" />
             {ko ? `실패 교훈 ${failures}건` : `Failure lessons: ${failures}`}
-          </Badge>
+          </span>
         ) : null}
       </p>
       <div className="flex flex-wrap items-center gap-1">

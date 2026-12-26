@@ -454,7 +454,7 @@ function resolvedColorTokens(scope: "root" | "sidebar"): string {
 }
 
 describe("default light theme", () => {
-  // The dark fix must leave every light color byte-identical.
+  // A light color changes only on purpose: review the snapshot diff before updating it.
   it.each(["root", "sidebar"] as const)("keeps every %s color token", (scope) => {
     expect(resolvedColorTokens(scope)).toMatchSnapshot();
   });

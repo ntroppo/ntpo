@@ -6,15 +6,15 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <meta name="theme-color" content="#191919" />
+    <meta name="theme-color" content="#171717" />
     <link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <script>
       (() => {
         const readStorage = (key) => window.localStorage.getItem(key);
-        const LIGHT_BACKGROUND = "#f9f9f9";
-        const DARK_BACKGROUND = "#191919";
+        const LIGHT_BACKGROUND = "#fafaf9";
+        const DARK_BACKGROUND = "#171717";
         const CUSTOM_THEMES_STORAGE_KEY = "ntpo:themes:v1";
         const ENVIRONMENT_THEMES_STORAGE_KEY = "ntpo:environment-themes:v1";
         const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "ntpo:theme-follow-system";
@@ -22,14 +22,14 @@
         const THEME_HALVES_STORAGE_KEY = "ntpo:theme-halves:v1";
         const SPLASH_COLORS = {
           light: {
-            background: "#f9f9f9",
+            background: "#fafaf9",
             foreground: "#262626",
-            accent: "#0568e9",
+            accent: "#47739a",
           },
           dark: {
             background: "#111111",
             foreground: "#f5f5f5",
-            accent: "#1c70ea",
+            accent: "#6b9ac4",
           },
         };
 
@@ -387,10 +387,17 @@
       }
 
       body {
-        background: #f9f9f9;
+        background: #fafaf9;
         color: #111318;
         font-family:
-          "Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
+          "Pretendard Variable",
+          "Pretendard",
+          -apple-system,
+          BlinkMacSystemFont,
+          "Inter Variable",
+          "Segoe UI",
+          system-ui,
+          sans-serif;
       }
 
       html.dark body {

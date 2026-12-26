@@ -8,25 +8,16 @@ import { cn } from "~/lib/utils";
 import type { ExperimentMemoryEntry } from "./experimentMemoryModel";
 import { useExperimentMemoryStore } from "./experimentMemoryStore";
 
-function verdictBadge(entry: ExperimentMemoryEntry, ko: boolean) {
+function verdictView(entry: ExperimentMemoryEntry, ko: boolean) {
   if (entry.verdict === "success")
-    return {
-      variant: "success",
-      dot: "bg-success",
-      label: ko ? "성공 · 채택" : "Success · Adopted",
-    } as const;
+    return { dot: "bg-success", label: ko ? "성공 · 채택" : "Success · Adopted" };
   if (entry.verdict === "hold")
-    return {
-      variant: "secondary",
-      dot: "bg-muted-foreground",
-      label: ko ? "보류" : "On hold",
-    } as const;
+    return { dot: "bg-muted-foreground/60", label: ko ? "보류" : "On hold" };
   const label = ko ? "실패" : "Failure";
   return {
-    variant: "error",
     dot: "bg-destructive",
     label: entry.doNotRetry ? `${label} · ${ko ? "재시도 금지" : "Do not retry"}` : label,
-  } as const;
+  };
 }
 
 export function ExperimentMemoryRow({
@@ -39,8 +30,9 @@ export function ExperimentMemoryRow({
   readonly onUse: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
-  const verdict = verdictBadge(entry, ko);
+  const verdict = verdictView(entry, ko);
   const failed = entry.verdict === "failure";
+  const blocked = failed && entry.doNotRetry;
   const createdAt = new Date(entry.createdAt);
   const useLabel = ko ? "참고하기" : "Use in chat";
   const deleteLabel = ko ? "삭제" : "Delete";
@@ -54,10 +46,19 @@ export function ExperimentMemoryRow({
 
   return (
     <li className="flex min-w-0 gap-3 py-4">
-      <span aria-hidden className={cn("mt-1.5 size-2 shrink-0 rounded-full", verdict.dot)} />
+      <span aria-hidden className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", verdict.dot)} />
       <div className="min-w-0 flex-1 space-y-2">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Badge variant={verdict.variant}>{verdict.label}</Badge>
+          <span
+            className={cn(
+              "text-xs font-medium",
+              blocked
+                ? "rounded-sm bg-destructive/10 px-1.5 text-destructive-foreground"
+                : "text-muted-foreground",
+            )}
+          >
+            {verdict.label}
+          </span>
           {entry.serverLabel ? (
             <Badge variant="outline">
               <ServerIcon aria-hidden />

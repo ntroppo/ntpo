@@ -9,6 +9,7 @@ import {
   buildChartSvgMarkup,
   computeBarDeltaPercent,
   formatCompactNumber,
+  leadingBarIndex,
   lineSpecToBarSpec,
   lossRangeText,
   sparklinePoints,
@@ -25,30 +26,30 @@ import { SaveChartMemoryButton } from "./SaveChartMemoryButton";
 import { useInsertIntoComposer } from "./useInsertIntoComposer";
 
 const SERIES_STROKES = [
-  "stroke-info",
-  "stroke-success",
-  "stroke-warning",
-  "stroke-primary",
+  "stroke-chart-1",
+  "stroke-chart-2",
+  "stroke-chart-3",
+  "stroke-chart-4",
+  "stroke-chart-5",
   "stroke-destructive",
-  "stroke-muted-foreground",
 ] as const;
 
 const SERIES_FILLS = [
-  "bg-info",
-  "bg-success",
-  "bg-warning",
-  "bg-primary",
+  "bg-chart-1",
+  "bg-chart-2",
+  "bg-chart-3",
+  "bg-chart-4",
+  "bg-chart-5",
   "bg-destructive",
-  "bg-muted-foreground",
 ] as const;
 
 const SERIES_DOT_FILLS = [
-  "fill-info",
-  "fill-success",
-  "fill-warning",
-  "fill-primary",
+  "fill-chart-1",
+  "fill-chart-2",
+  "fill-chart-3",
+  "fill-chart-4",
+  "fill-chart-5",
   "fill-destructive",
-  "fill-muted-foreground",
 ] as const;
 
 export function downloadChartSvg(spec: InlineChartSpec) {
@@ -80,6 +81,7 @@ function makeStableKeys(labels: ReadonlyArray<string>): ReadonlyArray<string> {
 function BarChartCanvas({ spec }: { readonly spec: BarChartSpec }) {
   const maxVal = Math.max(...spec.items.map((item) => Math.abs(item.value)), 1e-9);
   const itemKeys = makeStableKeys(spec.items.map((item) => item.label));
+  const leading = leadingBarIndex(spec.items);
   return (
     <div className="space-y-2.5" data-chart-kind="bar">
       {spec.items.map((item, idx) => {
@@ -89,16 +91,23 @@ function BarChartCanvas({ spec }: { readonly spec: BarChartSpec }) {
         return (
           <div key={itemKeys[idx]} className="group space-y-1">
             <div className="flex items-baseline justify-between gap-3">
-              <span className="min-w-0 truncate text-sm text-foreground">{item.label}</span>
+              <span
+                className={cn(
+                  "min-w-0 truncate text-sm text-foreground",
+                  idx === leading && "font-medium",
+                )}
+              >
+                {item.label}
+              </span>
               <span className="flex shrink-0 items-center gap-2 text-xs tabular-nums">
                 {delta !== null ? (
                   <span
                     className={cn(
                       "rounded-full px-1.5 py-0.5 font-medium",
                       delta > 0
-                        ? "bg-success/12 text-success"
+                        ? "bg-success/12 text-success-foreground"
                         : delta < 0
-                          ? "bg-destructive/12 text-destructive"
+                          ? "bg-destructive/12 text-destructive-foreground"
                           : "bg-muted text-muted-foreground",
                     )}
                   >
@@ -112,7 +121,10 @@ function BarChartCanvas({ spec }: { readonly spec: BarChartSpec }) {
             </div>
             <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted/70">
               <div
-                className="h-full rounded-full bg-info transition-all duration-200 group-hover:opacity-85"
+                className={cn(
+                  "h-full rounded-full transition-all duration-200 group-hover:opacity-85",
+                  idx === leading ? "bg-chart-1" : "bg-foreground/30",
+                )}
                 style={{ width: `${ratio}%` }}
               />
             </div>
@@ -311,9 +323,9 @@ function KpiGridCanvas({ spec }: { readonly spec: KpiChartSpec }) {
               className={cn(
                 "w-fit rounded-full px-1.5 py-0.5 text-xs font-medium tabular-nums",
                 item.tone === "positive"
-                  ? "bg-success/12 text-success"
+                  ? "bg-success/12 text-success-foreground"
                   : item.tone === "negative"
-                    ? "bg-destructive/12 text-destructive"
+                    ? "bg-destructive/12 text-destructive-foreground"
                     : "bg-muted text-muted-foreground",
               )}
             >
@@ -360,9 +372,9 @@ function CompareChartCanvas({
                   className={cn(
                     "rounded-full px-1.5 py-0.5 text-xs font-medium tabular-nums",
                     item.tone === "positive"
-                      ? "bg-success/12 text-success"
+                      ? "bg-success/12 text-success-foreground"
                       : item.tone === "negative"
-                        ? "bg-destructive/12 text-destructive"
+                        ? "bg-destructive/12 text-destructive-foreground"
                         : "bg-muted text-muted-foreground",
                   )}
                 >
@@ -383,7 +395,7 @@ function CompareChartCanvas({
 }
 
 const MONITOR_STATUS = {
-  running: { ko: "진행 중", en: "Running", dot: "bg-info" },
+  running: { ko: "진행 중", en: "Running", dot: "bg-chart-1" },
   completed: { ko: "완료", en: "Completed", dot: "bg-success" },
   warning: { ko: "확인 필요", en: "Needs attention", dot: "bg-warning" },
 } as const;
@@ -445,7 +457,7 @@ function MonitorChartCanvas({
               className="h-2 w-full overflow-hidden rounded-full bg-muted/70"
             >
               <div
-                className={cn("h-full rounded-full", status?.dot ?? "bg-info")}
+                className={cn("h-full rounded-full", status?.dot ?? "bg-chart-1")}
                 style={{ width: `${spec.progressPct}%` }}
               />
             </div>
@@ -479,7 +491,7 @@ function MonitorChartCanvas({
           >
             <polyline
               fill="none"
-              className="stroke-info"
+              className="stroke-chart-1"
               strokeWidth={1.5}
               strokeLinejoin="round"
               strokeLinecap="round"

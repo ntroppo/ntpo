@@ -347,6 +347,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(ntpo-mob
   --color-diff-deletion: var(--diff-deletion);
   --color-diff-addition-foreground: var(--diff-addition-foreground);
   --color-diff-deletion-foreground: var(--diff-deletion-foreground);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
   --color-info-foreground: var(--info-foreground);
   --color-info: var(--info);
   --color-destructive-foreground: var(--destructive-foreground);
@@ -1350,8 +1355,8 @@ html[data-glass-solid] {
   --ntpo-hairline: rgb(0 0 0 / 8%);
   --radius: 0.5rem;
 
-  --blue: #0169cc;
-  --background: #f9f9f9;
+  --blue: #47739a;
+  --background: #fafaf9;
   --app-chrome-background: var(--background);
   --toolbar-background: var(--app-chrome-background);
   --toolbar-foreground: var(--foreground);
@@ -1360,57 +1365,64 @@ html[data-glass-solid] {
   --toolbar-control-foreground: var(--foreground);
   --toolbar-control-hover: var(--accent);
   --surface-raised: color-mix(in srgb, var(--card) 20%, transparent);
-  --foreground: #171717;
+  --foreground: #1c1c1b;
   --card: var(--color-white);
   --card-foreground: var(--foreground);
   --popover: var(--color-white);
   --popover-foreground: var(--foreground);
   --primary: var(--foreground);
   --primary-foreground: var(--color-white);
-  --secondary: #f2f2f2;
+  --secondary: #f2f2ef;
   --secondary-foreground: var(--foreground);
-  --muted: #f2f2f2;
-  --muted-foreground: #5e5e5e;
+  --muted: #f2f2ef;
+  --muted-foreground: #666662;
   --placeholder: var(--muted-foreground);
   --secondary-label: var(--muted-foreground);
   --icon-muted: var(--muted-foreground);
-  --message-surface: #eeeeee;
+  --message-surface: #eeeeeb;
   --message-foreground: var(--foreground);
   --message-action: var(--primary);
   --message-action-foreground: var(--primary-foreground);
   --message-action-hover: color-mix(in srgb, var(--primary) 90%, var(--background));
-  --accent: #ececec;
+  --accent: #ecece8;
   --accent-opaque: var(--accent);
   --accent-foreground: var(--foreground);
-  --error: var(--color-red-500);
-  --error-foreground: var(--color-red-700);
+  --error: #a64c56;
+  --error-foreground: #82353e;
   --tool-error-icon: var(--error);
   --error-surface: color-mix(in srgb, var(--error) 8%, transparent);
   --destructive: var(--error);
-  --border: #e5e5e5;
-  --input: #d9d9d9;
+  --border: #e5e5e2;
+  --input: #d6d6d2;
   --ring: var(--blue);
   --destructive-foreground: var(--error-foreground);
   --info: var(--blue);
-  --info-foreground: var(--blue);
+  --info-foreground: #3a6084;
 
-  --success: var(--color-emerald-500);
-  --success-foreground: var(--color-emerald-700);
+  --success: #4b8066;
+  --success-foreground: #335c48;
   --research-accent: var(--color-violet-700);
   --merged-foreground: var(--color-violet-700);
-  --warning: var(--color-amber-500);
-  --warning-foreground: var(--color-amber-700);
+  --warning: #a87032;
+  --warning-foreground: #7a4f1f;
   --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
 
-  --heat-warm: var(--color-amber-500);
-  --heat-hot: var(--color-orange-500);
-  --heat-burning: var(--color-red-500);
-  --heat-ember: var(--color-amber-400);
+  --heat-warm: #95622a;
+  --heat-hot: #a3532f;
+  --heat-burning: #8f2f3b;
+  --heat-ember: #c99654;
+
+  --chart-1: #47739a;
+  --chart-2: #52525b;
+  --chart-3: #4b8066;
+  --chart-4: #a87032;
+  --chart-5: #8c8c87;
+
   --update: var(--blue);
-  --update-foreground: var(--update);
+  --update-foreground: var(--info-foreground);
   --update-surface: color-mix(in srgb, var(--update) 12%, transparent);
 
-  --sidebar: #f4f4f4;
+  --sidebar: #f3f3f1;
   --sidebar-foreground: var(--foreground);
   --sidebar-muted-foreground: var(--muted-foreground);
   --sidebar-control-surface: color-mix(in srgb, var(--color-black) 4%, var(--sidebar));
@@ -1419,7 +1431,7 @@ html[data-glass-solid] {
   --sidebar-row-selected: color-mix(in srgb, var(--color-black) 6%, var(--sidebar));
   --sidebar-border: var(--border);
   --chrome-divider: var(--border);
-  --code-background: #f2f2f2;
+  --code-background: #f2f2ef;
   --code-foreground: var(--foreground);
   --terminal-background: var(--background);
   --terminal-foreground: var(--foreground);
@@ -1428,49 +1440,59 @@ html[data-glass-solid] {
 
   @variant dark {
     color-scheme: dark;
-    --blue: #339cff;
+    --blue: #6b9ac4;
     --ntpo-composer-fill: #1f1f1f;
     --ntpo-hairline: rgb(255 255 255 / 8%);
 
     --ntpo-person-message: #2c2c2c;
     --ntpo-person-message-foreground: var(--foreground);
 
-    --background: #191919;
-    --surface-raised: #1f1f1f;
+    --background: #171717;
+    --surface-raised: #1c1c1c;
     --foreground: #ededed;
-    --card: #212121;
+    --card: #1f1f1f;
     --card-foreground: var(--foreground);
-    --popover: #262626;
+    --popover: #242424;
     --popover-foreground: var(--foreground);
     --primary: var(--foreground);
-    --primary-foreground: #191919;
-    --secondary: #242424;
+    --primary-foreground: #171717;
+    --secondary: #222222;
     --secondary-foreground: var(--foreground);
-    --muted: #242424;
-    --muted-foreground: #adadad;
-    --accent: #2a2a2a;
+    --muted: #222222;
+    --muted-foreground: #9c9c9c;
+    --accent: #282828;
 
     --accent-opaque: color-mix(in srgb, var(--color-white) 7%, var(--background));
     --accent-foreground: var(--foreground);
     --message-surface: #2c2c2c;
-    --error: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));
-    --error-foreground: var(--color-red-400);
-    --tool-error-icon: #fca5a5;
-    --error-surface: #37191b;
+    --error: #c4717a;
+    --error-foreground: #d8949c;
+    --tool-error-icon: var(--error-foreground);
+    --error-surface: #332527;
     --border: #333333;
     --input: #404040;
     --ring: var(--blue);
-    --success-foreground: var(--color-emerald-400);
+    --info-foreground: #8fb5d8;
+    --success: #6fa388;
+    --success-foreground: #8bc0a4;
     --research-accent: var(--color-violet-300);
     --merged-foreground: var(--color-violet-400);
-    --warning-foreground: var(--color-amber-400);
-    --warning-surface: #372710;
-    --heat-warm: var(--color-amber-400);
-    --heat-hot: var(--color-orange-400);
-    --heat-burning: var(--color-red-500);
-    --heat-ember: var(--color-amber-200);
-    --update-surface: #172b3d;
-    --sidebar: #1f1f1f;
+    --warning: #c99654;
+    --warning-foreground: #dfb378;
+    --warning-surface: #332b21;
+    --heat-warm: var(--warning);
+    --heat-hot: #cc7f57;
+    --heat-burning: #d66d77;
+    --heat-ember: #dfb378;
+
+    --chart-1: #6b9ac4;
+    --chart-2: #71717a;
+    --chart-3: #6fa388;
+    --chart-4: #c99654;
+    --chart-5: #52525b;
+
+    --update-surface: #242c33;
+    --sidebar: #141414;
     --sidebar-control-surface: var(--muted);
     --sidebar-row-hover: var(--accent);
     --sidebar-row-active: var(--accent);
@@ -1485,17 +1507,17 @@ html[data-glass-solid] {
 
 [data-app-sidebar] {
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #1c1c1b;
   --card: var(--color-white);
   --card-foreground: var(--foreground);
-  --accent: #e9e9e9;
+  --accent: #e9e9e5;
   --accent-opaque: var(--accent);
   --accent-foreground: var(--foreground);
-  --muted: #ededed;
-  --muted-foreground: #5e5e5e;
-  --border: #e5e5e5;
-  --input: #d9d9d9;
-  --sidebar: #f4f4f4;
+  --muted: #ededea;
+  --muted-foreground: #666662;
+  --border: #e5e5e2;
+  --input: #d6d6d2;
+  --sidebar: #f3f3f1;
   --sidebar-foreground: var(--foreground);
   --sidebar-muted-foreground: var(--muted-foreground);
   --sidebar-control-surface: color-mix(in srgb, var(--color-black) 4%, var(--sidebar));
@@ -1508,15 +1530,15 @@ html[data-glass-solid] {
   border-color: var(--color-chrome-divider);
 
   @variant dark {
-    --background: #1f1f1f;
+    --background: #141414;
     --foreground: #ededed;
-    --card: #1f1f1f;
+    --card: #141414;
     --card-foreground: var(--foreground);
-    --accent: #2a2a2a;
+    --accent: #282828;
     --accent-opaque: var(--accent);
     --accent-foreground: var(--foreground);
-    --muted: #262626;
-    --muted-foreground: #afafaf;
+    --muted: #222222;
+    --muted-foreground: #9c9c9c;
     --border: #333333;
     --input: rgb(255 255 255 / 12%);
     --sidebar: var(--card);

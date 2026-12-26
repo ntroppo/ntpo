@@ -192,14 +192,14 @@ describe("theme files", () => {
 
   it("keeps stock dark controls one step above the near-black canvas", () => {
     expectThemeColors(getStandardThemeColors("dark"), {
-      canvas: "#191919",
-      surface: "#212121",
-      surfaceRaised: "#1f1f1f",
-      surfaceOverlay: "#262626",
-      toolbarControl: "#262626",
-      secondary: "#242424",
-      muted: "#242424",
-      accentSurface: "#2a2a2a",
+      canvas: "#171717",
+      surface: "#1f1f1f",
+      surfaceRaised: "#1c1c1c",
+      surfaceOverlay: "#242424",
+      toolbarControl: "#242424",
+      secondary: "#222222",
+      muted: "#222222",
+      accentSurface: "#282828",
     });
   });
 
@@ -211,9 +211,9 @@ describe("theme files", () => {
       messageSurface: "#f3f3f3",
     });
     expectThemeColors(getStandardThemeColors("dark"), {
-      canvas: "#191919",
-      sidebar: "#1f1f1f",
-      sidebarRowActive: "#363636",
+      canvas: "#171717",
+      sidebar: "#141414",
+      sidebarRowActive: "#2c2c2c",
       messageSurface: "#2c2c2c",
     });
   });

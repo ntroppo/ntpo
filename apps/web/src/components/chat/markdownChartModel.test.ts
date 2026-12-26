@@ -5,6 +5,7 @@ import {
   computeBarDeltaPercent,
   escapeXml,
   extractChartFromMatrix,
+  leadingBarIndex,
   parseChartSpec,
   parseNumericCell,
 } from "./markdownChartModel";
@@ -247,6 +248,15 @@ describe("helpers and SVG escaping", () => {
     expect(parseNumericCell("hello")).toBeNull();
     expect(computeBarDeltaPercent(112, 100)).toBeCloseTo(12);
     expect(computeBarDeltaPercent(10, 0)).toBeNull();
+  });
+
+  it("singles out the highest bar only when it stands alone", () => {
+    const bars = (...values: ReadonlyArray<number>) =>
+      values.map((value, idx) => ({ label: `Run ${idx + 1}`, value }));
+    expect(leadingBarIndex(bars(61, 142, 98))).toBe(1);
+    expect(leadingBarIndex(bars(-40, 12))).toBe(1);
+    expect(leadingBarIndex(bars(142, 61, 142))).toBeNull();
+    expect(leadingBarIndex(bars(142))).toBeNull();
   });
 
   it("escapes XML special characters in generated SVG markup", () => {

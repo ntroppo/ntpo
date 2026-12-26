@@ -114,7 +114,9 @@ const MIN_NUMERIC_RATIO = 0.7;
 const UNIT_PATTERN = /^([+-]?\d+(?:\.\d+)?)\s*(%|ms|s|GiB|MB|GB|KB|TB|x\/s|tok\/s|fps|x)?$/i;
 const PREFIX_CURRENCY_PATTERN = /^(\$)\s*([+-]?\d+(?:\.\d+)?)$/;
 
-const SVG_PALETTE = ["#2563eb", "#0f766e", "#d97706", "#9333ea", "#dc2626", "#475569"] as const;
+const SVG_PALETTE = ["#47739a", "#52525b", "#4b8066", "#a87032", "#a64c56", "#73736f"] as const;
+// Ink at 30% on white, opaque so exported files look the same in every viewer.
+const SVG_NEUTRAL_BAR = "#bbbbbb";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -568,6 +570,14 @@ export function lineSpecToBarSpec(spec: LineChartSpec, seriesIndex = 0): BarChar
   };
 }
 
+/** The one bar worth the accent: the highest value, or null when it is alone or tied. */
+export function leadingBarIndex(items: ReadonlyArray<BarChartItem>): number | null {
+  if (items.length < 2) return null;
+  const highest = Math.max(...items.map((item) => item.value));
+  const index = items.findIndex((item) => item.value === highest);
+  return items.some((item, idx) => idx !== index && item.value === highest) ? null : index;
+}
+
 export function computeBarDeltaPercent(value: number, baseline: number): number | null {
   if (!Number.isFinite(value) || !Number.isFinite(baseline) || baseline === 0) return null;
   return ((value - baseline) / Math.abs(baseline)) * 100;
@@ -585,16 +595,16 @@ export function escapeXml(raw: string): string {
 function renderSvgHeader(width: number, height: number, title?: string, subtitle?: string): string {
   const parts: string[] = [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" font-family="system-ui, -apple-system, sans-serif">`,
-    `<rect width="${width}" height="${height}" rx="12" fill="#ffffff" stroke="#e2e8f0"/>`,
+    `<rect width="${width}" height="${height}" rx="12" fill="#ffffff" stroke="#e5e5e2"/>`,
   ];
   if (title) {
     parts.push(
-      `<text x="24" y="34" font-size="16" font-weight="600" fill="#0f172a">${escapeXml(title)}</text>`,
+      `<text x="24" y="34" font-size="16" font-weight="600" fill="#1c1c1b">${escapeXml(title)}</text>`,
     );
   }
   if (subtitle) {
     parts.push(
-      `<text x="24" y="${title ? 54 : 34}" font-size="12" fill="#64748b">${escapeXml(subtitle)}</text>`,
+      `<text x="24" y="${title ? 54 : 34}" font-size="12" fill="#666662">${escapeXml(subtitle)}</text>`,
     );
   }
   return parts.join("");
@@ -625,9 +635,9 @@ export function lossRangeText(loss: ReadonlyArray<number>): string {
 }
 
 const MONITOR_SVG_STATUS = {
-  running: { label: "Running", color: "#2563eb" },
-  completed: { label: "Completed", color: "#0f766e" },
-  warning: { label: "Needs attention", color: "#d97706" },
+  running: { label: "Running", color: "#47739a" },
+  completed: { label: "Completed", color: "#4b8066" },
+  warning: { label: "Needs attention", color: "#a87032" },
 } as const satisfies Record<MonitorStatus, { label: string; color: string }>;
 
 function buildMonitorSvgMarkup(spec: MonitorChartSpec): string {
@@ -645,12 +655,12 @@ function buildMonitorSvgMarkup(spec: MonitorChartSpec): string {
     if (status) {
       parts.push(
         `<circle cx="${left + 4}" cy="${y + 10}" r="4" fill="${status.color}"/>`,
-        `<text x="${left + 16}" y="${y + 14}" font-size="12" font-weight="600" fill="#0f172a">${status.label}</text>`,
+        `<text x="${left + 16}" y="${y + 14}" font-size="12" font-weight="600" fill="#1c1c1b">${status.label}</text>`,
       );
     }
     if (detail) {
       parts.push(
-        `<text x="${right}" y="${y + 14}" text-anchor="end" font-size="12" fill="#64748b">${escapeXml(detail)}</text>`,
+        `<text x="${right}" y="${y + 14}" text-anchor="end" font-size="12" fill="#666662">${escapeXml(detail)}</text>`,
       );
     }
     y += 28;
@@ -659,9 +669,9 @@ function buildMonitorSvgMarkup(spec: MonitorChartSpec): string {
     const trackWidth = right - left - 56;
     const filled = (spec.progressPct / 100) * trackWidth;
     parts.push(
-      `<rect x="${left}" y="${y + 2}" width="${trackWidth}" height="10" rx="4" fill="#f1f5f9"/>`,
+      `<rect x="${left}" y="${y + 2}" width="${trackWidth}" height="10" rx="4" fill="#f2f2ef"/>`,
       `<rect x="${left}" y="${y + 2}" width="${filled.toFixed(1)}" height="10" rx="4" fill="${SVG_PALETTE[0]}"/>`,
-      `<text x="${right}" y="${y + 12}" text-anchor="end" font-size="12" font-weight="600" fill="#0f172a">${escapeXml(formatCompactNumber(spec.progressPct, "%"))}</text>`,
+      `<text x="${right}" y="${y + 12}" text-anchor="end" font-size="12" font-weight="600" fill="#1c1c1b">${escapeXml(formatCompactNumber(spec.progressPct, "%"))}</text>`,
     );
     y += 32;
   }
@@ -671,15 +681,15 @@ function buildMonitorSvgMarkup(spec: MonitorChartSpec): string {
     const x = left + (idx % columns) * ((right - left) / columns);
     const rowY = y + Math.floor(idx / columns) * 48;
     parts.push(
-      `<text x="${x}" y="${rowY + 12}" font-size="11" fill="#64748b">${escapeXml(metric.label.slice(0, 20))}</text>`,
-      `<text x="${x}" y="${rowY + 31}" font-size="15" font-weight="600" fill="#0f172a">${escapeXml(metric.value.slice(0, 16))}</text>`,
+      `<text x="${x}" y="${rowY + 12}" font-size="11" fill="#666662">${escapeXml(metric.label.slice(0, 20))}</text>`,
+      `<text x="${x}" y="${rowY + 31}" font-size="15" font-weight="600" fill="#1c1c1b">${escapeXml(metric.value.slice(0, 16))}</text>`,
     );
   });
   if (columns > 0) y += Math.ceil(metrics.length / columns) * 48;
   if (spec.loss) {
     parts.push(
-      `<text x="${left}" y="${y + 12}" font-size="11" fill="#64748b">${escapeXml(spec.lossLabel ?? "Loss")}</text>`,
-      `<text x="${right}" y="${y + 12}" text-anchor="end" font-size="11" fill="#0f172a">${escapeXml(lossRangeText(spec.loss))}</text>`,
+      `<text x="${left}" y="${y + 12}" font-size="11" fill="#666662">${escapeXml(spec.lossLabel ?? "Loss")}</text>`,
+      `<text x="${right}" y="${y + 12}" text-anchor="end" font-size="11" fill="#1c1c1b">${escapeXml(lossRangeText(spec.loss))}</text>`,
       `<polyline fill="none" stroke="${SVG_PALETTE[0]}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${sparklinePoints(spec.loss, { x: left, y: y + 24, width: right - left, height: 64 })}"/>`,
     );
     y += 96;
@@ -699,16 +709,17 @@ export function buildChartSvgMarkup(spec: InlineChartSpec): string {
     const labelX = 24;
     const barX = 180;
     const maxBarWidth = 340;
+    const leading = leadingBarIndex(spec.items);
     const rows = spec.items
       .map((item, idx) => {
         const y = headerHeight + idx * rowHeight;
         const barWidth = Math.max(2, (Math.abs(item.value) / maxVal) * maxBarWidth);
         const valueText = formatCompactNumber(item.value, spec.unit);
         return [
-          `<text x="${labelX}" y="${y + 18}" font-size="12" fill="#334155">${escapeXml(item.label.slice(0, 22))}</text>`,
-          `<rect x="${barX}" y="${y + 6}" width="${maxBarWidth}" height="16" rx="4" fill="#f1f5f9"/>`,
-          `<rect x="${barX}" y="${y + 6}" width="${barWidth.toFixed(1)}" height="16" rx="4" fill="${SVG_PALETTE[0]}"/>`,
-          `<text x="${barX + maxBarWidth + 12}" y="${y + 18}" font-size="12" font-weight="600" fill="#0f172a">${escapeXml(valueText)}</text>`,
+          `<text x="${labelX}" y="${y + 18}" font-size="12" fill="#3f3f3c">${escapeXml(item.label.slice(0, 22))}</text>`,
+          `<rect x="${barX}" y="${y + 6}" width="${maxBarWidth}" height="16" rx="4" fill="#f2f2ef"/>`,
+          `<rect x="${barX}" y="${y + 6}" width="${barWidth.toFixed(1)}" height="16" rx="4" fill="${idx === leading ? SVG_PALETTE[0] : SVG_NEUTRAL_BAR}"/>`,
+          `<text x="${barX + maxBarWidth + 12}" y="${y + 18}" font-size="12" font-weight="600" fill="#1c1c1b">${escapeXml(valueText)}</text>`,
         ].join("");
       })
       .join("");
@@ -739,8 +750,8 @@ export function buildChartSvgMarkup(spec: InlineChartSpec): string {
         const y = plotBottom - ratio * plotHeight;
         const val = min + ratio * range;
         return [
-          `<line x1="${plotLeft}" y1="${y.toFixed(1)}" x2="${plotRight}" y2="${y.toFixed(1)}" stroke="#e2e8f0" stroke-dasharray="3 3"/>`,
-          `<text x="${plotLeft - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="#64748b">${escapeXml(formatCompactNumber(val, spec.unit))}</text>`,
+          `<line x1="${plotLeft}" y1="${y.toFixed(1)}" x2="${plotRight}" y2="${y.toFixed(1)}" stroke="#e5e5e2" stroke-dasharray="3 3"/>`,
+          `<text x="${plotLeft - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="#666662">${escapeXml(formatCompactNumber(val, spec.unit))}</text>`,
         ].join("");
       })
       .join("");
@@ -770,7 +781,7 @@ export function buildChartSvgMarkup(spec: InlineChartSpec): string {
           return "";
         }
         const x = plotLeft + idx * xStep;
-        return `<text x="${x.toFixed(1)}" y="${plotBottom + 18}" text-anchor="middle" font-size="11" fill="#64748b">${escapeXml(label.slice(0, 12))}</text>`;
+        return `<text x="${x.toFixed(1)}" y="${plotBottom + 18}" text-anchor="middle" font-size="11" fill="#666662">${escapeXml(label.slice(0, 12))}</text>`;
       })
       .join("");
 
@@ -779,7 +790,7 @@ export function buildChartSvgMarkup(spec: InlineChartSpec): string {
         const color = SVG_PALETTE[sIdx % SVG_PALETTE.length] ?? SVG_PALETTE[0];
         const lx = plotLeft + sIdx * 110;
         const ly = plotBottom + 40;
-        return `<rect x="${lx}" y="${ly - 7}" width="10" height="3" rx="1.5" fill="${color}"/><text x="${lx + 14}" y="${ly - 2}" font-size="11" fill="#334155">${escapeXml(s.name.slice(0, 14))}</text>`;
+        return `<rect x="${lx}" y="${ly - 7}" width="10" height="3" rx="1.5" fill="${color}"/><text x="${lx + 14}" y="${ly - 2}" font-size="11" fill="#3f3f3c">${escapeXml(s.name.slice(0, 14))}</text>`;
       })
       .join("");
 
@@ -795,29 +806,29 @@ export function buildChartSvgMarkup(spec: InlineChartSpec): string {
     const height =
       headerHeight + colHeaderHeight + spec.items.length * rowHeight + summaryHeight + 20;
     const colHeaders = [
-      `<text x="24" y="${headerHeight + 14}" font-size="11" fill="#64748b">Metric</text>`,
-      `<text x="250" y="${headerHeight + 14}" font-size="11" fill="#64748b">${escapeXml(spec.beforeLabel ?? "Before")}</text>`,
-      `<text x="390" y="${headerHeight + 14}" font-size="11" fill="#64748b">${escapeXml(spec.afterLabel ?? "After")}</text>`,
-      `<line x1="24" y1="${headerHeight + 22}" x2="${width - 24}" y2="${headerHeight + 22}" stroke="#e2e8f0"/>`,
+      `<text x="24" y="${headerHeight + 14}" font-size="11" fill="#666662">Metric</text>`,
+      `<text x="250" y="${headerHeight + 14}" font-size="11" fill="#666662">${escapeXml(spec.beforeLabel ?? "Before")}</text>`,
+      `<text x="390" y="${headerHeight + 14}" font-size="11" fill="#666662">${escapeXml(spec.afterLabel ?? "After")}</text>`,
+      `<line x1="24" y1="${headerHeight + 22}" x2="${width - 24}" y2="${headerHeight + 22}" stroke="#e5e5e2"/>`,
     ].join("");
     const rows = spec.items
       .map((item, idx) => {
         const y = headerHeight + colHeaderHeight + idx * rowHeight;
         const deltaColor =
-          item.tone === "positive" ? "#0f766e" : item.tone === "negative" ? "#dc2626" : "#64748b";
+          item.tone === "positive" ? "#335c48" : item.tone === "negative" ? "#82353e" : "#666662";
         return [
-          `<text x="24" y="${y + 22}" font-size="13" fill="#0f172a">${escapeXml(item.label)}</text>`,
-          `<text x="250" y="${y + 22}" font-size="13" fill="#64748b">${escapeXml(item.before)}</text>`,
-          `<text x="390" y="${y + 22}" font-size="13" font-weight="600" fill="#0f172a">${escapeXml(item.after)}</text>`,
+          `<text x="24" y="${y + 22}" font-size="13" fill="#1c1c1b">${escapeXml(item.label)}</text>`,
+          `<text x="250" y="${y + 22}" font-size="13" fill="#666662">${escapeXml(item.before)}</text>`,
+          `<text x="390" y="${y + 22}" font-size="13" font-weight="600" fill="#1c1c1b">${escapeXml(item.after)}</text>`,
           item.delta
             ? `<text x="530" y="${y + 22}" font-size="12" font-weight="600" fill="${deltaColor}">${escapeXml(item.delta)}</text>`
             : "",
-          `<line x1="24" y1="${y + rowHeight}" x2="${width - 24}" y2="${y + rowHeight}" stroke="#f1f5f9"/>`,
+          `<line x1="24" y1="${y + rowHeight}" x2="${width - 24}" y2="${y + rowHeight}" stroke="#f2f2ef"/>`,
         ].join("");
       })
       .join("");
     const summaryMarkup = spec.summary
-      ? `<text x="24" y="${headerHeight + colHeaderHeight + spec.items.length * rowHeight + 24}" font-size="12" fill="#475569">${escapeXml(spec.summary)}</text>`
+      ? `<text x="24" y="${headerHeight + colHeaderHeight + spec.items.length * rowHeight + 24}" font-size="12" fill="#52525b">${escapeXml(spec.summary)}</text>`
       : "";
     return `${renderSvgHeader(width, height, spec.title, spec.subtitle)}${colHeaders}${rows}${summaryMarkup}</svg>`;
   }
@@ -836,10 +847,10 @@ export function buildChartSvgMarkup(spec: InlineChartSpec): string {
       const x = 24 + col * cellWidth;
       const y = headerHeight + row * cellHeight;
       const deltaColor =
-        item.tone === "positive" ? "#0f766e" : item.tone === "negative" ? "#dc2626" : "#64748b";
+        item.tone === "positive" ? "#335c48" : item.tone === "negative" ? "#82353e" : "#666662";
       return [
-        `<text x="${x}" y="${y + 18}" font-size="12" fill="#64748b">${escapeXml(item.label)}</text>`,
-        `<text x="${x}" y="${y + 44}" font-size="22" font-weight="600" fill="#0f172a">${escapeXml(item.value)}</text>`,
+        `<text x="${x}" y="${y + 18}" font-size="12" fill="#666662">${escapeXml(item.label)}</text>`,
+        `<text x="${x}" y="${y + 44}" font-size="22" font-weight="600" fill="#1c1c1b">${escapeXml(item.value)}</text>`,
         item.delta
           ? `<text x="${x}" y="${y + 62}" font-size="12" font-weight="500" fill="${deltaColor}">${escapeXml(item.delta)}</text>`
           : "",

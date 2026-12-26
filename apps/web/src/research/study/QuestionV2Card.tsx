@@ -264,7 +264,9 @@ export function QuestionV2Card(props: {
                     aria-hidden
                     className={cn(
                       "mt-1 grid size-4 shrink-0 place-items-center rounded-full",
-                      checked ? "bg-info text-white" : "border border-muted-foreground",
+                      checked
+                        ? "bg-info text-white dark:text-background"
+                        : "border border-muted-foreground",
                     )}
                   >
                     {checked && <CheckIcon className="size-3" />}

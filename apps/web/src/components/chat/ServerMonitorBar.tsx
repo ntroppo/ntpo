@@ -15,6 +15,7 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 import { fleetConsoleTelemetryAtom } from "../fleet/fleetConsoleTelemetry";
 
 const HOT_GPU_CELSIUS = 85;
+const HIGH_LOAD_PERCENT = 85;
 const MIB_PER_GIB = 1024;
 const BYTES_PER_GIB = 1024 ** 3;
 
@@ -103,12 +104,15 @@ function Meter({
   label,
   percent,
   detail,
+  hot = false,
 }: {
   /** What the reading belongs to, for assistive tech; the row already shows it. */
   readonly name: string;
   readonly label: string;
   readonly percent: number;
   readonly detail: string;
+  /** Marks the bar whatever its level, for a GPU running hot. */
+  readonly hot?: boolean | undefined;
 }) {
   const value = Math.min(100, Math.max(0, percent));
   return (
@@ -126,7 +130,13 @@ function Meter({
         aria-valuetext={detail}
         className="h-1.5 overflow-hidden rounded-full bg-muted"
       >
-        <div className="h-full rounded-full bg-info" style={{ width: `${value}%` }} />
+        <div
+          className={cn(
+            "h-full rounded-full",
+            hot || value >= HIGH_LOAD_PERCENT ? "bg-warning" : "bg-foreground/55",
+          )}
+          style={{ width: `${value}%` }}
+        />
       </div>
     </div>
   );
@@ -134,6 +144,7 @@ function Meter({
 
 function GpuRow({ gpu, ko }: { readonly gpu: HostGpuMetric; readonly ko: boolean }) {
   const temperature = gpu.temperatureC;
+  const hot = temperature !== undefined && temperature >= HOT_GPU_CELSIUS;
   return (
     <li className="space-y-1.5 py-2.5">
       <div className="flex items-center justify-between gap-2">
@@ -142,9 +153,7 @@ function GpuRow({ gpu, ko }: { readonly gpu: HostGpuMetric; readonly ko: boolean
           <span
             className={cn(
               "shrink-0 rounded-full px-1.5",
-              temperature >= HOT_GPU_CELSIUS
-                ? "bg-warning/12 text-warning-foreground"
-                : "bg-muted text-muted-foreground",
+              hot ? "bg-warning/12 text-warning-foreground" : "bg-muted text-muted-foreground",
             )}
           >
             {Math.round(temperature)}°C
@@ -157,6 +166,7 @@ function GpuRow({ gpu, ko }: { readonly gpu: HostGpuMetric; readonly ko: boolean
           label={ko ? "사용률" : "Load"}
           percent={gpu.utilizationPct}
           detail={`${Math.round(gpu.utilizationPct)}%`}
+          hot={hot}
         />
         <Meter
           name={gpu.name}

@@ -22,6 +22,7 @@ describe("buildChatVisualizationInstructions", () => {
       expect(text).toContain("compare");
       expect(text).toContain("mermaid");
       expect(text).toContain("ntpo-svg");
+      expect(text).toContain("at most 1 key element in steel blue");
       expect(text).toContain("ntpo-monitor");
       expect(text).toContain('"actions":[{"label":');
       expect(Buffer.byteLength(text, "utf8")).toBeLessThan(
