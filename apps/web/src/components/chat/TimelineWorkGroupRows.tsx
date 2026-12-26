@@ -17,7 +17,7 @@ import { useAssetUrls } from "~/assets/assetUrls";
 import { observeResize } from "~/lib/observeResize";
 import { tickTextContent } from "~/lib/tickTextContent";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
-import { memo, use, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, use, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
 import ChatMarkdown from "../ChatMarkdown";
@@ -69,6 +69,7 @@ import {
   workEntryIconName,
 } from "./TimelineWorkEntryRow.logic";
 import { formatWorkingTimerNow } from "./TimelineWorkGroupRows.logic";
+import { WorkGroupFriendlySummary } from "./WorkGroupFriendlySummary";
 import type { WorkLogLineCounts } from "@ntpo/client-runtime/work-log/line-counts";
 
 export const WorkGroupSection = memo(function WorkGroupSection({
@@ -96,14 +97,20 @@ export const WorkGroupSection = memo(function WorkGroupSection({
   }
   if (isExpandedToolGroup) {
     return (
-      <ExpandedWorkGroupEntries
-        key={`${routeThreadKey}:${anchorKey}`}
-        anchorKey={anchorKey}
-        disclosureAnchorKey={disclosureAnchorKey}
-        entries={nonEmptyEntries}
-        groupedEntries={groupedEntries}
-        workspaceRoot={workspaceRoot}
-      />
+      <Fragment key={`${routeThreadKey}:${anchorKey}`}>
+        <WorkGroupFriendlySummary
+          entries={nonEmptyEntries}
+          // Holds the scroll position without revealing an entry, as closing one does.
+          onToggle={() => onToggleWorkEntry(disclosureAnchorKey, true, anchorKey)}
+        />
+        <ExpandedWorkGroupEntries
+          anchorKey={anchorKey}
+          disclosureAnchorKey={disclosureAnchorKey}
+          entries={nonEmptyEntries}
+          groupedEntries={groupedEntries}
+          workspaceRoot={workspaceRoot}
+        />
+      </Fragment>
     );
   }
 
