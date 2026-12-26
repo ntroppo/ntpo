@@ -1,14 +1,13 @@
 import type { DesktopBridge, DesktopTmuxPane, DesktopTmuxResult } from "@ntpo/contracts";
-import type { LoopBridge } from "../../../../../packages/research-workbench-core/src/execution.ts";
 import { useAutoConnectSshDevices } from "~/state/registeredSshHosts";
-import { connectsByItself, useDeviceTasks } from "./deviceTasks";
+import { connectsByItself, readablePanes, useDeviceTasks } from "./deviceTasks";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
-  ChevronDownIcon,
   EllipsisIcon,
   PlusIcon,
   ServerIcon,
@@ -16,34 +15,34 @@ import {
   RefreshCwIcon,
   SettingsIcon,
 } from "../solar";
-import { paneIsWorking, paneNeedsAttention } from "./deviceTasks";
 import { useDeviceTerminalTabs } from "./deviceTerminalTabs";
 import { deviceTerminalErrors as errors } from "./deviceTerminalErrors";
+import { ObservationPin, useObservationPin } from "./ObservationPin";
 import { TmuxSessions, type PaneLog } from "./TmuxSessions";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 type Read = NonNullable<DesktopBridge["readTmux"]>;
+/**
+ * One device's tmux panes. On its own it brings a heading and connection controls; `secondary`
+ * leaves those to the server card around it and lists only the panes.
+ */
 export function FleetTmux({
   ko,
   aliases,
-  preferred,
   heading,
   settings,
-  connected = false,
   secondary = false,
-  defaultOpen = false,
+  expandIdle = false,
   paneFilter,
 }: {
   ko: boolean;
   aliases: readonly string[];
   heading?: ReactNode;
   settings?: (() => void) | undefined;
-  preferred?: string | undefined;
-  connected?: boolean;
   secondary?: boolean;
-  defaultOpen?: boolean;
+  expandIdle?: boolean;
   paneFilter?: ((pane: DesktopTmuxPane) => boolean) | undefined;
 }) {
-  const [selected, choose] = useState(preferred ?? "");
+  const [selected, choose] = useState("");
   const target = aliases.includes(selected) ? selected : aliases[0];
   const read = window.desktopBridge?.readTmux;
   if (!read || !target) {
@@ -59,27 +58,24 @@ export function FleetTmux({
       </div>
     );
   }
-  return (
-    <div className="@container/host mt-2 grid min-w-0 gap-2">
-      <PaneList
-        key={target}
-        heading={heading}
-        settings={settings}
-        paneFilter={paneFilter}
-        connected={connected}
-        secondary={secondary}
-        defaultOpen={defaultOpen}
-        ko={ko}
-        hosts={aliases}
-        target={target}
-        choose={choose}
-        read={read}
-      />
-    </div>
+  const list = (
+    <PaneList
+      key={target}
+      heading={heading}
+      settings={settings}
+      paneFilter={paneFilter}
+      secondary={secondary}
+      expandIdle={expandIdle}
+      ko={ko}
+      hosts={aliases}
+      target={target}
+      choose={choose}
+      read={read}
+    />
   );
+  return secondary ? list : <div className="@container/host mt-2 grid min-w-0 gap-2">{list}</div>;
 }
 export function ConfiguredSshHost({
-  paneFilter,
   alias,
   ko,
   onAddSsh,
@@ -87,7 +83,6 @@ export function ConfiguredSshHost({
 }: {
   alias: string;
   inConnectionList?: boolean;
-  paneFilter?: ((pane: DesktopTmuxPane) => boolean) | undefined;
   ko: boolean;
   onAddSsh: ((alias: string) => void) | undefined;
 }) {
@@ -133,7 +128,7 @@ export function ConfiguredSshHost({
             </Tooltip>
           )}
         </div>
-        {status && <FleetTmux ko={ko} aliases={[alias]} paneFilter={paneFilter} />}
+        {status && <FleetTmux ko={ko} aliases={[alias]} />}
         <p className="mt-2 text-2xs text-muted-foreground">
           {ko
             ? "ntpo 서버를 연결하면 Claude·Codex 대화와 시각화 보고서를 바로 열 수 있어요."
@@ -146,7 +141,6 @@ export function ConfiguredSshHost({
     <FleetTmux
       ko={ko}
       aliases={[alias]}
-      paneFilter={paneFilter}
       settings={onAddSsh ? () => onAddSsh(alias) : undefined}
       heading={
         <div className="mr-auto flex min-w-0 items-center gap-2 @max-lg/host:w-full">
@@ -165,9 +159,8 @@ export function ConfiguredSshHost({
 }
 function PaneList({
   paneFilter,
-  connected,
   secondary,
-  defaultOpen,
+  expandIdle,
   ko,
   hosts,
   target,
@@ -177,9 +170,8 @@ function PaneList({
   settings,
 }: {
   ko: boolean;
-  connected: boolean;
   secondary: boolean;
-  defaultOpen: boolean;
+  expandIdle: boolean;
   paneFilter: ((pane: DesktopTmuxPane) => boolean) | undefined;
   hosts: readonly string[];
   target: string;
@@ -191,12 +183,9 @@ function PaneList({
   const { devices, refresh, clear, disconnect: disconnectDevice } = useDeviceTasks();
   const [autoConnect] = useAutoConnectSshDevices();
   const snapshot = devices.get(target);
-  const items =
-    snapshot?.kind === "list"
-      ? paneFilter
-        ? snapshot.panes.filter(paneFilter)
-        : snapshot.panes
-      : null;
+  const panes = readablePanes(snapshot);
+  const items = panes && paneFilter ? panes.filter(paneFilter) : panes;
+  const pin = useObservationPin(target, ko);
   const terminals = useDeviceTerminalTabs();
   const open =
     terminals &&
@@ -207,13 +196,14 @@ function PaneList({
   if (view && !items?.some((p) => p.key === view.key)) show(null);
   const [pending, wait] = useState(false),
     [error, fail] = useState("");
+  // The server card reads the device again itself, which settles a stale list.
+  if (error && snapshot) fail("");
   const busy = pending || snapshot?.kind === "loading";
   const reload = () => {
     show(null);
     fail("");
     void refresh(target);
   };
-  const inTaskView = !!paneFilter;
   const reconnect = useEffectEvent(() => {
     if (
       !pending &&
@@ -223,10 +213,10 @@ function PaneList({
   });
   // oxlint-disable-next-line ntpo/react-effect-budget -- reconnect only previously opened devices after network recovery.
   useEffect(() => {
-    if (!snapshot || !inTaskView) return;
+    if (!snapshot || !secondary) return;
     window.addEventListener("online", reconnect);
     return () => window.removeEventListener("online", reconnect);
-  }, [snapshot, inTaskView]);
+  }, [snapshot, secondary]);
   const readLog = async (pane: DesktopTmuxPane) => {
     if (!pane.dead && !pane.jobState) return;
     wait(true);
@@ -264,46 +254,16 @@ function PaneList({
   };
   const loading = snapshot?.kind === "loading";
   const failed = snapshot?.kind === "error" ? snapshot.code : loading ? snapshot.failed : undefined;
-  const compactRefresh = !!items || (loading && snapshot.refreshing);
+  const compactRefresh = !!items;
   const refreshLabel = compactRefresh
     ? ko
       ? "작업 새로고침"
       : "Refresh tasks"
-    : connected
-      ? ko
-        ? "작업 보기"
-        : "View tasks"
-      : ko
-        ? "기기 연결"
-        : "Connect device";
+    : ko
+      ? "기기 연결"
+      : "Connect device";
   const settingsLabel = ko ? "연결 설정" : "Connection settings";
   const disconnectLabel = ko ? "연결 해제" : "Disconnect";
-  const attentionPanes = items?.filter(paneNeedsAttention).length ?? 0;
-  const workingPanes = items?.filter(paneIsWorking).length ?? 0;
-  const sessionCount = new Set((items ?? []).filter((p) => !p.jobState).map((p) => p.session)).size;
-  const sessionBody = (
-    <>
-      <TmuxSessions
-        rows={inTaskView}
-        panes={items ?? []}
-        ko={ko}
-        view={view}
-        busy={busy}
-        readLog={(pane) => void readLog(pane)}
-        close={() => show(null)}
-        attach={
-          open && terminals
-            ? (pane) =>
-                terminals.open({
-                  target: { alias: target, mode: "attach", pane: pane.key },
-                  title: pane.name + " · " + pane.window + "." + pane.index,
-                })
-            : undefined
-        }
-      />
-      <ObservationPin alias={target} panes={(items ?? []).filter((p) => !p.dead)} ko={ko} />
-    </>
-  );
   return (
     <>
       {!secondary && (
@@ -325,7 +285,7 @@ function PaneList({
                 <TooltipTrigger
                   render={
                     <Button
-                      variant={inTaskView ? "default" : "outline"}
+                      variant="outline"
                       size="compact"
                       disabled={busy}
                       aria-label={ko ? "새 작업 실행" : "New task"}
@@ -342,7 +302,9 @@ function PaneList({
                   }
                 />
                 <TooltipPopup>
-                  {ko ? "탭을 닫아도 작업이 계속돼요." : "Tasks keep running when you close the tab."}
+                  {ko
+                    ? "탭을 닫아도 작업이 계속돼요."
+                    : "Tasks keep running when you close the tab."}
                 </TooltipPopup>
               </Tooltip>
               <Tooltip>
@@ -419,7 +381,7 @@ function PaneList({
                   {settingsLabel}
                 </Button>
               )}
-              {snapshot && !connected && (
+              {snapshot && (
                 <Button variant="ghost-muted" size="compact" disabled={busy} onClick={disconnect}>
                   {disconnectLabel}
                 </Button>
@@ -434,7 +396,7 @@ function PaneList({
         </div>
       )}
       {failed && (
-        <p role="alert" className="text-sm text-muted-foreground">
+        <p role="alert" className={cn("text-sm text-muted-foreground", secondary && "px-4 py-2.5")}>
           {autoConnect && connectsByItself(failed)
             ? ko
               ? "아직 연결하지 못했어요. 자동으로 다시 시도할게요."
@@ -450,193 +412,53 @@ function PaneList({
         </p>
       )}
       {error && (
-        <p role="alert" className="text-sm text-destructive-foreground">
+        <p
+          role="alert"
+          className={cn("text-sm text-destructive-foreground", secondary && "px-4 py-2.5")}
+        >
           {error}
         </p>
       )}
-      {!secondary && items?.length === 0 && snapshot?.kind === "list" && snapshot.panes.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          {ko ? "열려 있는 터미널 작업이 없어요." : "No open sessions."}
-        </p>
-      )}
-      {secondary && (items || !snapshot) ? (
-        <details
-          data-secondary-tmux
-          open={defaultOpen || undefined}
-          className="group/tmux mt-1 border-t border-border/60 pt-2"
-        >
-          <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 rounded-md py-1 text-xs text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
-            <TerminalIcon aria-hidden className="size-3.5 shrink-0" />
-            <span className="font-medium">
-              {ko ? "기존 tmux 세션 (부가 지원)" : "Existing tmux sessions (secondary)"}
-            </span>
-            {items && items.length > 0 && (
-              <span className="text-2xs tabular-nums">
-                {ko
-                  ? `세션 ${sessionCount}개 · 창 ${items.length}개`
-                  : `${sessionCount} sessions · ${items.length} panes`}
-              </span>
-            )}
-            {attentionPanes > 0 && (
-              <Badge variant="warning" size="sm">
-                {ko ? `대기 ${attentionPanes}` : `${attentionPanes} waiting`}
-              </Badge>
-            )}
-            {workingPanes > 0 && (
-              <Badge variant="success" size="sm">
-                {ko ? `작업 ${workingPanes}` : `${workingPanes} active`}
-              </Badge>
-            )}
-            <ChevronDownIcon
-              aria-hidden
-              className="ml-auto size-3.5 shrink-0 transition-transform group-open/tmux:rotate-180"
-            />
-          </summary>
-          <div className="mt-2 space-y-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {open && (
-                <Button
-                  variant="ghost-muted"
-                  size="compact"
-                  disabled={busy}
-                  onClick={() =>
-                    terminals.open({
-                      target: { alias: target, mode: "task" },
-                      title: ko ? "새 작업" : "New task",
-                    })
-                  }
-                >
-                  <PlusIcon aria-hidden />
-                  {ko ? "백그라운드 작업" : "Background task"}
-                </Button>
-              )}
-              <Button
-                variant="ghost-muted"
-                size="compact"
-                aria-busy={loading}
-                disabled={busy}
-                onClick={reload}
-              >
-                <RefreshCwIcon
-                  aria-hidden
-                  className={loading ? "motion-safe:animate-spin" : undefined}
-                />
-                {refreshLabel}
-              </Button>
-            </div>
-            {items?.length ? (
-              sessionBody
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                {ko ? "열려 있는 tmux 세션이 없어요." : "No open tmux sessions."}
-              </p>
-            )}
+      {!secondary &&
+        items?.length === 0 &&
+        snapshot?.kind === "list" &&
+        snapshot.panes.length === 0 && (
+          <p className="text-sm text-muted-foreground">
+            {ko ? "열려 있는 터미널 작업이 없어요." : "No open sessions."}
+          </p>
+        )}
+      {items?.length ? (
+        <TmuxSessions
+          rows={secondary}
+          expandIdle={expandIdle}
+          panes={items}
+          ko={ko}
+          view={view}
+          busy={busy}
+          readLog={(pane) => void readLog(pane)}
+          close={() => show(null)}
+          attach={
+            open && terminals
+              ? (pane) =>
+                  terminals.open({
+                    target: { alias: target, mode: "attach", pane: pane.key },
+                    title: pane.name + " · " + pane.window + "." + pane.index,
+                  })
+              : undefined
+          }
+        />
+      ) : null}
+      {!secondary && items?.length && pin.available ? (
+        pin.shown ? (
+          <ObservationPin pin={pin} alias={target} panes={items.filter((p) => !p.dead)} ko={ko} />
+        ) : (
+          <div>
+            <Button size="compact" variant="ghost-muted" onClick={pin.open}>
+              {ko ? "실행 프로젝트에 연결" : "Link to project"}
+            </Button>
           </div>
-        </details>
-      ) : items?.length ? (
-        sessionBody
+        )
       ) : null}
     </>
-  );
-}
-function ObservationPin({
-  alias,
-  panes,
-  ko,
-}: {
-  alias: string;
-  panes: readonly DesktopTmuxPane[];
-  ko: boolean;
-}) {
-  const bridge = (window as Window & { ntpoLoops?: LoopBridge }).ntpoLoops;
-  const [choices, update] = useState<Awaited<ReturnType<NonNullable<LoopBridge["pins"]>>> | null>(
-    null,
-  );
-  const [selected, pick] = useState("");
-  const [paneKey, selectPane] = useState("");
-  const [status, notify] = useState("");
-  if (!bridge?.pins || !bridge.pin) return null;
-  const refresh = async () => {
-    const data = (await bridge.pins?.()) ?? [];
-    update(data);
-    pick(data.find((d) => d.observation?.alias === alias)?.token ?? data[0]?.token ?? "");
-  };
-  const save = async (key: string | null) => {
-    try {
-      if (!(await bridge.pin?.(selected, alias, key))) throw Error();
-      await refresh();
-      notify(ko ? "저장됨" : "Saved");
-    } catch {
-      notify(ko ? "세션과 프로젝트를 다시 확인해 주세요." : "Refresh the session and project.");
-    }
-  };
-  const active = choices?.find((d) => d.token === selected)?.observation;
-  const pane =
-    panes.find((p) => p.key === paneKey) ??
-    panes.find((p) => active?.alias === alias && p.key === active.key) ??
-    panes[0];
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-xs">
-      {!choices ? (
-        <Button
-          size="compact"
-          variant="ghost-muted"
-          onClick={() => void refresh().catch(() => notify(ko ? "목록 오류" : "Unable to load"))}
-        >
-          {ko ? "실행 프로젝트에 연결" : "Link to project"}
-        </Button>
-      ) : choices.length === 0 ? (
-        <span>
-          {ko ? "홈에서 실행 프로젝트를 먼저 열어 주세요." : "Open a project on Home first."}
-        </span>
-      ) : (
-        <>
-          <ChoiceSelect
-            inline
-            aria-label={ko ? "실행 프로젝트" : "Project"}
-            options={choices.map((d) => ({
-              value: d.token,
-              label:
-                d.title +
-                (d.observation ? " · " + d.observation.alias + "/" + d.observation.name : ""),
-            }))}
-            value={selected}
-            onValueChange={(v) => {
-              pick(v);
-              selectPane("");
-              notify("");
-            }}
-          />
-          {pane && panes.length > 1 && (
-            <ChoiceSelect
-              inline
-              aria-label={ko ? "연결할 창" : "Pane to link"}
-              options={panes.map((p) => ({
-                value: p.key,
-                label: p.jobState ? p.name : p.name + " · " + p.window + "." + p.index,
-              }))}
-              value={pane.key}
-              onValueChange={(key) => {
-                selectPane(key);
-                notify("");
-              }}
-            />
-          )}
-          {pane ? (
-            <Button size="compact" variant="outline" onClick={() => void save(pane.key)}>
-              {ko ? (active ? "연결 변경" : "관측 연결") : "Pin pane"}
-            </Button>
-          ) : (
-            <span>{ko ? "연결할 작업이 없어요." : "No live tasks."}</span>
-          )}
-          {active?.alias === alias && (
-            <Button size="compact" variant="ghost-muted" onClick={() => void save(null)}>
-              {ko ? "연결 해제" : "Unpin"}
-            </Button>
-          )}
-        </>
-      )}
-      <span role="status">{status}</span>
-    </div>
   );
 }

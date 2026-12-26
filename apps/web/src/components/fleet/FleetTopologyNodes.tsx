@@ -2,7 +2,7 @@ import { cn } from "~/lib/utils";
 
 import { ProviderLogo } from "../chat/ProviderLogo";
 import { providerLogoStyle } from "../chat/providerLogos";
-import { BotIcon, FlaskConicalIcon, LaptopIcon, ListChecksIcon } from "../solar";
+import { BotIcon, CpuIcon, LaptopIcon } from "../solar";
 import {
   fleetActivePhases,
   fleetWorkPhaseLabel,
@@ -231,12 +231,16 @@ export function FleetServerNode({
 /** Tmux names the program, threads name the driver. */
 const DRIVER_OF: Readonly<Record<string, string>> = { claude: "claudeAgent", agy: "antigravity" };
 
-function WorkGlyph({ item }: { readonly item: FleetTopologyWorkItem }) {
-  const provider = item.provider ?? "";
+/** The logo's driver for an agent program or thread provider, or null for one without a logo. */
+export function logoDriver(provider: string): string | null {
   const driver = DRIVER_OF[provider] ?? provider;
-  if (providerLogoStyle(driver)) return <ProviderLogo driver={driver} className="size-4" />;
-  const Icon =
-    item.kind === "experiment" ? FlaskConicalIcon : item.kind === "job" ? ListChecksIcon : BotIcon;
+  return providerLogoStyle(driver) ? driver : null;
+}
+
+function WorkGlyph({ item }: { readonly item: FleetTopologyWorkItem }) {
+  const driver = logoDriver(item.provider ?? "");
+  if (driver !== null) return <ProviderLogo driver={driver} className="size-4" />;
+  const Icon = item.kind === "agent" ? BotIcon : CpuIcon;
   return <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />;
 }
 
@@ -256,6 +260,23 @@ export function FleetPhasePill({
       <span className={phase === "experiment" ? "text-info-foreground" : "text-foreground"}>
         {fleetWorkPhaseLabel(phase, ko)}
       </span>
+    </span>
+  );
+}
+
+/** Work in no research phase: a failure in muted rose, anything quieter as plain text. */
+export function FleetStatusText({
+  label,
+  failed = false,
+}: {
+  readonly label: string;
+  readonly failed?: boolean;
+}) {
+  if (!failed) return <span className="shrink-0 text-meta text-muted-foreground">{label}</span>;
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-destructive/10 px-2 py-0.5 text-meta text-destructive-foreground">
+      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-destructive" />
+      {label}
     </span>
   );
 }

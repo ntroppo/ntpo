@@ -8,17 +8,20 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
+import { RegistryContext } from "@effect/atom-react";
+import { AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { researchLocaleScope } from "~/research/harness.testkit";
 import { presentFleetConnection } from "./fleetConnection";
+import { captureBoard } from "~/research/shell/researchBoard.testkit";
+import { DeviceTerminalContext } from "./deviceTerminalTabs";
 import { FleetExperiments } from "./FleetExperiments";
 
 const state = vi.hoisted(() => ({
   openServerChat: vi.fn(async () => true),
-  hosts: [
-    { environmentId: "gpu-01", label: "gpu-01", sshAliases: ["gpu-01"] },
-  ],
+  hosts: [{ environmentId: "gpu-01", label: "gpu-01", sshAliases: ["gpu-01"] }],
 }));
 
 vi.mock("~/hooks/useOpenServerChat", () => ({
@@ -45,20 +48,24 @@ vi.mock("~/research/environmentClient", () => ({
   environmentResearchClient: () => ({ studyStateGet: vi.fn() }),
 }));
 
-it("surfaces Claude and Codex chat launchers as primary actions on connected servers", async () => {
-  using _locale = researchLocaleScope("ko");
-  state.openServerChat.mockClear();
+function launch() {
   const snapshot = buildFleet({
     primaryEnvironmentId: EnvironmentId.make("gpu-01"),
-    environments: state.hosts.map((h) => ({ ...h, environmentId: EnvironmentId.make(h.environmentId) })),
+    environments: state.hosts.map((h) => ({
+      ...h,
+      environmentId: EnvironmentId.make(h.environmentId),
+    })),
     shells: [],
     remote: [],
   });
   const connections = new Map(
-    snapshot.machines.map((m) => [m.id, presentFleetConnection({ phase: "connected", error: null })]),
+    snapshot.machines.map((m) => [
+      m.id,
+      presentFleetConnection({ phase: "connected", error: null }),
+    ]),
   );
   const root = createRootRoute();
-  const router = createRouter({
+  return createRouter({
     routeTree: root.addChildren([
       createRoute({
         getParentRoute: () => root,
@@ -75,8 +82,12 @@ it("surfaces Claude and Codex chat launchers as primary actions on connected ser
     ]),
     history: createMemoryHistory({ initialEntries: ["/fleet"] }),
   });
+}
 
-  await using screen = await render(<RouterProvider router={router} />, { router: false });
+it("surfaces Claude and Codex chat launchers as primary actions on connected servers", async () => {
+  using _locale = researchLocaleScope("ko");
+  state.openServerChat.mockClear();
+  await using screen = await render(<RouterProvider router={launch()} />, { router: false });
   const claudeBtn = screen.getByRole("button", { name: "gpu-01 Claude 대화 시작" });
   const codexBtn = screen.getByRole("button", { name: "gpu-01 Codex 대화 시작" });
   await expect.element(claudeBtn).toBeVisible();
@@ -93,4 +104,101 @@ it("surfaces Claude and Codex chat launchers as primary actions on connected ser
     environmentId: "gpu-01",
     driver: "codex",
   });
+});
+
+it("puts a server's work, chats and connection controls in one card, with idle shells folded", async () => {
+  using _locale = researchLocaleScope("ko");
+  const alias = "gpu-01";
+  const pane = (name: string, command: string, extra: object = {}) => ({
+    key: `$${name}|1|2|%1`,
+    session: name,
+    name,
+    command,
+    window: 0,
+    index: 0,
+    dead: false,
+    attached: 0,
+    ...extra,
+  });
+  const readTmux = vi.fn().mockResolvedValue({
+    kind: "list",
+    panes: [
+      pane("train", "qsub", { agentState: "running", preview: "epoch 3/10 loss=0.412" }),
+      pane("review", "claude", { agentState: "waiting_input" }),
+      pane("sweep", "", { jobState: "failed", dead: true }),
+      pane("notes", "bash", { agentState: "idle" }),
+      pane("scratch", "zsh", { agentState: "idle" }),
+    ],
+  });
+  const open = vi.fn();
+  const disconnect = vi.fn();
+  const pin = vi.fn().mockResolvedValue(true);
+  const registry = AtomRegistry.make();
+  vi.stubGlobal("desktopBridge", {
+    discoverSshHosts: async () => [{ alias, source: "ssh-config" }],
+    readTmux,
+    openDeviceTerminal: vi.fn(),
+    deviceTerminalAction: vi.fn(),
+    onDeviceTerminal: vi.fn(),
+  });
+  vi.stubGlobal("ntpoLoops", { pins: async () => [{ title: "Study", token: "project" }], pin });
+  try {
+    await page.viewport(1100, 800);
+    await using screen = await render(
+      <RegistryContext value={registry}>
+        <DeviceTerminalContext
+          value={{ tabs: [], strip: [], activeId: undefined, open, closeTab: vi.fn(), disconnect }}
+        >
+          <RouterProvider router={launch()} />
+        </DeviceTerminalContext>
+      </RegistryContext>,
+      { router: false },
+    );
+    const card = screen.getByRole("region", { name: "gpu-01" });
+    const choose = async (name: string) => {
+      await card.getByRole("button", { name: "gpu-01 더보기" }).click();
+      await page.getByRole("menuitem", { name }).click();
+    };
+    await card.getByRole("button", { name: "작업 보기" }).click();
+    await expect.element(card.getByText("이 기기 · 실험 중 1 · 답변 대기 1")).toBeVisible();
+    await expect.element(card.getByRole("button", { name: /train.*qsub 실험 중/ })).toBeVisible();
+    await expect.element(card.getByRole("button", { name: /review.*답변 대기/ })).toBeVisible();
+    await expect.element(card.getByRole("button", { name: "sweep 백그라운드 실패" })).toBeVisible();
+    await captureBoard("fleet-card");
+
+    await expect.element(card.getByText("notes")).not.toBeInTheDocument();
+    await card.getByRole("button", { name: "대기 세션 2개 보기" }).click();
+    await expect.element(card.getByText("notes")).toBeVisible();
+    await card.getByRole("button", { name: "대기 세션 숨기기" }).click();
+    await expect.element(card.getByText("notes")).not.toBeInTheDocument();
+    await screen.getByRole("searchbox").fill("scratch");
+    await expect.element(card.getByText("scratch")).toBeVisible();
+    await screen.getByRole("searchbox").fill("");
+
+    await choose("백그라운드 작업");
+    expect(open).toHaveBeenLastCalledWith({ target: { alias, mode: "task" }, title: "새 작업" });
+    await card.getByRole("button", { name: "gpu-01 터미널 열기" }).click();
+    expect(open).toHaveBeenLastCalledWith(
+      expect.objectContaining({ target: { alias, mode: "shell" } }),
+    );
+
+    await choose("프로젝트에 연결");
+    await card.getByRole("button", { name: "관측 연결" }).click();
+    await expect.element(card.getByText("저장됨")).toBeVisible();
+    expect(pin).toHaveBeenCalledWith("project", alias, "$train|1|2|%1");
+    await captureBoard("fleet-card-pin");
+    await card.getByRole("button", { name: "닫기" }).click();
+    await expect.element(card.getByText("저장됨")).not.toBeInTheDocument();
+
+    await choose("새로고침");
+    await expect.poll(() => readTmux.mock.calls.length).toBe(2);
+    await expect.element(card.getByRole("button", { name: /^train/ })).toBeEnabled();
+    await choose("SSH 연결 해제");
+    expect(disconnect).toHaveBeenCalledExactlyOnceWith(alias);
+    await expect.element(card.getByText("train")).not.toBeInTheDocument();
+    await expect.element(card.getByRole("button", { name: "작업 보기" })).toBeVisible();
+  } finally {
+    registry.dispose();
+    vi.unstubAllGlobals();
+  }
 });

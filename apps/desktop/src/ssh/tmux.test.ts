@@ -153,6 +153,47 @@ it("classifies tmux agent pane tails into approval, working, waiting_input, idle
   ]);
 });
 
+it.each([
+  ["Singularity> 1;2c0;276;0c"],
+  ["Singularity> \u001b[?1;2c\u001b[>0;276;0c"],
+  ["Singularity> ?1;2c>0;276;0c"],
+  ["Singularity>1;2c"],
+  ["0;276;0c"],
+  ["^[[?62;1;4c^[[24;80R"],
+  ["(base) $ 1;2c"],
+  ["n"],
+  ["n", "y", "Singularity>"],
+])(
+  "shows no preview when a pane holds only terminal replies, stray keys and bare prompts: %j",
+  (...lines) => {
+    expect(classifyPaneTail("qsub", lines)).toEqual({ agentState: "running" });
+  },
+);
+
+it("shows the last real line above terminal replies and stray keys", () => {
+  expect(
+    classifyPaneTail("qsub", ["epoch 3/10 loss=0.412", "n", "Singularity> 1;2c0;276;0c"]),
+  ).toEqual({ agentState: "running", preview: "epoch 3/10 loss=0.412" });
+});
+
+it.each([
+  "Singularity> python train.py --lr 1e-4",
+  "job 481202 used 2c and 16;32 GB",
+  "tensor shape 1;2cm, code 20;30c",
+  "progress 100%",
+  "n=3 runs finished",
+  "researcher@gpu-box:~/exp$",
+])("keeps a real line as it is: %s", (line) => {
+  expect(classifyPaneTail("qsub", [line]).preview).toBe(line);
+});
+
+it("does not take a leaked terminal reply for an input prompt", () => {
+  expect(classifyPaneTail("qsub", ["Job 481202 started", ">0;276;0c"])).toEqual({
+    agentState: "running",
+    preview: "Job 481202 started",
+  });
+});
+
 it("treats a quiet Grok Build pane as an agent waiting for the person", () => {
   expect(classifyPaneTail("grok", ["Done. Two files changed."]).agentState).toBe("waiting_input");
 });

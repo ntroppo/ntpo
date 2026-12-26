@@ -3,9 +3,6 @@ import { useAtomValue } from "@effect/atom-react";
 import type { FleetSnapshot } from "@ntpo/client-runtime/state/fleet";
 import { useRef, useState } from "react";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
-import { useOpenServerChat } from "~/hooks/useOpenServerChat";
-import { ClaudeAI, OpenAI } from "../Icons";
-import { useDeviceTerminalTabs } from "./deviceTerminalTabs";
 
 import { lastCheckedLabel, useHomeStudies, type HomeStudy } from "~/research/home/useHomeStudies";
 import { useOpenStudy } from "~/research/home/useOpenStudy";
@@ -13,21 +10,27 @@ import { useResearchLocale, useResearchText } from "~/research/i18n";
 import { useProjects } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { fleetPageEnvironmentsAtom } from "~/state/fleet";
-import { ArrowRightIcon, EllipsisIcon, RefreshCwIcon, ServerIcon, TerminalIcon } from "../solar";
+import { ArrowRightIcon, EllipsisIcon, RefreshCwIcon } from "../solar";
 import { Button } from "../ui/button";
 import { ToggleGroup, Toggle } from "../ui/toggle-group";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Input } from "../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
-import { FleetConnectionIcon } from "./FleetConnectionGlyph";
 import { useRegisteredSshHosts } from "~/state/registeredSshHosts";
 
-import { paneIsWorking, paneNeedsAttention, useDeviceTasks } from "./deviceTasks";
+import {
+  paneIsWorking,
+  paneNeedsAttention,
+  paneStatus,
+  readablePanes,
+  useDeviceTasks,
+} from "./deviceTasks";
 import { isConfigHost } from "./configuredGraph";
 import { configuredAliases } from "./fleetDevices";
-import { ConfiguredSshHost, FleetTmux } from "./FleetTmux";
-import { FleetThreadList } from "./FleetThreadList";
-import type { FleetConnection, FleetConnectionState } from "./fleetConnection";
+import { FleetRunRow } from "./FleetRunRow";
+import { FleetServerCard } from "./FleetServerCard";
+import type { FleetConnection } from "./fleetConnection";
+import { buildFleetTopology } from "./fleetTopologyModel";
 import {
   groupFleetExperiments,
   hasSsh,
@@ -35,18 +38,6 @@ import {
   needsAttention,
   pendingDecision,
 } from "./groupFleetExperiments";
-
-const connectionNames: Record<FleetConnectionState, [string, string]> = {
-  connected: ["연결됨", "Connected"],
-  connecting: ["연결 중", "Connecting"],
-  reconnecting: ["다시 연결 중", "Reconnecting"],
-  degraded: ["연결 불안정", "Degraded"],
-  unreachable: ["접속 불가", "Unreachable"],
-  offline: ["오프라인", "Offline"],
-  stopped: ["중지됨", "Stopped"],
-  attention: ["확인 필요", "Needs attention"],
-  unknown: ["연결 미확인", "Unverified"],
-};
 
 type Props = {
   snapshot: FleetSnapshot;
@@ -74,11 +65,18 @@ export function FleetExperiments({
   const configured = useRegisteredSshHosts(environments.flatMap((e) => e.sshAliases));
   const local = configuredAliases(configured.data);
   const hosts = groupFleetExperiments(snapshot, environments, primary, entries, false, local);
+  // The graph counts the same work, so a server reads alike in both places.
+  const servers = new Map(
+    buildFleetTopology({
+      hosts,
+      deviceSnapshots: tasks.devices,
+      connections,
+      currentMachineId: null,
+    }).map((server) => [server.id, server]),
+  );
   const ko = useResearchLocale() === "ko";
-  const { studyRunStatus, studyQuestionKind } = useResearchText();
+  const { studyQuestionKind } = useResearchText();
   const open = useOpenStudy(useNewThreadHandler());
-  const { openServerChat, opening: openingChat } = useOpenServerChat();
-  const terminals = useDeviceTerminalTabs();
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState(false);
   async function visit(study: HomeStudy, runId?: string) {
@@ -130,10 +128,13 @@ export function FleetExperiments({
       );
     };
     const routes = [...host.localAliases].filter((alias) => local.has(alias));
-    const devicePanes = routes.flatMap((alias) => {
-      const result = tasks.devices.get(alias);
-      return result?.kind === "list" ? result.panes.filter(paneFilter) : [];
-    });
+    const listed = (alias: string) => readablePanes(tasks.devices.get(alias));
+    // Every route reaches the same server, so one that was already read speaks for it.
+    const alias =
+      initialAlias && routes.includes(initialAlias)
+        ? initialAlias
+        : (routes.find((route) => listed(route) !== null) ?? routes[0]);
+    const devicePanes = (alias === undefined ? null : listed(alias))?.filter(paneFilter) ?? [];
     const hasTerminals = devicePanes.length > 0;
     const experiments = host.experiments.filter((exp) => {
       if (filter === "attention" && !needsAttention(exp)) return false;
@@ -169,7 +170,10 @@ export function FleetExperiments({
         experiments,
         threads,
         paneFilter,
-        routes,
+        alias,
+        // A search for the shell itself shows it; one for its server keeps idle shells folded.
+        expandIdle:
+          needle.length > 0 && !matchHost && devicePanes.some((p) => paneStatus(p) === "idle"),
         hasTerminals,
         hostNeedsAttention,
         hostWorking,
@@ -209,7 +213,7 @@ export function FleetExperiments({
           {(experiments.length > 0 || attention > 0) && (
             <p className="mt-0.5 flex flex-wrap gap-x-3 text-meta text-muted-foreground tabular-nums">
               <span>
-                {ko ? "실험 실행 중" : "Experiments running"} {experiments.filter(isRunning).length}
+                {ko ? "실험 중" : "Experiments running"} {experiments.filter(isRunning).length}
               </span>
               {!!waiting && (
                 <span>
@@ -317,230 +321,45 @@ export function FleetExperiments({
             : "Could not open this study. Check the project connection."}
         </p>
       ) : null}
-      <div className="divide-y divide-border/70 border-y border-border/70">
-        {visible.map((host) => {
-          const savedState = connections.get(host.id)?.state ?? "unknown";
-          const connection = host.routes.some((alias) => tasks.devices.get(alias)?.kind === "list")
-            ? "connected"
-            : savedState;
-          const aliases = [...host.aliases].filter((alias) => alias !== host.label);
-          return (
-            <section key={host.id} aria-label={host.label} className="py-3">
-              {isConfigHost(host) ? (
-                <ConfiguredSshHost
-                  paneFilter={host.paneFilter}
-                  alias={host.label}
+      <div className="flex flex-col gap-3">
+        {visible.map((host) => (
+          <FleetServerCard
+            key={host.id}
+            host={host}
+            alias={host.alias}
+            savedState={connections.get(host.id)?.state ?? "unknown"}
+            phaseCounts={servers.get(host.id)?.phaseCounts}
+            paneFilter={host.paneFilter}
+            expandIdle={host.expandIdle}
+            onSettings={() => {
+              if (isConfigHost(host) && onAddSsh) onAddSsh(host.label);
+              else onManage();
+            }}
+            ko={ko}
+          >
+            {host.experiments.map((experiment) => {
+              const { project } = experiment.study;
+              return (
+                <FleetRunRow
+                  key={JSON.stringify([project.environmentId, project.id, experiment.run.runId])}
+                  experiment={experiment}
                   ko={ko}
-                  onAddSsh={onAddSsh}
+                  showOutput={filter === "all"}
+                  opening={opening}
+                  onOpen={(study, runId) => void visit(study, runId)}
                 />
-              ) : (
-                <>
-                  <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <h3 className="flex min-w-0 items-center gap-2 text-sm font-semibold">
-                      <ServerIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                      <span className="wrap-anywhere">{host.label}</span>
-                    </h3>
-                    {host.local && host.label !== (ko ? "이 기기" : "This machine") ? (
-                      <span className="text-xs text-muted-foreground">
-                        {ko ? "이 기기" : "This machine"}
-                      </span>
-                    ) : null}
-                    {aliases.length ? (
-                      <span className="wrap-anywhere font-mono text-xs text-muted-foreground">
-                        {aliases.join(", ")}
-                      </span>
-                    ) : null}
-                    {host.via ? (
-                      <span className="wrap-anywhere text-xs text-muted-foreground">
-                        {ko ? host.via + " 경유" : "via " + host.via}
-                      </span>
-                    ) : null}
-                    <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
-                      <FleetConnectionIcon state={connection} />
-                      {connectionNames[connection][ko ? 0 : 1]}
-                    </span>
-                  </header>
-                  {host.environmentId && connection === "connected" ? (
-                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                      <Button
-                        type="button"
-                        size="compact"
-                        variant="default"
-                        disabled={openingChat}
-                        aria-label={ko ? `${host.label} Claude 대화 시작` : `Start Claude chat on ${host.label}`}
-                        onClick={() => {
-                          if (host.environmentId) {
-                            void openServerChat({
-                              environmentId: host.environmentId,
-                              driver: "claudeAgent",
-                            });
-                          }
-                        }}
-                      >
-                        <ClaudeAI aria-hidden className="size-3.5" />
-                        {ko ? "Claude 대화" : "Claude chat"}
-                      </Button>
-                      <Button
-                        type="button"
-                        size="compact"
-                        variant="outline"
-                        disabled={openingChat}
-                        aria-label={ko ? `${host.label} Codex 대화 시작` : `Start Codex chat on ${host.label}`}
-                        onClick={() => {
-                          if (host.environmentId) {
-                            void openServerChat({
-                              environmentId: host.environmentId,
-                              driver: "codex",
-                            });
-                          }
-                        }}
-                      >
-                        <OpenAI aria-hidden className="size-3.5" />
-                        {ko ? "Codex 대화" : "Codex chat"}
-                      </Button>
-                      {host.routes[0] && terminals && window.desktopBridge?.openDeviceTerminal ? (
-                        <Button
-                          type="button"
-                          size="compact"
-                          variant="ghost-muted"
-                          onClick={() => {
-                            const alias = host.routes[0];
-                            if (!alias) return;
-                            terminals.open({
-                              target: { alias, mode: "shell" },
-                              title: `${host.label} · ${ko ? "터미널" : "Terminal"}`,
-                            });
-                          }}
-                        >
-                          <TerminalIcon aria-hidden className="size-3.5" />
-                          {ko ? "터미널" : "Terminal"}
-                        </Button>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </>
-              )}
-              {!isConfigHost(host) && host.threads.length ? (
-                <div className="mt-3">
-                  <p className="mb-1 text-xs text-muted-foreground">
-                    {ko ? "에이전트 대화" : "Agent chats"}
-                  </p>
-                  <FleetThreadList threads={host.threads} korean={ko} />
-                </div>
-              ) : null}
-              {host.experiments.map((exp) => {
-                const { study, run, review } = exp;
-                const project = study.project.title;
-                const issue = run.status === "failed" || run.status === "never_started";
-                const status = issue
-                  ? studyRunStatus[run.status]
-                  : review
-                    ? ko
-                      ? "검토 필요"
-                      : "Review"
-                    : isRunning(exp)
-                      ? ko
-                        ? "실행 중"
-                        : "Running"
-                      : studyRunStatus[run.status === "running" ? "unknown" : run.status];
-                return (
-                  <div
-                    key={JSON.stringify([study.project.environmentId, study.project.id, run.runId])}
-                    className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md bg-muted/40 px-3 py-2.5"
-                  >
-                    <div className="min-w-40 flex-1">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                        <span className="flex items-center gap-1.5 font-medium text-foreground">
-                          <span
-                            aria-hidden
-                            className={
-                              needsAttention(exp)
-                                ? "size-1.5 rounded-full bg-warning"
-                                : isRunning(exp)
-                                  ? "size-1.5 rounded-full bg-info"
-                                  : "size-1.5 rounded-full border border-muted-foreground"
-                            }
-                          />
-                          {status}
-                          {review && issue ? (ko ? " · 검토 필요" : " · Review") : null}
-                        </span>
-                        <span className="wrap-anywhere">{project}</span>
-                        <span className="wrap-anywhere">· {run.conditionLabel}</span>
-                      </div>
-                      <p className="mt-1 wrap-anywhere text-sm break-keep">
-                        {study.state.study?.hypothesis}
-                      </p>
-                      {filter === "all" && (run.stdoutTail || run.stderrTail || run.workspace) && (
-                        <details className="mt-2 text-xs">
-                          <summary className="cursor-pointer text-muted-foreground">
-                            {ko ? "실행 경로와 출력" : "Workspace and output"}
-                          </summary>
-                          <p className="mt-1 break-all">
-                            {run.workspace} · {run.runId}
-                          </p>
-                          {run.stdoutTail && (
-                            <pre className="max-h-32 overflow-auto whitespace-pre-wrap wrap-anywhere">
-                              stdout · {run.stdoutTail}
-                            </pre>
-                          )}
-                          {run.stderrTail && (
-                            <pre className="max-h-32 overflow-auto whitespace-pre-wrap wrap-anywhere">
-                              stderr · {run.stderrTail}
-                            </pre>
-                          )}
-                        </details>
-                      )}
-                    </div>
-                    <Button
-                      size="compact"
-                      variant="outline"
-                      aria-label={
-                        (ko ? "작업 열기 " : "Open study ") + project + " " + run.conditionLabel
-                      }
-                      disabled={opening}
-                      onClick={() => void visit(study, run.runId)}
-                    >
-                      {ko ? "작업 열기" : "Open study"}
-                      <ArrowRightIcon className="size-3.5" />
-                    </Button>
-                  </div>
-                );
-              })}
-              {!isConfigHost(host) && host.routes.length > 0 ? (
-                <FleetTmux
-                  ko={ko}
-                  secondary
-                  defaultOpen={filter !== "all" || (needle.length > 0 && host.hasTerminals)}
-                  preferred={initialAlias}
-                  paneFilter={host.paneFilter}
-                  connected={savedState === "connected"}
-                  aliases={host.routes}
-                />
-              ) : null}
-              {!isConfigHost(host) &&
-              !host.routes.length &&
-              !host.threads.length &&
-              !host.experiments.length ? (
-                <p className="mt-2 pl-6 text-xs text-muted-foreground">
-                  {initialLoading
-                    ? ko
-                      ? "작업 확인 중…"
-                      : "Checking tasks…"
-                    : connection !== "connected" || failures
-                      ? ko
-                        ? "현재 작업을 확인할 수 없어요."
-                        : "Work status unavailable."
-                      : ko
-                        ? "표시할 작업이 없어요."
-                        : "No tasks to show."}
-                </p>
-              ) : null}
-            </section>
-          );
-        })}
+              );
+            })}
+          </FleetServerCard>
+        ))}
         {!!decisions.length && (
-          <section className="py-4" aria-label={ko ? "결정 대기" : "Pending decisions"}>
-            <h3 className="text-sm font-semibold">{ko ? "결정 대기" : "Pending decisions"}</h3>
+          <section
+            aria-label={ko ? "결정 대기" : "Pending decisions"}
+            className="divide-y divide-border/60 overflow-hidden rounded-xl border border-border bg-card"
+          >
+            <h3 className="px-4 py-3 text-sm font-semibold">
+              {ko ? "결정 대기" : "Pending decisions"}
+            </h3>
             {decisions.map(({ study, question }) => (
               <div
                 key={JSON.stringify([
@@ -548,7 +367,7 @@ export function FleetExperiments({
                   study.project.id,
                   study.state.study?.studyId,
                 ])}
-                className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md bg-muted/40 px-3 py-2.5"
+                className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5"
               >
                 <div className="min-w-40 flex-1 wrap-anywhere">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
@@ -568,7 +387,7 @@ export function FleetExperiments({
                 </div>
                 <Button
                   size="compact"
-                  variant="outline"
+                  variant="ghost-muted"
                   aria-label={(ko ? "작업 열기 " : "Open study ") + study.project.title}
                   disabled={opening}
                   onClick={() => void visit(study)}

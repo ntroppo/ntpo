@@ -6,23 +6,13 @@ import { buildThreadRouteParams } from "../../threadRoutes";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { useThreadContextDragHandle } from "../sidebar/useThreadContextDrag";
 import { FleetSubagents } from "./FleetSubagents";
+import { PHASE_DOT } from "./FleetTopologyNodes";
+import { fleetWorkPhaseLabel, THREAD_PHASES } from "./fleetTopologyModel";
 
 export const STATE_LABEL: Record<FleetThread["state"], string> = {
   running: "Running",
   attention: "Needs you",
   reported: "Reported",
-};
-
-const STATE_KO: typeof STATE_LABEL = {
-  running: "실행 중",
-  attention: "확인 필요",
-  reported: "보고됨",
-};
-
-const STATE_DOT: Record<FleetThread["state"], string> = {
-  running: "bg-info",
-  attention: "bg-warning",
-  reported: "border border-muted-foreground bg-transparent",
 };
 
 /** One machine's threads, in the order buildFleet gives: oldest first, so rows hold still. */
@@ -58,6 +48,7 @@ function FleetThreadRow({
     refs: thread.ref === null ? [] : [thread.ref],
     unrestricted: true,
   });
+  const phase = THREAD_PHASES[thread.state];
   const titleClass = "min-w-0 truncate";
   return (
     // The link stretches over the row so the subagent chip can be its own button beside the title.
@@ -67,7 +58,7 @@ function FleetThreadRow({
         thread.ref !== null && "hover:bg-accent",
       )}
     >
-      <span aria-hidden className={cn("size-2 shrink-0 rounded-full", STATE_DOT[thread.state])} />
+      <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", PHASE_DOT[phase])} />
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
         {thread.ref === null ? (
           <span className={titleClass}>{thread.title}</span>
@@ -103,7 +94,7 @@ function FleetThreadRow({
           : thread.agentLabel}
       </span>
       <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">
-        {(korean ? STATE_KO : STATE_LABEL)[thread.state]}
+        {korean ? fleetWorkPhaseLabel(phase, true) : STATE_LABEL[thread.state]}
       </span>
     </div>
   );

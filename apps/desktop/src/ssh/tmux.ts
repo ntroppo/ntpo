@@ -53,13 +53,20 @@ const CHROME_LINE_PATTERN =
   /^(?:[─━═─\-_=~·•*│┃┌┐└┘├┤┬┴┼╭╮╰╯\s]+|\?\s*for shortcuts.*|.*shift\+tab.*|.*esc to interrupt.*|.*ctrl\+c to interrupt.*|.*context left.*|tab to queue message|[›❯>]\s*)$/iu;
 // The agent's own composer draft and its "model · folder · title" footer say nothing about the work.
 const AGENT_COMPOSER_PATTERN = /^[›❯]\s|\s·\s(?:~|\/)\S*(?:\s·\s|$)/u;
+// A program that never read the terminal's replies leaves them as text, often several in a row:
+// device attributes ("1;2c", ">0;276;0c") and cursor reports ("24;80R"). "2c" alone is real text.
+const TERMINAL_REPLY_PATTERN =
+  /(?<![\w;.])(?:(?:\^\[)?\[?(?:[?>=]\d{1,4}(?:;\d{1,4})+c|(?:1|6\d?);\d{1,4}c|\d{1,4}(?:;\d{1,4}){2,}c|\d{1,4};\d{1,4}R))+(?!\w)/gu;
+// "Singularity>", "(base) $" or "bash-5.1$". A prompt with a host and folder still says where it is.
+const BARE_PROMPT_PATTERN = /^(?:\([\w.-]+\)\s*)?[\w.+-]*\s?[>$#]$/u;
+const saysNothing = (line: string) => line.length <= 2 || BARE_PROMPT_PATTERN.test(line);
 
 export function classifyPaneTail(
   command: string,
   rawLines: readonly string[],
 ): { readonly agentState: DesktopTmuxAgentState; readonly preview?: string } {
   const cleaned = rawLines
-    .map((line) => clean(line).replace(/\s+/gu, " ").trim())
+    .map((line) => clean(line).replace(TERMINAL_REPLY_PATTERN, "").replace(/\s+/gu, " ").trim())
     .filter((line) => line.length > 0);
   const tail = cleaned.slice(-10);
   const recent = cleaned.slice(-4);
@@ -71,7 +78,10 @@ export function classifyPaneTail(
   const previewLine = [...cleaned]
     .reverse()
     .find(
-      (line) => !CHROME_LINE_PATTERN.test(line) && !(isAgent && AGENT_COMPOSER_PATTERN.test(line)),
+      (line) =>
+        !saysNothing(line) &&
+        !CHROME_LINE_PATTERN.test(line) &&
+        !(isAgent && AGENT_COMPOSER_PATTERN.test(line)),
     )
     ?.slice(0, 100);
 

@@ -1,8 +1,4 @@
 import { useAtomSet } from "@effect/atom-react";
-import { useState } from "react";
-
-import { useOpenServerChat, type QuickChatDriver } from "~/hooks/useOpenServerChat";
-import { usePrimaryEnvironmentId } from "~/state/environments";
 
 import { ClaudeAI, OpenAI } from "../Icons";
 import { TerminalIcon } from "../solar";
@@ -18,6 +14,7 @@ import {
   canOpenTerminalWorkspaces,
   useTerminalWorkspaceLauncher,
 } from "./terminalWorkspaceRequest";
+import { useFleetServerChat } from "./useFleetServerChat";
 
 /** The selected server in one line, with what can be opened on it. */
 export function FleetTopologySelection({
@@ -31,36 +28,10 @@ export function FleetTopologySelection({
   readonly ko: boolean;
   readonly onClear: () => void;
 }) {
-  const { openServerChat, opening } = useOpenServerChat();
+  const { environmentId, sshAlias } = server;
+  const { available, opening, chat, error } = useFleetServerChat({ environmentId, sshAlias, ko });
   const launcher = useTerminalWorkspaceLauncher();
   const setView = useAtomSet(fleetView);
-  const primary = usePrimaryEnvironmentId();
-  const [failed, setFailed] = useState(false);
-  const { sshAlias } = server;
-  // A server without its own ntpo is reached over SSH by an agent on this device.
-  const overSsh = server.environmentId === null && sshAlias !== null;
-  const environmentId = server.environmentId ?? (overSsh ? primary : null);
-
-  async function chat(driver: QuickChatDriver) {
-    if (environmentId === null) return;
-    setFailed(false);
-    try {
-      const opened = await openServerChat({
-        environmentId,
-        driver,
-        ...(overSsh
-          ? {
-              initialPrompt: ko
-                ? `SSH 서버 ${sshAlias}에 접속해서 작업해 주세요.\n`
-                : `Work on the SSH server ${sshAlias}.\n`,
-            }
-          : {}),
-      });
-      if (!opened) setFailed(true);
-    } catch {
-      setFailed(true);
-    }
-  }
 
   function terminal(alias: string) {
     if (canOpenTerminalWorkspaces())
@@ -91,7 +62,7 @@ export function FleetTopologySelection({
         </span>
       </p>
       <div className="flex flex-wrap items-center gap-1.5">
-        {environmentId !== null ? (
+        {available ? (
           <>
             <Button size="compact" disabled={chatDisabled} onClick={() => void chat("claudeAgent")}>
               <ClaudeAI aria-hidden className="size-3.5" />
@@ -118,11 +89,9 @@ export function FleetTopologySelection({
           {ko ? "전체 보기" : "Show all"}
         </Button>
       </div>
-      {failed ? (
+      {error !== null ? (
         <p role="alert" className="w-full text-sm text-destructive">
-          {ko
-            ? "대화를 열지 못했어요. 서버 연결을 확인하고 다시 시도해 주세요."
-            : "Could not open the chat. Check the server connection and try again."}
+          {error}
         </p>
       ) : null}
     </div>

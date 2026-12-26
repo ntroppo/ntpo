@@ -224,7 +224,7 @@ it("uses the connected alias for new tasks, refreshes on return, and never captu
     await using screen = await openFleet("worker");
     const button = (name: string) => screen.getByRole("button", { name, exact: true });
     await button("기기 연결").click();
-    await expect.element(button("long-job 백그라운드 실행 중")).toBeVisible();
+    await expect.element(button("long-job 백그라운드 실험 중")).toBeVisible();
     for (const [action, mode, title] of [
       ["새 작업 실행", "task", "새 작업"],
       ["터미널 열기", "shell", "터미널"],
@@ -242,7 +242,7 @@ it("uses the connected alias for new tasks, refreshes on return, and never captu
       [{ alias: "worker" }],
     ]);
     await button("연결 해제").click();
-    await expect.element(button("long-job 백그라운드 실행 중")).not.toBeInTheDocument();
+    await expect.element(button("long-job 백그라운드 실험 중")).not.toBeInTheDocument();
   } finally {
     vi.unstubAllGlobals();
   }

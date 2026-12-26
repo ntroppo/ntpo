@@ -218,7 +218,9 @@ describe("work items", () => {
     ["a running job", { command: "", jobState: "running" }, "experiment"],
     ["qsub", { command: "qsub", agentState: "running" }, "experiment"],
     ["a versioned Python", { command: "python3.11" }, "experiment"],
-    ["Python at its own prompt", { command: "python", agentState: "waiting_input" }, "experiment"],
+    ["a cluster GPU shell", { command: "coss_agpu", agentState: "running" }, "experiment"],
+    ["Python at its own prompt", { command: "python", agentState: "waiting_input" }, "waiting"],
+    ["a job whose state was lost", { command: "", jobState: "unknown" }, "waiting"],
     ["a working agent", { command: "codex", agentState: "working" }, "iterating"],
     ["an agent with no reading yet", { command: "claude" }, "iterating"],
   ] as const)("classifies %s", (_, overrides, phase) => {

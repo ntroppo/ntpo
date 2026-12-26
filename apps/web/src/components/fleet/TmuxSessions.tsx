@@ -1,6 +1,8 @@
 import type { DesktopTmuxPane } from "@ntpo/contracts";
+import { useState } from "react";
 import {
   ArrowRightIcon,
+  ChevronDownIcon,
   CpuIcon,
   LayersIcon,
   RefreshCwIcon,
@@ -12,68 +14,45 @@ import { Button } from "../ui/button";
 import { cn } from "../../lib/utils";
 import { ProviderLogo } from "../chat/ProviderLogo";
 import { panePriority, paneStatus, type PaneStatus } from "./deviceTasks";
+import { FleetPhasePill, FleetStatusText, logoDriver } from "./FleetTopologyNodes";
+import {
+  fleetWorkPhaseLabel,
+  isComputeProgram,
+  paneWorkPhase,
+  programOf,
+} from "./fleetTopologyModel";
 
-const statusMeta: Record<
-  PaneStatus,
-  {
-    readonly label: readonly [string, string];
-    readonly badgeClass?: string;
-    readonly dotClass?: string;
-  }
-> = {
-  needs_approval: {
-    label: ["승인 필요", "Needs approval"],
-    badgeClass:
-      "rounded-full bg-destructive/15 px-2 py-0.5 font-medium text-destructive-foreground",
-    dotClass: "bg-destructive",
-  },
-  waiting_input: {
-    label: ["답변 대기", "Waiting for reply"],
-    badgeClass: "rounded-full bg-warning/15 px-2 py-0.5 font-medium text-warning-foreground",
-    dotClass: "bg-warning",
-  },
-  working: {
-    label: ["작업 중", "Working"],
-    badgeClass: "rounded-full bg-success/15 px-2 py-0.5 font-medium text-success-foreground",
-    dotClass: "bg-success",
-  },
-  running: {
-    label: ["실행 중", "Running"],
-    dotClass: "bg-success",
-  },
-  idle: {
-    label: ["대기", "Idle"],
-  },
-  done: {
-    label: ["완료", "Completed"],
-  },
-  failed: {
-    label: ["실패", "Failed"],
-    badgeClass:
-      "rounded-full bg-destructive/15 px-2 py-0.5 font-medium text-destructive-foreground",
-  },
-  ended: {
-    label: ["종료", "Exited"],
-  },
-  unknown: {
-    label: ["확인 필요", "Unknown"],
-    badgeClass: "rounded-full bg-warning/15 px-2 py-0.5 font-medium text-warning-foreground",
-    dotClass: "bg-warning",
-  },
+/** What a pane without a research phase is doing. */
+const quietLabels: Partial<Record<PaneStatus, readonly [string, string]>> = {
+  working: ["실행 중", "Running"],
+  running: ["실행 중", "Running"],
+  idle: ["대기", "Idle"],
+  failed: ["실패", "Failed"],
+  ended: ["종료", "Exited"],
 };
+
+function paneStateLabel(pane: DesktopTmuxPane, ko: boolean): string {
+  const phase = paneWorkPhase(pane);
+  if (phase !== null) return fleetWorkPhaseLabel(phase, ko);
+  return quietLabels[paneStatus(pane)]?.[ko ? 0 : 1] ?? "";
+}
+
+function PaneState({ pane, ko }: { readonly pane: DesktopTmuxPane; readonly ko: boolean }) {
+  const phase = paneWorkPhase(pane);
+  if (phase !== null) return <FleetPhasePill phase={phase} ko={ko} />;
+  return (
+    <FleetStatusText label={paneStateLabel(pane, ko)} failed={paneStatus(pane) === "failed"} />
+  );
+}
 
 export type PaneLog = { key: string; screen?: string; error?: string };
 
-const agentDrivers = new Map([
-  ["claude", "claudeAgent"],
-  ["codex", "codex"],
-]);
-
-function commandIcon(command: string) {
-  const driver = agentDrivers.get(command);
-  if (driver) return <ProviderLogo driver={driver} className="size-4" />;
-  const Icon = command.includes("gpu") ? CpuIcon : TerminalIcon;
-  return <Icon aria-hidden className="size-4 text-muted-foreground" />;
+function commandIcon(pane: DesktopTmuxPane) {
+  const program = pane.jobState ? "" : programOf(pane.command).toLowerCase();
+  const driver = logoDriver(program);
+  if (driver !== null) return <ProviderLogo driver={driver} className="size-4" />;
+  const Icon = pane.jobState || isComputeProgram(program) ? CpuIcon : TerminalIcon;
+  return <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />;
 }
 
 function scrollToLatest(node: HTMLPreElement | null) {
@@ -82,6 +61,7 @@ function scrollToLatest(node: HTMLPreElement | null) {
 
 export function TmuxSessions({
   rows,
+  expandIdle = false,
   panes,
   ko,
   view,
@@ -90,7 +70,10 @@ export function TmuxSessions({
   close,
   attach,
 }: {
+  /** Flat rows for a server card that already names the server, with idle shells folded. */
   rows: boolean;
+  /** Shows idle shells at once, for a search that asked for one. */
+  expandIdle?: boolean;
   panes: readonly DesktopTmuxPane[];
   ko: boolean;
   view: PaneLog | null;
@@ -99,6 +82,7 @@ export function TmuxSessions({
   close: () => void;
   attach: ((pane: DesktopTmuxPane) => void) | undefined;
 }) {
+  const [idleShown, showIdle] = useState(false);
   const sortedPanes = [...panes].sort((a, b) => panePriority(a) - panePriority(b));
   const sessions = new Map<string, DesktopTmuxPane[]>();
   const jobs = [];
@@ -115,13 +99,18 @@ export function TmuxSessions({
   const number = (p: DesktopTmuxPane) => p.window + "." + p.index;
   const refresh = ko ? "로그 새로고침" : "Refresh log";
   const row = (p: DesktopTmuxPane) => {
-    const active = selected?.key === p.key;
-    const status = paneStatus(p);
-    const meta = statusMeta[status];
-    const showState = rows || !!p.jobState || status !== "running";
-    const state = showState ? meta.label[ko ? 0 : 1] : "";
+    const state = paneStateLabel(p, ko);
     const logOnly = p.dead || !!p.jobState;
     const action = logOnly ? (ko ? "로그 보기" : "View log") : ko ? "터미널 열기" : "Open terminal";
+    // A session's own card already carries its name.
+    const named = rows || !!p.jobState;
+    const title = named ? p.name : p.command;
+    const shared = (sessions.get(p.session)?.length ?? 0) > 1;
+    const tags = p.jobState
+      ? [ko ? "백그라운드" : "Background"]
+      : named
+        ? [p.command === p.name ? "" : p.command, shared ? number(p) : ""]
+        : [number(p)];
     return (
       <button
         key={p.key}
@@ -134,85 +123,58 @@ export function TmuxSessions({
                 .filter(Boolean)
                 .join(" ")
         }
-        aria-pressed={logOnly ? active : undefined}
+        aria-pressed={logOnly ? selected?.key === p.key : undefined}
         onClick={() => (logOnly ? readLog(p) : attach?.(p))}
-        className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs enabled:hover:bg-muted focus-visible:ring-1 focus-visible:ring-inset disabled:opacity-60 aria-pressed:bg-success/12 aria-pressed:text-success-foreground @min-[42rem]/list:gap-5"
+        className={cn(
+          "group flex w-full min-w-0 items-center gap-2.5 text-left outline-hidden enabled:hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-60 aria-pressed:bg-accent",
+          rows ? "min-h-10 px-4 py-2" : "min-h-9 rounded-md px-2 py-1.5",
+        )}
       >
-        {rows && !p.jobState ? (
-          <span className="flex min-w-0 flex-1 flex-col gap-1 py-2.5">
-            <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="flex w-full min-w-0 items-center gap-2 @min-[31rem]/list:w-auto @min-[31rem]/list:flex-1">
-                <TerminalIcon
-                  aria-hidden
-                  className="hidden size-4 shrink-0 text-muted-foreground @min-[31rem]/list:block"
-                />
-                <span className="min-w-0 text-sm font-medium wrap-anywhere">{p.name}</span>
-                <span className="shrink-0 text-muted-foreground">
-                  {ko ? "창" : "Window"} {number(p)}
-                </span>
-              </span>
-              <span className="flex min-w-0 items-center gap-2 @min-[31rem]/list:w-32 @min-[42rem]/list:w-1/4">
-                {commandIcon(p.command)}
-                <span className="min-w-0 truncate font-mono">{p.command}</span>
-              </span>
+        {commandIcon(p)}
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span
+              className={cn(
+                "min-w-0 truncate text-sm text-foreground",
+                named ? "font-medium" : "font-mono",
+                p.active && "font-medium",
+              )}
+            >
+              {title}
             </span>
-            {p.preview ? (
-              <span className="ml-0 min-w-0 self-start truncate rounded bg-muted/40 px-1.5 py-0.5 font-mono text-2xs text-muted-foreground @min-[31rem]/list:ml-6">
-                {p.preview}
-              </span>
-            ) : null}
-          </span>
-        ) : p.jobState ? (
-          <>
-            <span className="min-w-0 flex-1 truncate text-sm font-medium">{p.name}</span>
-            <span className="text-muted-foreground">{ko ? "백그라운드" : "Background"}</span>
-          </>
-        ) : (
-          <span className="flex min-w-0 flex-1 flex-col gap-1 py-1.5">
-            <span className="flex min-w-0 items-center gap-2">
+            {tags.filter(Boolean).map((tag) => (
               <span
+                key={tag}
                 className={cn(
-                  "min-w-9 rounded bg-muted/60 px-1.5 py-0.5 text-center font-mono text-2xs text-muted-foreground",
-                  p.active && "font-medium text-foreground",
+                  "min-w-0 truncate text-xs text-muted-foreground",
+                  !p.jobState && "font-mono",
+                  rows && "hidden @md/list:block",
                 )}
               >
-                {number(p)}
+                {tag}
               </span>
-              {commandIcon(p.command)}
-              <span className={cn("min-w-0 flex-1 truncate font-mono", p.active && "font-medium text-foreground")}>
-                {p.command}
-              </span>
-            </span>
-            {p.preview ? (
-              <span className="ml-11 min-w-0 self-start truncate rounded bg-muted/40 px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
-                {p.preview}
-              </span>
-            ) : null}
+            ))}
           </span>
-        )}
-        {state && (
-          <span
-            className={cn(
-              "flex shrink-0 items-center gap-1.5 text-muted-foreground",
-              meta.badgeClass,
-            )}
-          >
-            {meta.dotClass ? (
-              <span aria-hidden className={cn("size-1.5 rounded-full", meta.dotClass)} />
-            ) : null}
-            {state}
+          {p.preview ? (
+            <span className="truncate font-mono text-meta text-muted-foreground">{p.preview}</span>
+          ) : null}
+        </span>
+        <PaneState pane={p} ko={ko} />
+        <span className="flex shrink-0 items-center gap-1 text-meta text-muted-foreground group-enabled:group-hover:text-foreground">
+          <span className="hidden @md/list:inline">
+            {logOnly ? action : ko ? (rows ? "열기" : "접속") : rows ? "Open" : "Attach"}
           </span>
-        )}
-        <span className="flex shrink-0 items-center gap-1 text-info-foreground">
-          {logOnly ? action : ko ? (rows ? "열기" : "접속") : "Attach"}
           <ArrowRightIcon aria-hidden className="size-3.5" />
         </span>
       </button>
     );
   };
+  const idle = rows ? sortedPanes.filter((p) => paneStatus(p) === "idle") : [];
+  const listed = sortedPanes.filter((p) => !idle.includes(p));
+  const idleVisible = expandIdle || idleShown;
   return (
-    <div className="@container/list mt-1 grid min-w-0 gap-2">
-      {sessions.size > 0 && (
+    <div className={cn("@container/list min-w-0", !rows && "mt-1 grid gap-2")}>
+      {!rows && sessions.size > 0 && (
         <div className="flex items-baseline gap-2">
           <h4 className="text-sm font-medium">{ko ? "tmux 세션" : "tmux sessions"}</h4>
           <span className="text-xs text-muted-foreground">
@@ -223,7 +185,32 @@ export function TmuxSessions({
         </div>
       )}
       {rows ? (
-        <div className="min-w-0 divide-y divide-border/60">{sortedPanes.map(row)}</div>
+        <div className="min-w-0 divide-y divide-border/60">
+          {listed.map(row)}
+          {idle.length > 0 && !expandIdle ? (
+            <button
+              type="button"
+              aria-expanded={idleShown}
+              onClick={() => showIdle(!idleShown)}
+              className="flex min-h-9 w-full items-center gap-2.5 px-4 text-left text-meta text-muted-foreground outline-hidden hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
+              <ChevronDownIcon
+                aria-hidden
+                className={cn("size-4 shrink-0", idleShown && "rotate-180")}
+              />
+              {idleShown
+                ? ko
+                  ? "대기 세션 숨기기"
+                  : "Hide idle sessions"
+                : ko
+                  ? `대기 세션 ${idle.length}개 보기`
+                  : idle.length === 1
+                    ? "Show 1 idle session"
+                    : `Show ${idle.length} idle sessions`}
+            </button>
+          ) : null}
+          {idleVisible ? idle.map(row) : null}
+        </div>
       ) : (
         <div className="grid max-h-104 min-w-0 grid-cols-1 gap-2 overflow-y-auto @lg/list:grid-cols-2">
           {[...sessions].map(([id, group]) => {
@@ -249,10 +236,20 @@ export function TmuxSessions({
       {selected && view && (
         <section
           aria-label={ko ? "작업 로그" : "Task log"}
-          className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card"
+          className={cn(
+            "flex min-w-0 flex-col",
+            rows
+              ? "border-t border-border/60"
+              : "overflow-hidden rounded-xl border border-border bg-card",
+          )}
         >
-          <header className="flex min-w-0 items-center gap-2 border-b border-border/70 px-3 py-2">
-            {commandIcon(selected.command)}
+          <header
+            className={cn(
+              "flex min-w-0 items-center gap-2 border-b border-border/70 py-2",
+              rows ? "px-4" : "px-3",
+            )}
+          >
+            {commandIcon(selected)}
             <span className="min-w-0 flex-1 truncate text-sm font-medium">
               {selected.name}
               {!selected.jobState && " · " + number(selected) + " · " + selected.command}
@@ -305,7 +302,7 @@ export function TmuxSessions({
               tabIndex={0}
               ref={scrollToLatest}
               key={view.key}
-              className="max-h-72 min-h-36 flex-1 bg-background overflow-auto p-4 font-mono text-xs leading-relaxed"
+              className="max-h-72 min-h-36 flex-1 overflow-auto bg-background p-4 font-mono text-xs leading-relaxed outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
               {view.screen || (ko ? "출력이 없어요." : "No output.")}
             </pre>

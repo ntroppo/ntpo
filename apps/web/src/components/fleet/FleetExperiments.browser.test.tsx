@@ -168,7 +168,7 @@ it("opens a remote run on its originating project's report and filters the fleet
   const west = screen.getByRole("region", { name: "GPU 서버 02" });
   await expect.element(east.getByText("이미지 분류")).toBeVisible();
   await expect.element(west.getByText("응답 지연")).toBeVisible();
-  await expect.element(west.getByText("검토 필요")).toBeVisible();
+  await expect.element(west.getByText("결과 보고", { exact: true })).toBeVisible();
   await selectFilter("답변 대기");
   await expect.element(screen.getByText("오프라인")).not.toBeInTheDocument();
   await expect.element(east).not.toBeInTheDocument();
@@ -219,7 +219,11 @@ it("separates identical aliases across dispatchers and port overrides, and signa
     .element(screen.getByRole("region", { name: "gpu-east", exact: true }).getByText("응답 지연"))
     .toBeVisible();
   await expect
-    .element(screen.getByRole("region", { name: "GPU 서버 01" }).getByRole("button", { name: /작업 열기/ }))
+    .element(
+      screen
+        .getByRole("region", { name: "GPU 서버 01" })
+        .getByRole("button", { name: /작업 열기/ }),
+    )
     .not.toBeInTheDocument();
   state.read.mockResolvedValue({ ok: true, value: { study: null } });
   await screen.getByRole("button", { name: "새로고침" }).click();
@@ -242,7 +246,7 @@ it("does not count disconnected measurements as confirmed running work", async (
   });
   await using screen = await render(<RouterProvider router={launch()} />);
   await expect.element(screen.getByText("상태 확인 필요")).toBeVisible();
-  await expect.element(screen.getByText(/실행 중 0/)).toBeVisible();
+  await expect.element(screen.getByText("실험 중 0")).toBeVisible();
   await selectFilter("작업 중");
   await expect.element(screen.getByText("표시할 장비나 작업이 없어요.")).toBeVisible();
 });
@@ -281,14 +285,14 @@ it("lists configured SSH-only hosts without starting remote sessions or duplicat
     await screen.getByRole("searchbox").fill("other");
     await expect.element(row).not.toBeInTheDocument();
     await screen.getByRole("searchbox").fill("shared");
-    await row.getByRole("button", { name: "연결 설정" }).click();
+    await row.getByRole("button", { name: "shared-gpu 더보기" }).click();
+    await page.getByRole("menuitem", { name: "연결 설정" }).click();
     expect(state.addSsh).toHaveBeenCalledExactlyOnceWith("shared-gpu");
     expect(readTmux).not.toHaveBeenCalled();
     await row.getByRole("button", { name: "기기 연결" }).click();
     expect(readTmux).toHaveBeenCalledExactlyOnceWith({ alias: "shared-gpu" });
     await screen.getByRole("searchbox").fill("gpu-east");
     const east = screen.getByRole("region", { name: "GPU 서버 01" });
-    await east.getByText(/기존 tmux 세션/).click();
     await east.getByRole("button", { name: "작업 보기" }).click();
     expect(readTmux).toHaveBeenLastCalledWith({ alias: "gpu-east" });
   } finally {
@@ -371,7 +375,7 @@ it("opens a configured device from the sidebar, merging its local runs and keepi
     expect(router.state.location.href).toBe("/fleet");
     await expect.element(screen.getByText("이미지 분류")).toBeVisible();
     await expect.element(screen.getByText("응답 지연")).not.toBeInTheDocument();
-    await expect.element(screen.getByRole("button", { name: "작업 새로고침" })).toBeVisible();
+    await expect.element(screen.getByText("simulation")).toBeVisible();
     await screen.getByRole("searchbox").fill("");
     await expect.element(screen.getByText("응답 지연")).toBeVisible();
     expect(readTmux).toHaveBeenCalledExactlyOnceWith({ alias });
@@ -426,6 +430,7 @@ it("prioritizes actionable experiments and keeps obsolete failures in history", 
   await using screen = await render(<RouterProvider router={launch()} />);
   await expect.element(screen.getByText("실행 실패")).toBeVisible();
   await expect.element(screen.getByText("배치 대기")).toBeVisible();
+  await captureBoard("fleet-runs");
   await expect.element(screen.getByText("승인 대기")).toBeVisible();
   expect(screen.getByText(/과거 실패/u).query()).toBeNull();
   await selectFilter("답변 대기");

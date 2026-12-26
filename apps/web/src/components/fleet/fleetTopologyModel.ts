@@ -118,25 +118,42 @@ const AGENT_COMMAND =
   /^(?:claude|codex|opencode|gemini|grok|agy|pi|cursor|aider|goose|amp|copilot|node)$/iu;
 const SCHEDULER_COMMAND = /^(?:qsub|sbatch)$/iu;
 const EXPERIMENT_COMMAND =
-  /^(?:python[\d.]*|torchrun|accelerate|deepspeed|coss_agpu|singularity)$/iu;
+  /^(?:python[\d.]*|torchrun|accelerate|deepspeed|singularity|[\w-]*gpu)$/iu;
 
 /** The program alone, so arguments and paths stay out of the graph. */
-const programOf = (command: string) => command.trim().split(/\s/u)[0]?.split("/").at(-1) ?? "";
+export const programOf = (command: string) =>
+  command.trim().split(/\s/u)[0]?.split("/").at(-1) ?? "";
 
-function panePhase(pane: DesktopTmuxPane, program: string): FleetWorkPhase | null {
-  if (pane.jobState === "done") return "reporting";
-  if (pane.jobState === "running") return "experiment";
-  if (pane.jobState !== undefined || pane.dead) return null;
-  const status = paneStatus(pane);
-  const agent = AGENT_COMMAND.test(program);
-  if (status === "needs_approval" || (agent && status === "waiting_input")) return "waiting";
-  if (SCHEDULER_COMMAND.test(program) || EXPERIMENT_COMMAND.test(program)) return "experiment";
-  return agent && (status === "working" || status === "running") ? "iterating" : null;
+/** A scheduler or a program that trains or measures, rather than an agent or a shell. */
+export const isComputeProgram = (program: string) =>
+  SCHEDULER_COMMAND.test(program) || EXPERIMENT_COMMAND.test(program);
+
+/** Null when a pane is idle, over, or runs neither an agent nor an experiment. */
+export function paneWorkPhase(pane: DesktopTmuxPane): FleetWorkPhase | null {
+  switch (paneStatus(pane)) {
+    case "needs_approval":
+    case "waiting_input":
+    case "unknown":
+      return "waiting";
+    case "working":
+    case "running": {
+      if (pane.jobState !== undefined) return "experiment";
+      const program = programOf(pane.command);
+      if (isComputeProgram(program)) return "experiment";
+      return AGENT_COMMAND.test(program) ? "iterating" : null;
+    }
+    case "done":
+      return "reporting";
+    case "idle":
+    case "failed":
+    case "ended":
+      return null;
+  }
 }
 
 function paneItem(pane: DesktopTmuxPane): FleetTopologyWorkItem | null {
   const program = programOf(pane.command);
-  const phase = panePhase(pane, program);
+  const phase = paneWorkPhase(pane);
   if (phase === null) return null;
   const agent = AGENT_COMMAND.test(program);
   const scheduler = SCHEDULER_COMMAND.test(program);
@@ -155,16 +172,16 @@ function paneItem(pane: DesktopTmuxPane): FleetTopologyWorkItem | null {
   };
 }
 
+export function experimentWorkPhase(exp: FleetExperiment): FleetWorkPhase | null {
+  // `needsAttention` counts a result to review, so review is settled first.
+  if (exp.review) return "reporting";
+  if (needsAttention(exp)) return "waiting";
+  return isRunning(exp) ? "experiment" : null;
+}
+
 function experimentItem(exp: FleetExperiment): FleetTopologyWorkItem | null {
   const { study, run } = exp;
-  // `needsAttention` counts a result to review, so review is settled first.
-  const phase = exp.review
-    ? "reporting"
-    : needsAttention(exp)
-      ? "waiting"
-      : isRunning(exp)
-        ? "experiment"
-        : null;
+  const phase = experimentWorkPhase(exp);
   if (phase === null) return null;
   return {
     id: "run:" + JSON.stringify([study.project.environmentId, study.project.id, run.runId]),
@@ -177,7 +194,7 @@ function experimentItem(exp: FleetExperiment): FleetTopologyWorkItem | null {
   };
 }
 
-const THREAD_PHASES: Record<FleetThread["state"], FleetWorkPhase> = {
+export const THREAD_PHASES: Record<FleetThread["state"], FleetWorkPhase> = {
   attention: "waiting",
   running: "iterating",
   // A launch on an SSH host that is still starting or running, not a finished result.
