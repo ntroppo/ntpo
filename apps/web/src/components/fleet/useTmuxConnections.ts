@@ -8,7 +8,7 @@ import { paneTarget, tabPane } from "./terminalWorkspacesStore";
 /** Several switches in a row, such as leaving one session for another, are read once. */
 const SETTLE_MS = 500;
 /** ssh prints why it failed and exits at once; a terminal that lived longer was connected. */
-const CONNECTED_MS = 3_000;
+export const CONNECTED_MS = 3_000;
 const SHOW_CONNECTED_MS = 300;
 const SSH_DROPPED = 255;
 const PANE_GONE = 45;

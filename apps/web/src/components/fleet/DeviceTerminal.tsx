@@ -48,7 +48,8 @@ export default function DeviceTerminal({
   focused?: boolean;
   retry?: TerminalRetry | undefined;
   onReconnect: () => void;
-  onChoose: () => void;
+  /** Absent where there is no tmux list to choose from. */
+  onChoose?: (() => void) | undefined;
   onClose: () => void;
   onOpen: () => void;
   /** A full-screen program such as tmux started or ended. */

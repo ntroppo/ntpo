@@ -85,13 +85,13 @@ export function DesignColumn({
 }
 
 /** Keep the timeline and composer mounted, including unsent messages and the scroll position. */
-export function DesignCanvas({ children }: { children: ReactNode }) {
+export function DesignCanvas({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   const target = useContext(DocumentContext);
   const navigation = useDesignNavigation();
   const ko = useResearchLocale() === "ko";
   const hidden = navigation?.view === "document";
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1">
+    <div className="@container/design-canvas relative flex min-h-0 min-w-0 flex-1">
       <div
         inert={hidden}
         className={cn(
@@ -124,6 +124,7 @@ export function DesignCanvas({ children }: { children: ReactNode }) {
           </ResearchEnvironmentProvider>
         </section>
       )}
+      {aside}
     </div>
   );
 }

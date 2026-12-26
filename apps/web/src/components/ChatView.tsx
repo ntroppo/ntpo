@@ -376,6 +376,7 @@ import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { observeResize } from "~/lib/observeResize";
 import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
 import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
+import { CompanionSshTerminalLane } from "./chat/CompanionSshTerminal";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
 import { branchMismatchBannerItem, withPiExtensionStatus } from "./chat/ThreadActivityBanners";
@@ -3387,7 +3388,16 @@ export default function ChatView(props: ChatViewProps) {
             </ResearchWorkspace>
           </WorkspacePageHeader>
         )}
-        <DesignCanvas>
+        <DesignCanvas
+          aside={
+            !embedded && activeThreadRef ? (
+              <CompanionSshTerminalLane
+                threadRef={activeThreadRef}
+                onClosed={focusComposerStable}
+              />
+            ) : null
+          }
+        >
           <ThreadFindCanvas
             findOptions={{
               skills: timelineSkills,

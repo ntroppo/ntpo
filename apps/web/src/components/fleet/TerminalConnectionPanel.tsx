@@ -32,7 +32,7 @@ export function TerminalConnectionPanel({
   readonly reason: string;
   readonly ko: boolean;
   readonly onReconnect: () => void;
-  readonly onChoose: () => void;
+  readonly onChoose?: (() => void) | undefined;
   readonly onClose: () => void;
 }) {
   const count = retry ? ` (${retry.attempt}/${MAX_RETRIES})` : "";
@@ -68,9 +68,11 @@ export function TerminalConnectionPanel({
         <Button type="button" size="sm" disabled={retry?.at === null} onClick={onReconnect}>
           {retry ? (ko ? "지금 연결" : "Connect now") : ko ? "다시 연결" : "Reconnect"}
         </Button>
-        <Button type="button" size="sm" variant="outline" onClick={onChoose}>
-          {ko ? "tmux 고르기" : "Choose tmux"}
-        </Button>
+        {onChoose ? (
+          <Button type="button" size="sm" variant="outline" onClick={onChoose}>
+            {ko ? "tmux 고르기" : "Choose tmux"}
+          </Button>
+        ) : null}
         <Button type="button" size="sm" variant="outline" onClick={onClose}>
           {ko ? "닫기" : "Close"}
         </Button>
