@@ -1,6 +1,6 @@
 import { EnvironmentId, ThreadId } from "@ntpo/contracts";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 const persisted = vi.hoisted(() => ({ title: "" }));
 vi.mock(import("../../state/session"), async (importOriginal) => ({
@@ -19,9 +19,20 @@ vi.mock(import("../../state/use-orchestration-command"), async (importOriginal) 
 vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
   useThreadActionMenu: () => ({ openMenu: () => {}, closeMenu: () => {}, readMenu: () => null }),
 }));
+vi.mock(import("~/state/fleet"), async (importOriginal) => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    ...(await importOriginal()),
+    fleetPageEnvironmentsAtom: Atom.make([
+      { environmentId: "ssh-server", label: "Lab server", sshAliases: ["lab-a"] },
+      { environmentId: "this-computer", label: "This computer", sshAliases: [] },
+    ]) as never,
+  };
+});
 
+import { researchLocaleScope } from "~/research/harness.testkit";
 import { render } from "../../../test/render";
-import { ChatHeader } from "./ChatHeader";
+import { ChatHeader, ChatHeaderTools } from "./ChatHeader";
 
 function header(title: string) {
   return (
@@ -93,4 +104,35 @@ it("keeps the Escape that cancels a rename from also reaching window shortcuts",
   await expect.element(input).not.toBeInTheDocument();
   expect(persisted.title).toBe("New thread");
   expect(windowEscapes).toEqual([true]);
+});
+
+it("toggles the server terminal from the top bar and leaves it out of the chat tools menu", async () => {
+  using _locale = researchLocaleScope("ko");
+  const tools = (environment: string) => (
+    <ChatHeaderTools
+      activeThreadEnvironmentId={EnvironmentId.make(environment)}
+      activeThreadId={ThreadId.make("terminal-thread")}
+      activeThreadTitle="Benchmark"
+      isServerThread={false}
+      activeProject={null}
+      parentThreadLink={null}
+      onOpenThread={() => {}}
+      rightPanelOpen={false}
+      onNewThreadInProject={() => {}}
+    />
+  );
+  await using screen = await render(tools("ssh-server"));
+  const toggle = screen.getByRole("button", { name: "터미널", exact: true });
+  await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.click();
+  await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+
+  await screen.getByRole("button", { name: "대화 도구" }).click();
+  const menu = page.getByRole("dialog", { name: "대화 도구" });
+  await expect.element(menu).toBeVisible();
+  await expect.element(menu.getByRole("button", { name: "터미널" })).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+
+  await screen.rerender(tools("this-computer"));
+  await expect.element(toggle).not.toBeInTheDocument();
 });

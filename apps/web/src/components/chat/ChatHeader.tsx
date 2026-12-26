@@ -89,7 +89,6 @@ interface ChatHeaderProps {
   sideChatOpen?: boolean | undefined;
   sideChatShortcutLabel?: string | null | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
-  onCompanionTerminalToggled?: (() => void) | undefined;
 }
 
 function resolveRenameCommit(input: {
@@ -122,7 +121,6 @@ export const ChatHeader = memo(function ChatHeader({
   sideChatOpen = false,
   sideChatShortcutLabel = null,
   onFindInThread,
-  onCompanionTerminalToggled,
   trailing,
 }: ChatHeaderProps) {
   const gt = useGT();
@@ -534,10 +532,6 @@ export const ChatHeader = memo(function ChatHeader({
             </TooltipPopup>
           </Tooltip>
         ) : null}
-        <CompanionSshTerminalToggle
-          threadRef={activeThreadRef}
-          onToggled={onCompanionTerminalToggled}
-        />
       </div>
     </div>
   );
@@ -572,6 +566,9 @@ export function ChatHeaderTools({
       )}
     >
       {activity}
+      <CompanionSshTerminalToggle
+        threadRef={scopeThreadRef(props.activeThreadEnvironmentId, props.activeThreadId)}
+      />
       <Popover open={open} onOpenChange={setOpen}>
         <Tooltip>
           <TooltipTrigger
@@ -590,7 +587,6 @@ export function ChatHeaderTools({
             {...props}
             onNewThreadInProject={closeAndRun(props.onNewThreadInProject)}
             onToggleSideChat={props.onToggleSideChat && closeAndRun(props.onToggleSideChat)}
-            onCompanionTerminalToggled={() => setOpen(false)}
           />
           {!documentOnly && <div className="empty:hidden" ref={attachTools} />}
         </PopoverPopup>

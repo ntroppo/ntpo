@@ -4,10 +4,19 @@ import { userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { RunId } from "@ntpo/contracts";
+import { researchLocaleScope } from "~/research/harness.testkit";
 import { render } from "../../../test/render";
 import type { WorkLogEntry } from "../../session-logic";
 import { FriendlyWorkTimeline } from "./FriendlyWorkTimeline";
-import { click, renderTimeline, type Entry } from "./MessagesTimeline.browserHarness";
+import { MessagesTimeline } from "./MessagesTimeline";
+import {
+  baseProps,
+  click,
+  renderElement,
+  renderTimeline,
+  type Entry,
+  type TimelineProps,
+} from "./MessagesTimeline.browserHarness";
 
 function command(id: string, text: string, overrides: Partial<WorkLogEntry> = {}): WorkLogEntry {
   return {
@@ -104,12 +113,13 @@ it("reads in English and can start expanded", async () => {
 });
 
 const RUN_ID = RunId.make("run-1");
-const GROUP: Entry[] = FINISHED.map((entry) => ({
+const work = (entry: WorkLogEntry): Entry => ({
   id: entry.id,
   kind: "work",
   createdAt: entry.createdAt,
   entry: { ...entry, runId: RUN_ID },
-}));
+});
+const GROUP = FINISHED.map(work);
 
 it("adds a folded summary above an expanded group and keeps its tool calls", async () => {
   await using screen = await renderTimeline(GROUP);
@@ -125,20 +135,62 @@ it("adds a folded summary above an expanded group and keeps its tool calls", asy
   await expect.element(screen.getByRole("region", { name: "Tool calls" })).toBeVisible();
 });
 
-it("leaves the summary out while the group's turn is still running", async () => {
-  await using screen = await renderTimeline(GROUP, {
-    isWorking: true,
-    activeTurnInProgress: true,
-    latestRun: {
-      runId: RUN_ID,
-      status: "running",
-      startedAt: "2026-03-17T19:12:27.000Z",
-      completedAt: null,
-    },
-  });
+const RUNNING_TURN = {
+  isWorking: true,
+  activeTurnInProgress: true,
+  latestRun: {
+    runId: RUN_ID,
+    status: "running",
+    startedAt: "2026-03-17T19:12:27.000Z",
+    completedAt: null,
+  },
+} satisfies Partial<TimelineProps>;
+
+it("says what a running group is doing above its tool row, then hands over to the summary", async () => {
+  using _locale = researchLocaleScope("ko");
+  const props = { ...baseProps(), ...RUNNING_TURN };
+  const timeline = (entries: Entry[], overrides: Partial<TimelineProps> = {}) => (
+    <MessagesTimeline {...props} timelineEntries={entries} {...overrides} />
+  );
+  const status = command("status", "git status");
+  await using screen = await renderElement(
+    timeline([work(status), work(command("build", "make", { toolLifecycleStatus: "inProgress" }))]),
+  );
+  const live = screen.getByRole("status").filter({ hasText: "있어요" });
+  await expect.element(live).toHaveTextContent("명령을 실행하고 있어요");
+  await expect.element(screen.getByText("2단계")).toBeVisible();
+
+  await screen.rerender(
+    timeline([
+      work(status),
+      work(command("build", "make")),
+      work(command("tests", "pnpm test", { toolLifecycleStatus: "inProgress" })),
+    ]),
+  );
+  await expect.element(live).toHaveTextContent("테스트를 실행하고 있어요");
+  await expect.element(screen.getByText("3단계")).toBeVisible();
+  expect(live.elements()).toHaveLength(1);
+
+  await screen.rerender(
+    timeline(GROUP, {
+      isWorking: false,
+      activeTurnInProgress: false,
+      latestRun: {
+        ...RUNNING_TURN.latestRun,
+        status: "completed",
+        completedAt: "2026-03-17T19:12:40.000Z",
+      },
+    }),
+  );
+  await expect.element(live).not.toBeInTheDocument();
+});
+
+it("keeps one live line and no summary when a running group is expanded", async () => {
+  await using screen = await renderTimeline(GROUP, RUNNING_TURN);
   const [group] = [...screen.container.querySelectorAll<HTMLElement>("[aria-expanded=false]")];
   if (!group) throw new Error("Missing live group");
   await click(group);
   await expect.element(screen.getByRole("region", { name: "Tool calls" })).toBeVisible();
   expect(screen.buttons(/^Work summary/)).toHaveLength(0);
+  expect(screen.container.querySelectorAll("[data-friendly-work-pulse]")).toHaveLength(1);
 });

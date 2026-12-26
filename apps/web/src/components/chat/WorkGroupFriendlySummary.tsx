@@ -4,10 +4,20 @@ import { useResearchLocale } from "~/research/i18n";
 import { FriendlyWorkTimeline } from "./FriendlyWorkTimeline";
 import { TimelineRowActivityCtx, type TimelineWorkEntry } from "./timelineRowContext";
 
+/** The plain-language line above a running group's live row. */
+export function WorkGroupFriendlyStatus({
+  entries,
+}: {
+  entries: ReadonlyArray<TimelineWorkEntry>;
+}) {
+  const ko = useResearchLocale() === "ko";
+  return <FriendlyWorkTimeline entries={entries} active ko={ko} />;
+}
+
 /**
  * The plain-language summary above an expanded group's tool calls. It waits for the turn to
- * finish: the live row already says what is running, and entry statuses alone would make this
- * row come and go between tool calls.
+ * finish: WorkGroupFriendlyStatus already covers a running group, and entry statuses alone would
+ * make this row come and go between tool calls.
  */
 export function WorkGroupFriendlySummary({
   entries,

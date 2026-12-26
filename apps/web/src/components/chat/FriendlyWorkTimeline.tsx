@@ -68,20 +68,26 @@ export function FriendlyWorkTimeline({
 function LiveStatus({ summary, ko }: { summary: FriendlyWorkSummary; ko: boolean }) {
   const count = summary.steps.length;
   return (
-    <div className="flex min-h-6 min-w-0 items-center gap-2 px-1 text-secondary-label">
-      <span
-        ref={observeVisibleAnimation}
-        aria-hidden
-        data-friendly-work-pulse
-        className="size-1.5 shrink-0 rounded-full bg-info motion-safe:visible-animate-status-pulse"
-      />
+    <div className="flex min-h-6 min-w-0 items-center px-0.5 text-secondary-label">
+      <span aria-hidden className="flex w-6 shrink-0 justify-center">
+        <span
+          ref={observeVisibleAnimation}
+          data-friendly-work-pulse
+          className="size-1.5 rounded-full bg-info motion-safe:visible-animate-status-pulse"
+        />
+      </span>
       <span role="status" className="min-w-0 truncate">
         {summary.activeHeadline}
       </span>
       {count > 0 ? (
-        <span className="shrink-0 text-muted-foreground tabular-nums">
-          {ko ? `${count}단계` : `Step ${count}`}
-        </span>
+        <>
+          <span aria-hidden className="mx-1.5 shrink-0 text-muted-foreground">
+            ·
+          </span>
+          <span className="shrink-0 text-muted-foreground tabular-nums">
+            {ko ? `${count}단계` : `Step ${count}`}
+          </span>
+        </>
       ) : null}
     </div>
   );

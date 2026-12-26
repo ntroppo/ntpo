@@ -69,7 +69,7 @@ import {
   workEntryIconName,
 } from "./TimelineWorkEntryRow.logic";
 import { formatWorkingTimerNow } from "./TimelineWorkGroupRows.logic";
-import { WorkGroupFriendlySummary } from "./WorkGroupFriendlySummary";
+import { WorkGroupFriendlyStatus, WorkGroupFriendlySummary } from "./WorkGroupFriendlySummary";
 import type { WorkLogLineCounts } from "@ntpo/client-runtime/work-log/line-counts";
 
 export const WorkGroupSection = memo(function WorkGroupSection({
@@ -570,6 +570,15 @@ export function LiveWorkEntryTimelineRow({
 }: {
   row: Extract<TimelineRow, { kind: "work-live" }>;
 }) {
+  return (
+    <>
+      {row.active ? <WorkGroupFriendlyStatus entries={row.groupedEntries} /> : null}
+      <LiveWorkEntryToggle row={row} />
+    </>
+  );
+}
+
+function LiveWorkEntryToggle({ row }: { row: Extract<TimelineRow, { kind: "work-live" }> }) {
   const ctx = use(TimelineRowCtx);
   const threadTarget = useThreadReadTarget(row.entry, ctx.activeThreadEnvironmentId);
   const questionHeading = row.entry.questionAnswer

@@ -5,6 +5,7 @@ import { TerminalIcon } from "~/components/solar";
 import { useResearchLocale } from "~/research/i18n";
 import { fleetPageEnvironmentsAtom } from "~/state/fleet";
 import { Toggle } from "../ui/toggle";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { CompanionSshTerminalDrawer } from "./CompanionSshTerminalDrawer";
 import { useCompanionSshTerminalStore } from "./companionSshTerminalStore";
 
@@ -18,31 +19,29 @@ function useCompanionSshServer(environmentId: EnvironmentId) {
   return { sshAlias, label: environment.label, connected: environment.connected !== false };
 }
 
-export function CompanionSshTerminalToggle({
-  threadRef,
-  onToggled,
-}: {
-  readonly threadRef: ScopedThreadRef;
-  readonly onToggled?: (() => void) | undefined;
-}) {
+export function CompanionSshTerminalToggle({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const ko = useResearchLocale() === "ko";
   const threadKey = scopedThreadKey(threadRef);
   const server = useCompanionSshServer(threadRef.environmentId);
   const open = useCompanionSshTerminalStore((state) => state.isOpen(threadKey));
   if (!server) return null;
+  const label = ko ? "터미널" : "Terminal";
   return (
-    <Toggle
-      pressed={open}
-      onPressedChange={() => {
-        useCompanionSshTerminalStore.getState().toggle(threadKey);
-        onToggled?.();
-      }}
-      variant="ghost"
-      size="sm"
-    >
-      <TerminalIcon aria-hidden />
-      {ko ? "터미널" : "Terminal"}
-    </Toggle>
+    <Tooltip>
+      <TooltipTrigger render={<span className="flex shrink-0" />}>
+        <Toggle
+          pressed={open}
+          onPressedChange={() => useCompanionSshTerminalStore.getState().toggle(threadKey)}
+          aria-label={label}
+          variant="ghost"
+          size="sm"
+        >
+          <TerminalIcon aria-hidden />
+          <span className="hidden sm:inline">{label}</span>
+        </Toggle>
+      </TooltipTrigger>
+      <TooltipPopup side="bottom">{`${server.label} · ${label}`}</TooltipPopup>
+    </Tooltip>
   );
 }
 

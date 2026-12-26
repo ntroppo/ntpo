@@ -1,11 +1,14 @@
 import type { ScopedThreadRef } from "@ntpo/contracts";
+import { useRouter } from "@tanstack/react-router";
 
 import { PinIcon } from "~/components/solar";
+import { openBoard } from "~/research/board/openBoard";
 import { useResearchLocale } from "~/research/i18n";
 import { type PinnedVisualKind, usePinnedVisualsStore } from "~/research/study/pinnedVisualsStore";
 import { readThreadShell } from "~/state/entities";
+import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "../ui/button";
-import { toastManager } from "../ui/toast";
+import { stackedThreadToast, toastManager } from "../ui/toast";
 
 export interface PinContext {
   readonly code: string;
@@ -25,6 +28,8 @@ export function PinVisualButton({
 }) {
   const ko = useResearchLocale() === "ko";
   const { code, language, threadRef } = context;
+  // Markdown also renders without a router, where there is no report to open.
+  const router = useRouter({ warn: false });
   const pinned = usePinnedVisualsStore((state) =>
     state.items.some((item) => item.kind === kind && item.code === code),
   );
@@ -44,7 +49,30 @@ export function PinVisualButton({
       language,
       ...(projectKey ? { projectKey } : {}),
     });
-    if (saved) return;
+    if (saved) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "success",
+          title: ko ? "보고서에 고정했어요" : "Pinned to report",
+          ...(router && threadRef
+            ? {
+                actionProps: {
+                  children: ko ? "보고서에서 보기" : "View in report",
+                  onClick: () => {
+                    // Pins show in the thread's research board. /review holds imported reports.
+                    openBoard(threadRef);
+                    void router.navigate({
+                      to: "/$environmentId/$threadId",
+                      params: buildThreadRouteParams(threadRef),
+                    });
+                  },
+                },
+              }
+            : {}),
+        }),
+      );
+      return;
+    }
     toastManager.add({
       type: "error",
       title: ko ? "고정하지 못했어요" : "Unable to pin",
