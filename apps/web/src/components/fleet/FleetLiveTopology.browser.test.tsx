@@ -18,7 +18,8 @@ const state = vi.hoisted(() => ({
   openServerChat: vi.fn(async (_input: unknown) => true),
   openTerminal: vi.fn(),
 }));
-vi.mock("~/hooks/useOpenServerChat", () => ({
+vi.mock("~/hooks/useOpenServerChat", async (original) => ({
+  ...(await original<typeof import("~/hooks/useOpenServerChat")>()),
   useOpenServerChat: () => ({ openServerChat: state.openServerChat, opening: false }),
 }));
 vi.mock("./terminalWorkspaceRequest", () => ({

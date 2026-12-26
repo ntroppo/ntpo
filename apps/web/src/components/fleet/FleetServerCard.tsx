@@ -15,6 +15,7 @@ import { fleetPhaseSummary, type FleetWorkPhase } from "./fleetTopologyModel";
 import type { ExperimentHost } from "./groupFleetExperiments";
 import { ObservationPin, useObservationPin } from "./ObservationPin";
 import { useFleetServerChat } from "./useFleetServerChat";
+import { useResumeTmuxInChat } from "./useResumeTmuxInChat";
 
 const connectionNames: Record<FleetConnectionState, readonly [string, string]> = {
   connected: ["연결됨", "Connected"],
@@ -68,6 +69,7 @@ export function FleetServerCard({
   const panes = readablePanes(device);
   const loading = device?.kind === "loading";
   const linked = savedState === "connected";
+  const takeover = useResumeTmuxInChat({ environmentId, sshAlias: alias ?? null, linked, ko });
   const connection =
     linked || panes ? "connected" : loading && savedState === "unknown" ? "connecting" : savedState;
   const connected = connection === "connected";
@@ -225,6 +227,11 @@ export function FleetServerCard({
             {server.error}
           </p>
         ) : null}
+        {takeover.error !== null ? (
+          <p role="alert" className="px-4 py-2.5 text-sm text-destructive-foreground">
+            {takeover.error}
+          </p>
+        ) : null}
         {alias !== undefined && panes && pin.shown ? (
           <div className="px-4 py-2.5">
             <ObservationPin pin={pin} alias={alias} panes={panes.filter((p) => !p.dead)} ko={ko} />
@@ -243,6 +250,10 @@ export function FleetServerCard({
             expandIdle={expandIdle}
             paneFilter={paneFilter}
             aliases={[route]}
+            onContinueInChat={
+              takeover.canContinue ? (pane) => void takeover.resumePane(pane) : undefined
+            }
+            resumingKey={takeover.resumingKey}
           />
         ) : null}
         {route !== undefined && linked && !panes ? (

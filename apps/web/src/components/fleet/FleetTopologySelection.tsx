@@ -1,8 +1,9 @@
 import { useAtomSet } from "@effect/atom-react";
 
 import { ClaudeAI, OpenAI } from "../Icons";
-import { TerminalIcon } from "../solar";
+import { MessageSquareIcon, TerminalIcon } from "../solar";
 import { Button } from "../ui/button";
+import { readablePanes, useDeviceTasks } from "./deviceTasks";
 import { fleetView } from "./fleetDevices";
 import { serverStateText } from "./FleetTopologyNodes";
 import {
@@ -14,7 +15,9 @@ import {
   canOpenTerminalWorkspaces,
   useTerminalWorkspaceLauncher,
 } from "./terminalWorkspaceRequest";
+import { tmuxAgentDriver } from "./tmuxChatTakeover";
 import { useFleetServerChat } from "./useFleetServerChat";
+import { useResumeTmuxInChat } from "./useResumeTmuxInChat";
 
 /** The selected server in one line, with what can be opened on it. */
 export function FleetTopologySelection({
@@ -30,6 +33,18 @@ export function FleetTopologySelection({
 }) {
   const { environmentId, sshAlias } = server;
   const { available, opening, chat, error } = useFleetServerChat({ environmentId, sshAlias, ko });
+  const { devices } = useDeviceTasks();
+  const selectedPane =
+    item?.paneKey !== undefined && sshAlias !== null
+      ? readablePanes(devices.get(sshAlias))?.find((pane) => pane.key === item.paneKey)
+      : undefined;
+  const paneDriver = selectedPane ? tmuxAgentDriver(selectedPane) : null;
+  const takeover = useResumeTmuxInChat({
+    environmentId,
+    sshAlias,
+    linked: server.connectionState === "connected" && environmentId !== null,
+    ko,
+  });
   const launcher = useTerminalWorkspaceLauncher();
   const setView = useAtomSet(fleetView);
 
@@ -62,6 +77,18 @@ export function FleetTopologySelection({
         </span>
       </p>
       <div className="flex flex-wrap items-center gap-1.5">
+        {selectedPane && paneDriver !== null && takeover.canContinue ? (
+          <Button
+            size="compact"
+            variant="outline"
+            disabled={takeover.resumingKey !== null}
+            aria-busy={takeover.resumingKey === selectedPane.key}
+            onClick={() => void takeover.resumePane(selectedPane)}
+          >
+            <MessageSquareIcon aria-hidden className="size-3.5" />
+            {ko ? "채팅으로 이어받기" : "Continue in chat"}
+          </Button>
+        ) : null}
         {available ? (
           <>
             <Button size="compact" disabled={chatDisabled} onClick={() => void chat("claudeAgent")}>
@@ -92,6 +119,11 @@ export function FleetTopologySelection({
       {error !== null ? (
         <p role="alert" className="w-full text-sm text-destructive">
           {error}
+        </p>
+      ) : null}
+      {takeover.error !== null ? (
+        <p role="alert" className="w-full text-sm text-destructive">
+          {takeover.error}
         </p>
       ) : null}
     </div>

@@ -97,6 +97,27 @@ it("finds the plain terminal a person attached to tmux from", () => {
   expect(untouched?.terminals).toBeUndefined();
 });
 
+it("reads the folder each pane works in", () => {
+  const script = tmuxArgs({ alias })?.at(-1);
+  expect(script).toContain("ntpo-cwd|");
+  expect(script).toContain("#{pane_current_path}");
+
+  const other = "$61|1795491246|23458|%70";
+  const third = "$62|1795491246|23458|%71";
+  const rows = panes(
+    [
+      pane + "|1|0|0|0|codex|train",
+      other + "|1|0|0|0|claude|notes",
+      third + "|1|0|0|0|bash|shell",
+      `ntpo-cwd|${pane}|/data/my runs/a|b`,
+      `ntpo-cwd|${other}|~/notes`,
+      `ntpo-cwd|${third}|not a path`,
+      "ntpo-cwd|$9|1|1|%1|/data/unknown",
+    ].join("\n"),
+  );
+  expect(rows.map((row) => row.cwd)).toEqual(["/data/my runs/a|b", "~/notes", undefined]);
+});
+
 it("classifies tmux agent pane tails into approval, working, waiting_input, idle, and running", () => {
   expect(
     classifyPaneTail("codex", ["Run git push origin main?", "Allow once / Allow always", "[Y/n]"]),

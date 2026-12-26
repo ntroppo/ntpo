@@ -161,7 +161,7 @@ it.each([1100, 390, 320])(
       expect(readTmux).not.toHaveBeenCalled();
       await captureBoard("fleet-unconnected-" + width);
       await connect.click();
-      await expect.element(button(/dev.*0\.0.*claude/)).toBeVisible();
+      await expect.element(button("dev 채팅으로 이어받기").first()).toBeVisible();
       await expect.element(screen.getByText("Ready for next prompt.")).toBeVisible();
       await captureBoard("fleet-after-" + width);
       if (width < 900) {
@@ -173,7 +173,7 @@ it.each([1100, 390, 320])(
       await expect
         .element(screen.getByRole("region", { name: "studio-01" }))
         .not.toBeInTheDocument();
-      await button(/dev.*1\.0.*codex.*터미널 열기/).click();
+      await button("dev 터미널 열기").click();
       expect(open).toHaveBeenCalledWith(
         expect.objectContaining({
           target: expect.objectContaining({ alias, mode: "attach", pane: "$3|1|23458|%64" }),

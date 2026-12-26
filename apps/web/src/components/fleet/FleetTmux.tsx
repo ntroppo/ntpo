@@ -33,6 +33,8 @@ export function FleetTmux({
   secondary = false,
   expandIdle = false,
   paneFilter,
+  onContinueInChat,
+  resumingKey,
 }: {
   ko: boolean;
   aliases: readonly string[];
@@ -41,6 +43,8 @@ export function FleetTmux({
   secondary?: boolean;
   expandIdle?: boolean;
   paneFilter?: ((pane: DesktopTmuxPane) => boolean) | undefined;
+  onContinueInChat?: ((pane: DesktopTmuxPane) => void) | undefined;
+  resumingKey?: string | null | undefined;
 }) {
   const [selected, choose] = useState("");
   const target = aliases.includes(selected) ? selected : aliases[0];
@@ -71,6 +75,8 @@ export function FleetTmux({
       target={target}
       choose={choose}
       read={read}
+      onContinueInChat={onContinueInChat}
+      resumingKey={resumingKey}
     />
   );
   return secondary ? list : <div className="@container/host mt-2 grid min-w-0 gap-2">{list}</div>;
@@ -168,6 +174,8 @@ function PaneList({
   read,
   heading,
   settings,
+  onContinueInChat,
+  resumingKey,
 }: {
   ko: boolean;
   secondary: boolean;
@@ -179,6 +187,8 @@ function PaneList({
   read: Read;
   heading: ReactNode;
   settings: (() => void) | undefined;
+  onContinueInChat: ((pane: DesktopTmuxPane) => void) | undefined;
+  resumingKey: string | null | undefined;
 }) {
   const { devices, refresh, clear, disconnect: disconnectDevice } = useDeviceTasks();
   const [autoConnect] = useAutoConnectSshDevices();
@@ -446,6 +456,8 @@ function PaneList({
                   })
               : undefined
           }
+          onContinueInChat={onContinueInChat}
+          resumingKey={resumingKey}
         />
       ) : null}
       {!secondary && items?.length && pin.available ? (

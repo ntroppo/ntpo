@@ -35,6 +35,8 @@ const listClients =
   `t=$({ tr '\\0' '\\n' <"/proc/$p/environ" || ps eww -o command= -p "$p" | tr ' ' '\\n'; } 2>/dev/null ` +
   `| sed -n 's/^${TERMINAL_VARIABLE}=//p' | head -n 1); ` +
   `[ -z "$t" ] || printf '${CLIENT_PREFIX}|%s|%s\\n' "$t" "$k"; done`;
+const CWD_PREFIX = "ntpo-cwd";
+const listCwds = `; tmux list-panes -a -F '${CWD_PREFIX}|${idFormat}|#{pane_current_path}' 2>/dev/null`;
 const TAIL_START_PREFIX = "ntpo-pane-tail|";
 const TAIL_END_MARKER = "ntpo-pane-end";
 const MAX_PREVIEW_PANES = 24;
@@ -141,6 +143,19 @@ export function panes(text: string): DesktopTmuxPane[] {
         rows[rowIndex] = { ...row, terminals: [...(row.terminals ?? []), terminal] };
       continue;
     }
+    if (fields[0] === CWD_PREFIX) {
+      const key = fields.slice(1, 5).join("|");
+      const rowIndex = byKey.get(key);
+      const row = rowIndex === undefined ? undefined : rows[rowIndex];
+      const cwd = clean(fields.slice(5).join("|")).trim().slice(0, 1024);
+      if (
+        rowIndex !== undefined &&
+        row &&
+        (cwd.startsWith("/") || cwd.startsWith("~/") || cwd === "~")
+      )
+        rows[rowIndex] = { ...row, cwd };
+      continue;
+    }
     if (fields[0] === "ntpo-job") {
       const key = fields[1] ?? "";
       const state = fields[2];
@@ -208,6 +223,7 @@ export function tmuxArgs({ alias, pane }: DesktopTmuxRequest) {
       listFormat +
       "'; s=$?" +
       listClients +
+      listCwds +
       tailLoop +
       "; exit $s";
   } else {

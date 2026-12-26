@@ -5,6 +5,7 @@ import {
   ChevronDownIcon,
   CpuIcon,
   LayersIcon,
+  MessageSquareIcon,
   RefreshCwIcon,
   TerminalIcon,
   XIcon,
@@ -21,6 +22,7 @@ import {
   paneWorkPhase,
   programOf,
 } from "./fleetTopologyModel";
+import { tmuxAgentDriver, tmuxCwdLabel } from "./tmuxChatTakeover";
 
 /** What a pane without a research phase is doing. */
 const quietLabels: Partial<Record<PaneStatus, readonly [string, string]>> = {
@@ -69,6 +71,8 @@ export function TmuxSessions({
   readLog,
   close,
   attach,
+  onContinueInChat,
+  resumingKey,
 }: {
   /** Flat rows for a server card that already names the server, with idle shells folded. */
   rows: boolean;
@@ -81,6 +85,10 @@ export function TmuxSessions({
   readLog: (pane: DesktopTmuxPane) => void;
   close: () => void;
   attach: ((pane: DesktopTmuxPane) => void) | undefined;
+  /** Continues a live Claude or Codex pane as a chat. */
+  onContinueInChat?: ((pane: DesktopTmuxPane) => void) | undefined;
+  /** The pane whose conversation is being imported. */
+  resumingKey?: string | null | undefined;
 }) {
   const [idleShown, showIdle] = useState(false);
   const sortedPanes = [...panes].sort((a, b) => panePriority(a) - panePriority(b));
@@ -106,11 +114,98 @@ export function TmuxSessions({
     const named = rows || !!p.jobState;
     const title = named ? p.name : p.command;
     const shared = (sessions.get(p.session)?.length ?? 0) > 1;
-    const tags = p.jobState
+    const agentDriver = tmuxAgentDriver(p);
+    const labels = p.jobState
       ? [ko ? "백그라운드" : "Background"]
       : named
         ? [p.command === p.name ? "" : p.command, shared ? number(p) : ""]
         : [number(p)];
+    const tags = new Set([...labels, tmuxCwdLabel(p.cwd, p.name) ?? ""].filter(Boolean));
+    const info = (
+      <>
+        {commandIcon(p)}
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span
+              className={cn(
+                "min-w-0 truncate text-sm text-foreground",
+                named ? "font-medium" : "font-mono",
+                p.active && "font-medium",
+              )}
+            >
+              {title}
+            </span>
+            {[...tags].map((tag) => (
+              <span
+                key={tag}
+                className={cn(
+                  "min-w-0 truncate text-xs text-muted-foreground",
+                  !p.jobState && "font-mono",
+                  rows && "hidden @md/list:block",
+                )}
+              >
+                {tag}
+              </span>
+            ))}
+          </span>
+          {p.preview ? (
+            <span className="truncate font-mono text-meta text-muted-foreground">{p.preview}</span>
+          ) : null}
+        </span>
+      </>
+    );
+    if (agentDriver !== null && !logOnly && onContinueInChat !== undefined) {
+      const importing = resumingKey === p.key;
+      return (
+        <div
+          key={p.key}
+          className={cn(
+            "flex w-full min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5",
+            rows ? "min-h-10 px-4 py-2" : "min-h-9 rounded-md px-2 py-1.5",
+          )}
+        >
+          <div className="flex min-w-40 flex-1 items-center gap-2.5">{info}</div>
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            <PaneState pane={p} ko={ko} />
+            <Button
+              size="compact"
+              variant="outline"
+              disabled={busy || (resumingKey !== null && resumingKey !== undefined)}
+              aria-busy={importing}
+              aria-label={ko ? `${p.name} 채팅으로 이어받기` : `Continue ${p.name} in chat`}
+              onClick={() => onContinueInChat(p)}
+            >
+              <MessageSquareIcon aria-hidden className="size-3.5" />
+              {importing
+                ? ko
+                  ? "불러오는 중…"
+                  : "Importing…"
+                : ko
+                  ? "채팅으로 이어받기"
+                  : "Continue in chat"}
+            </Button>
+            {attach ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      size="icon-sm"
+                      variant="ghost-muted"
+                      disabled={busy}
+                      aria-label={ko ? `${p.name} 터미널 열기` : `Open ${p.name} terminal`}
+                      onClick={() => attach(p)}
+                    >
+                      <TerminalIcon aria-hidden className="size-3.5" />
+                    </Button>
+                  }
+                />
+                <TooltipPopup>{ko ? "터미널로 열기" : "Open in terminal"}</TooltipPopup>
+              </Tooltip>
+            ) : null}
+          </div>
+        </div>
+      );
+    }
     return (
       <button
         key={p.key}
@@ -130,35 +225,7 @@ export function TmuxSessions({
           rows ? "min-h-10 px-4 py-2" : "min-h-9 rounded-md px-2 py-1.5",
         )}
       >
-        {commandIcon(p)}
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex min-w-0 items-baseline gap-2">
-            <span
-              className={cn(
-                "min-w-0 truncate text-sm text-foreground",
-                named ? "font-medium" : "font-mono",
-                p.active && "font-medium",
-              )}
-            >
-              {title}
-            </span>
-            {tags.filter(Boolean).map((tag) => (
-              <span
-                key={tag}
-                className={cn(
-                  "min-w-0 truncate text-xs text-muted-foreground",
-                  !p.jobState && "font-mono",
-                  rows && "hidden @md/list:block",
-                )}
-              >
-                {tag}
-              </span>
-            ))}
-          </span>
-          {p.preview ? (
-            <span className="truncate font-mono text-meta text-muted-foreground">{p.preview}</span>
-          ) : null}
-        </span>
+        {info}
         <PaneState pane={p} ko={ko} />
         <span className="flex shrink-0 items-center gap-1 text-meta text-muted-foreground group-enabled:group-hover:text-foreground">
           <span className="hidden @md/list:inline">

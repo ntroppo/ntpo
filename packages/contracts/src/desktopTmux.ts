@@ -33,6 +33,8 @@ export const DesktopTmuxPane = Schema.Struct({
   window: Schema.Int,
   index: Schema.Int,
   command: Schema.String,
+  /** The folder the pane's program works in. */
+  cwd: Schema.optionalKey(Schema.String),
   attached: Schema.Int,
   dead: Schema.Boolean,
   /** The pane its session shows now. */

@@ -24,7 +24,8 @@ const state = vi.hoisted(() => ({
   hosts: [{ environmentId: "gpu-01", label: "gpu-01", sshAliases: ["gpu-01"] }],
 }));
 
-vi.mock("~/hooks/useOpenServerChat", () => ({
+vi.mock("~/hooks/useOpenServerChat", async (original) => ({
+  ...(await original<typeof import("~/hooks/useOpenServerChat")>()),
   useOpenServerChat: () => ({ openServerChat: state.openServerChat, opening: false }),
 }));
 vi.mock("~/state/entities", async (original) => ({
@@ -162,7 +163,11 @@ it("puts a server's work, chats and connection controls in one card, with idle s
     await card.getByRole("button", { name: "작업 보기" }).click();
     await expect.element(card.getByText("이 기기 · 실험 중 1 · 답변 대기 1")).toBeVisible();
     await expect.element(card.getByRole("button", { name: /train.*qsub 실험 중/ })).toBeVisible();
-    await expect.element(card.getByRole("button", { name: /review.*답변 대기/ })).toBeVisible();
+    await expect.element(card.getByText("답변 대기", { exact: true })).toBeVisible();
+    await expect
+      .element(card.getByRole("button", { name: "review 채팅으로 이어받기" }))
+      .toBeVisible();
+    await expect.element(card.getByRole("button", { name: "review 터미널 열기" })).toBeVisible();
     await expect.element(card.getByRole("button", { name: "sweep 백그라운드 실패" })).toBeVisible();
     await captureBoard("fleet-card");
 

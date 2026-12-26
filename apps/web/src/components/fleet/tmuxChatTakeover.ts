@@ -1,0 +1,105 @@
+import type { EnvironmentProject, EnvironmentThreadShell } from "@ntpo/client-runtime/state/shell";
+import type { DesktopTmuxPane, EnvironmentId } from "@ntpo/contracts";
+import { normalizeProjectPathForComparison } from "@ntpo/shared/path";
+
+import type { QuickChatDriver } from "~/hooks/useOpenServerChat";
+import { logoDriver } from "./FleetTopologyNodes";
+import { programOf } from "./fleetTopologyModel";
+
+type TakeoverProject = Pick<
+  EnvironmentProject,
+  "environmentId" | "workspaceRoot" | "archivedAt" | "isScratch"
+>;
+type TakeoverThread = Pick<
+  EnvironmentThreadShell,
+  "id" | "providerInstanceId" | "modelSelection" | "archivedAt" | "updatedAt"
+>;
+
+/** The chat driver for the agent a pane runs, or null when no chat can continue it. */
+export function tmuxAgentDriver(pane: DesktopTmuxPane): QuickChatDriver | null {
+  if (pane.dead || !!pane.jobState) return null;
+  const driver = logoDriver(programOf(pane.command).toLowerCase());
+  return driver === "claudeAgent" || driver === "codex" ? driver : null;
+}
+
+export function tmuxCwdLabel(cwd: string | undefined, paneName: string): string | null {
+  const label = cwd?.replace(/\/+$/u, "").split("/").at(-1) ?? "";
+  return label === "" || label.toLowerCase() === paneName.toLowerCase() ? null : label;
+}
+
+export function matchProjectForTmuxCwd<T extends TakeoverProject>(
+  projects: ReadonlyArray<T>,
+  environmentId: EnvironmentId,
+  cwd: string,
+): T | null {
+  const root = normalizeProjectPathForComparison(cwd);
+  return (
+    projects.find(
+      (project) =>
+        project.environmentId === environmentId &&
+        project.isScratch !== true &&
+        project.archivedAt == null &&
+        normalizeProjectPathForComparison(project.workspaceRoot) === root,
+    ) ?? null
+  );
+}
+
+function looksLikeDriver(thread: TakeoverThread, driver: QuickChatDriver): boolean {
+  const names = [thread.providerInstanceId, thread.modelSelection?.model ?? ""].map((name) =>
+    name.toLowerCase(),
+  );
+  const marks = driver === "claudeAgent" ? ["claude"] : ["codex", "gpt-"];
+  return names.some((name) => marks.some((mark) => name.includes(mark)));
+}
+
+/** The imported conversation to continue: one this import added first, then the latest. */
+export function pickResumedThreadForPane<T extends TakeoverThread>(
+  threads: ReadonlyArray<T>,
+  {
+    driver,
+    matchingInstanceIds,
+    beforeIds,
+  }: {
+    readonly driver: QuickChatDriver;
+    readonly matchingInstanceIds: ReadonlySet<string>;
+    readonly beforeIds: ReadonlySet<string>;
+  },
+): T | null {
+  const candidates = threads.filter(
+    (thread) =>
+      thread.archivedAt == null &&
+      thread.id.startsWith("import:") &&
+      (matchingInstanceIds.size > 0
+        ? matchingInstanceIds.has(thread.providerInstanceId)
+        : looksLikeDriver(thread, driver)),
+  );
+  return (
+    candidates.toSorted(
+      (a, b) =>
+        Number(beforeIds.has(a.id)) - Number(beforeIds.has(b.id)) ||
+        Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
+    )[0] ?? null
+  );
+}
+
+/** The first message for an agent on this device that reaches the pane's server over SSH. */
+export function buildSshHandoffPrompt({
+  alias,
+  pane,
+  ko,
+}: {
+  readonly alias: string;
+  readonly pane: Pick<DesktopTmuxPane, "name" | "cwd">;
+  readonly ko: boolean;
+}): string {
+  const lines = ko
+    ? [
+        `SSH 서버 ${alias}에 접속해서 tmux 세션 "${pane.name}"에서 하던 작업을 이어서 해 주세요.`,
+        ...(pane.cwd ? [`작업 폴더는 ${pane.cwd} 이에요. 이 폴더에서 진행해 주세요.`] : []),
+      ]
+    : [
+        `Connect to the SSH server ${alias} and continue the work from the tmux session "${pane.name}".`,
+        ...(pane.cwd ? [`Work in the folder ${pane.cwd}.`] : []),
+      ];
+  return lines.join("\n") + "\n";
+}
