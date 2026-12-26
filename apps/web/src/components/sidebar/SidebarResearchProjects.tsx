@@ -54,6 +54,7 @@ import { Button } from "../ui/button";
 import { useSidebar } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SidebarTool } from "./SidebarTool";
+import { useRemoveResearchProject } from "./useRemoveResearchProject";
 import { projectFolderHints } from "~/research/home/projectFolderHint";
 
 const viewKey = (id: string) => "sidebar:review:" + id;
@@ -139,6 +140,11 @@ export function SidebarResearchProjects(props: Props) {
   }
   const [editing, edit] = useState<string | null>(null);
   const threads = useQuietThreadShells();
+  const { canRemove, removing, removeProject } = useRemoveResearchProject({
+    ko,
+    projects,
+    threads,
+  });
   const current = useCurrentReport(threads);
   const sources = useScratchSources(ko, projects, threads, studies);
   const labels = new Map(hosts.map((host) => [host.environmentId, host.label]));
@@ -401,6 +407,27 @@ export function SidebarResearchProjects(props: Props) {
                   !project.isScratch &&
                     !!project.workspaceRoot &&
                     copyAction(ko ? "폴더 경로 복사" : "Copy folder path", project.workspaceRoot),
+                  !project.isScratch && {
+                    label: ko ? "프로젝트 삭제" : "Delete project",
+                    icon: "trash",
+                    destructive: true,
+                    separatorBefore: true,
+                    disabled: busy || removing || !canRemove(project.environmentId),
+                    run: () =>
+                      void removeProject(project, {
+                        host,
+                        multipleHosts,
+                        onRemoved: () => {
+                          if (
+                            !props.studiesOnly &&
+                            scope !== undefined &&
+                            props.scope.includes(scope)
+                          ) {
+                            props.onScope(props.scope.filter((entry) => entry !== scope));
+                          }
+                        },
+                      }),
+                  },
                 ])}
               >
                 {!props.studiesOnly && scope !== undefined ? (
