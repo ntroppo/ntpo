@@ -3,6 +3,7 @@ import { useState } from "react";
 import { DownloadIcon } from "~/components/solar";
 import { useComposerHandleContext } from "~/composerHandleContext";
 import { cn } from "~/lib/utils";
+import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useResearchLocale } from "~/research/i18n";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
@@ -12,12 +13,15 @@ import {
   computeBarDeltaPercent,
   formatCompactNumber,
   lineSpecToBarSpec,
+  lossRangeText,
+  sparklinePoints,
   type BarChartSpec,
   type ChartAction,
   type CompareChartSpec,
   type InlineChartSpec,
   type KpiChartSpec,
   type LineChartSpec,
+  type MonitorChartSpec,
 } from "./markdownChartModel";
 import { type PinContext, PinVisualButton } from "./PinVisualButton";
 
@@ -379,6 +383,117 @@ function CompareChartCanvas({
   );
 }
 
+const MONITOR_STATUS = {
+  running: { ko: "진행 중", en: "Running", dot: "bg-info" },
+  completed: { ko: "완료", en: "Completed", dot: "bg-success" },
+  warning: { ko: "확인 필요", en: "Needs attention", dot: "bg-warning" },
+} as const;
+
+function MonitorChartCanvas({
+  spec,
+  ko,
+}: {
+  readonly spec: MonitorChartSpec;
+  readonly ko: boolean;
+}) {
+  const status = spec.status ? MONITOR_STATUS[spec.status] : null;
+  const running = spec.status === "running";
+  const metricKeys = makeStableKeys((spec.metrics ?? []).map((metric) => metric.label));
+  const lossLabel = spec.lossLabel ?? (ko ? "손실" : "Loss");
+  const progress =
+    spec.progressPct === undefined ? null : formatCompactNumber(spec.progressPct, "%");
+  return (
+    <div data-chart-kind="monitor" className="space-y-3 tabular-nums">
+      {status || spec.stepLabel || spec.eta || progress ? (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-meta">
+            {status ? (
+              <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                <span
+                  key={spec.status}
+                  aria-hidden
+                  ref={running ? observeVisibleAnimation : undefined}
+                  data-monitor-status={spec.status}
+                  className={cn(
+                    "size-2 rounded-full",
+                    status.dot,
+                    running && "motion-safe:visible-animate-status-pulse",
+                  )}
+                />
+                {ko ? status.ko : status.en}
+              </span>
+            ) : null}
+            {spec.stepLabel ? (
+              <span className="text-muted-foreground">{spec.stepLabel}</span>
+            ) : null}
+            {spec.eta ? (
+              <span className="text-muted-foreground">
+                {ko ? `남은 시간 ${spec.eta}` : `ETA ${spec.eta}`}
+              </span>
+            ) : null}
+            {progress ? (
+              <span className="ms-auto text-sm font-semibold text-foreground">{progress}</span>
+            ) : null}
+          </div>
+          {progress ? (
+            <div
+              role="progressbar"
+              aria-label={ko ? "진행률" : "Progress"}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={spec.progressPct}
+              aria-valuetext={progress}
+              className="h-2 w-full overflow-hidden rounded-full bg-muted/70"
+            >
+              <div
+                className={cn("h-full rounded-full", status?.dot ?? "bg-info")}
+                style={{ width: `${spec.progressPct}%` }}
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {spec.metrics ? (
+        <dl className="flex flex-wrap gap-x-6 gap-y-2">
+          {spec.metrics.map((metric, idx) => (
+            <div key={metricKeys[idx]} className="min-w-0">
+              <dt className="text-meta text-muted-foreground">{metric.label}</dt>
+              <dd className="text-sm font-semibold text-foreground">{metric.value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+
+      {spec.loss ? (
+        <div className="space-y-1.5 border-t border-border/50 pt-2.5">
+          <div className="flex items-baseline justify-between gap-3 text-meta">
+            <span className="text-muted-foreground">{lossLabel}</span>
+            <span className="text-foreground">{lossRangeText(spec.loss)}</span>
+          </div>
+          <svg
+            viewBox="0 0 600 56"
+            preserveAspectRatio="none"
+            className="block h-14 w-full"
+            role="img"
+            aria-label={`${lossLabel} ${lossRangeText(spec.loss)}`}
+          >
+            <polyline
+              fill="none"
+              className="stroke-info"
+              strokeWidth={1.5}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              vectorEffect="non-scaling-stroke"
+              points={sparklinePoints(spec.loss, { x: 0, y: 2, width: 600, height: 52 })}
+            />
+          </svg>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function ChartActionBar({
   actions,
   ko,
@@ -533,6 +648,8 @@ export function InlineChartView({
         <LineChartCanvas spec={activeSpec} ko={ko} />
       ) : activeSpec.kind === "compare" ? (
         <CompareChartCanvas spec={activeSpec} ko={ko} />
+      ) : activeSpec.kind === "monitor" ? (
+        <MonitorChartCanvas spec={activeSpec} ko={ko} />
       ) : (
         <KpiGridCanvas spec={activeSpec} />
       )}

@@ -377,6 +377,7 @@ import { observeResize } from "~/lib/observeResize";
 import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
 import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
 import { CompanionSshTerminalLane } from "./chat/CompanionSshTerminal";
+import { ServerMonitorBar } from "./chat/ServerMonitorBar";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
 import { branchMismatchBannerItem, withPiExtensionStatus } from "./chat/ThreadActivityBanners";
@@ -3388,6 +3389,7 @@ export default function ChatView(props: ChatViewProps) {
             </ResearchWorkspace>
           </WorkspacePageHeader>
         )}
+        {embedded ? null : <ServerMonitorBar environmentId={activeThread.environmentId} />}
         <DesignCanvas
           aside={
             !embedded && activeThreadRef ? (

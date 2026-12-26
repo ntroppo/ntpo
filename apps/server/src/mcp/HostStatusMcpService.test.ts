@@ -37,6 +37,28 @@ it.effect("includes this machine's quota pool in its decoded host metrics", () =
   }),
 );
 
+it.effect("reports this machine's GPUs only when the probe finds some", () =>
+  Effect.gen(function* () {
+    const gpu = {
+      name: "NVIDIA A100",
+      utilizationPct: 92,
+      memoryUsedMiB: 65_741,
+      memoryTotalMiB: 81_920,
+      temperatureC: 71,
+    };
+    const metricsWith = Effect.fnUntraced(function* (gpus: ReadonlyArray<typeof gpu> | undefined) {
+      const { value } = yield* run({ readGpus: () => Promise.resolve(gpus) }, (service) =>
+        service.read(scope, { local: true }),
+      );
+      if (value._tag !== "Success") return expect.unreachable("the read failed");
+      return decode(yield* encodeHostStatus(value.success)).hosts[0]?.metrics;
+    });
+    expect((yield* metricsWith([gpu]))?.gpus).toEqual([gpu]);
+    expect(yield* metricsWith([])).not.toHaveProperty("gpus");
+    expect(yield* metricsWith(undefined)).not.toHaveProperty("gpus");
+  }),
+);
+
 it.effect(
   "reports the class Hub devices shows for a host whose alias routes to a disposable machine, under any alias; a kept host has none",
   () =>

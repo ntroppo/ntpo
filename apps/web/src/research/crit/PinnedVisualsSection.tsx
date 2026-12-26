@@ -22,7 +22,7 @@ function renderVisual(item: PinnedVisualItem) {
         }
       : null;
   }
-  const spec = parseChartSpec(item.code);
+  const spec = parseChartSpec(item.code, item.language);
   return spec
     ? {
         // The row shows the title, and follow-up actions belong to the chat that offered them.

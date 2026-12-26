@@ -24,6 +24,7 @@ import * as Schema from "effect/Schema";
 import packageJson from "../../package.json" with { type: "json" };
 import * as StrayProcesses from "../diagnostics/StrayProcesses.ts";
 import * as FleetSync from "../ntpoclaw/FleetSync.ts";
+import { HostGpuProbe } from "../hostGpuMetrics.ts";
 import * as HostPressureMonitor from "../fleet/pressure/HostPressureMonitor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -121,6 +122,7 @@ const make = Effect.gen(function* () {
   const usageSources = yield* UsageLimitSources.UsageLimitSources;
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const layerScope = yield* Effect.scope;
+  const readGpus = yield* HostGpuProbe;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   // Runtime updates wait on this predicate, so host status reports the same answer.
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
@@ -229,7 +231,10 @@ const make = Effect.gen(function* () {
   });
 
   const readLocal = Effect.fn("HostStatus.readLocal")(function* (includeRepositories = false) {
-    const snapshot = yield* resources.read;
+    // Together, so the GPU probe overlaps the CPU sample instead of adding to it.
+    const [snapshot, gpus] = yield* Effect.all([resources.read, Effect.promise(readGpus)], {
+      concurrency: "unbounded",
+    });
     const platform = yield* HostProcess.Platform;
     const shells = yield* threads
       .listProjectThreads({ projectId: undefined, includeSubagents: true })
@@ -269,6 +274,7 @@ const make = Effect.gen(function* () {
         ...(yield* readQuotas()),
         ...(storageHealth === null ? {} : { storage: storageHealth }),
         ...(strayScan === null ? {} : { strays: strayScan }),
+        ...(gpus === undefined || gpus.length === 0 ? {} : { gpus }),
       },
       ...(pressure === undefined ? {} : { pressure }),
     } satisfies HostStatusEntry;

@@ -125,6 +125,70 @@ describe("follow-up actions", () => {
   });
 });
 
+describe("monitor specs", () => {
+  const job = {
+    title: "ResNet-50",
+    status: "running",
+    progressPct: 42,
+    stepLabel: "Epoch 21/50",
+    eta: "1h 20m",
+    metrics: [{ label: "LR", value: "3e-4" }],
+    loss: [2.31, 1.4, 0.92],
+    lossLabel: "Train loss",
+  };
+
+  it.each(["monitor", "training"])("reads a job declared as %s", (type) => {
+    expect(parseChartSpec(JSON.stringify({ type, ...job }))).toEqual({ kind: "monitor", ...job });
+  });
+
+  it("takes the kind from the fence only when the spec declares none", () => {
+    const raw = JSON.stringify(job);
+    expect(parseChartSpec(raw, "ntpo-monitor")?.kind).toBe("monitor");
+    expect(parseChartSpec(raw, "ntpo-training")?.kind).toBe("monitor");
+    expect(parseChartSpec(raw)?.kind).toBe("kpi");
+    const bar = JSON.stringify({ type: "bar", items: [{ label: "A", value: 1 }] });
+    expect(parseChartSpec(bar, "ntpo-monitor")?.kind).toBe("bar");
+  });
+
+  it("clamps progress and leaves out unusable fields", () => {
+    const spec = parseChartSpec(
+      JSON.stringify({
+        type: "monitor",
+        status: "exploded",
+        progressPct: 140,
+        metrics: [null, { label: "LR" }, { label: "Step", value: 1200 }],
+        loss: [null, 0.5],
+      }),
+    );
+    expect(spec).toEqual({
+      kind: "monitor",
+      progressPct: 100,
+      metrics: [{ label: "Step", value: "1,200" }],
+    });
+  });
+
+  it("rejects a monitor with nothing to show", () => {
+    expect(parseChartSpec(JSON.stringify({ type: "monitor", title: "Job" }))).toBeNull();
+  });
+
+  it("exports escaped SVG that draws the loss inside the canvas", () => {
+    const svg = buildChartSvgMarkup({
+      kind: "monitor",
+      status: "running",
+      progressPct: 42,
+      stepLabel: "<b>",
+      metrics: [{ label: "LR", value: "3e-4" }],
+      loss: [1, 1, 1],
+    });
+    expect(svg).toContain("&lt;b&gt;");
+    expect(svg).toContain("42%");
+    const height = Number(/height="(\d+)"/.exec(svg)?.[1]);
+    const points = /points="([^"]+)"/.exec(svg)?.[1]?.split(" ") ?? [];
+    expect(points).toHaveLength(3);
+    for (const point of points) expect(Number(point.split(",")[1])).toBeLessThan(height);
+  });
+});
+
 describe("extractChartFromMatrix", () => {
   it("detects a single numeric column as a bar chart with unit", () => {
     const spec = extractChartFromMatrix(

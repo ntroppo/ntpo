@@ -86,6 +86,7 @@ const OPTIONAL_METRIC_SECTIONS = [
   "browser",
   "storage",
   "strays",
+  "gpus",
 ] as const satisfies ReadonlyArray<keyof HostStatusMetrics>;
 
 /** Top-level optional fields on a host entry that a newer or odd host can fill with non-JSON values. */

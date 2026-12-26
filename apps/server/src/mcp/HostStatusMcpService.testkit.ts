@@ -24,6 +24,7 @@ import * as ThreadResultService from "../threadResults/ThreadResultService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import * as SshRemoteDispatch from "../sshRemote/SshRemoteDispatch.ts";
+import { HostGpuProbe, type HostGpuMetricsReader } from "../hostGpuMetrics.ts";
 import * as HostStatusMcpService from "./HostStatusMcpService.ts";
 import * as RepositoryInventory from "../project/RepositoryInventory.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -106,6 +107,8 @@ export const run = <A, E>(
     readonly hosts?: ReadonlyArray<string>;
     readonly providers?: ReadonlyArray<ServerProvider>;
     readonly quotaPool?: QuotaPool;
+    /** What this machine's GPU probe answers; none by default, whatever machine runs the test. */
+    readonly readGpus?: HostGpuMetricsReader;
     readonly refreshFails?: ReadonlySet<string>;
     readonly listFails?: boolean;
     readonly shell?: ReturnType<typeof liveThreadShell>;
@@ -146,6 +149,9 @@ export const run = <A, E>(
         }),
       ),
       Layer.provide(ServerSettings.layerTest(options.settings)),
+      Layer.provide(
+        Layer.succeed(HostGpuProbe, options.readGpus ?? (() => Promise.resolve(undefined))),
+      ),
       Layer.provide(
         Layer.succeed(RepositoryInventory.RepositoryInventory, {
           read: Effect.sync(() => {

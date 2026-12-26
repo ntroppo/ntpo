@@ -190,6 +190,17 @@ export const HostStatusProvider = Schema.Struct({
 });
 export type HostStatusProvider = typeof HostStatusProvider.Type;
 
+/** One NVIDIA GPU, as `nvidia-smi` reports it. */
+export const HostGpuMetric = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  utilizationPct: Schema.Number,
+  memoryUsedMiB: Schema.Number,
+  memoryTotalMiB: Schema.Number,
+  /** Absent when the driver does not report a temperature. */
+  temperatureC: Schema.optional(Schema.Number),
+});
+export type HostGpuMetric = typeof HostGpuMetric.Type;
+
 export const HostStatusMetrics = Schema.Struct({
   ...HostCapacitySnapshot.fields,
   /** `process.platform` of that machine (`linux`, `darwin`, `win32`). Older hosts omit it. */
@@ -208,6 +219,8 @@ export const HostStatusMetrics = Schema.Struct({
   storage: ForwardCompatibleOptional(HostStorageHealth),
   /** Older hosts omit it; a host that sends it also serves `server.cleanUpStrayProcesses`. */
   strays: ForwardCompatibleOptional(HostStrayProcesses),
+  /** Absent on older hosts and on hosts whose `nvidia-smi` reports no usable GPU. */
+  gpus: ForwardCompatibleOptional(Schema.Array(HostGpuMetric)),
 });
 export type HostStatusMetrics = typeof HostStatusMetrics.Type;
 

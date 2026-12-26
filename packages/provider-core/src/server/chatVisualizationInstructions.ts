@@ -5,7 +5,8 @@ const BLOCK_CATALOG = `Supported inline blocks:
 - \`\`\`ntpo-chart (bar): \`{"type":"bar","title":"Latency","unit":"ms","items":[{"label":"Baseline","value":142},{"label":"New","value":61,"baseline":142}]}\`
 - \`\`\`ntpo-chart (line): \`{"type":"line","title":"Validation","unit":"%","labels":["Ep1","Ep2"],"series":[{"name":"Val","values":[88,92]}]}\`
 - \`\`\`ntpo-chart (compare): \`{"type":"compare","title":"Before / After","beforeLabel":"Before","afterLabel":"After","items":[{"label":"p95","before":"142ms","after":"61ms","delta":"-57%","tone":"positive"}],"summary":"Brief takeaway."}\`
-- Any \`ntpo-metrics\` or \`ntpo-chart\` block may add up to 4 follow-ups when a next step is useful: \`"actions":[{"label":"파라미터 조정","prompt":"..."}]\`. Clicking one puts its prompt in the user's composer without sending it, so write the prompt as the user's message, in their language.
+- \`\`\`ntpo-monitor : \`{"title":"ResNet-50","status":"running","progressPct":42,"stepLabel":"Epoch 21/50","eta":"1h 20m","metrics":[{"label":"LR","value":"3e-4"}],"loss":[2.31,1.4,0.92]}\` (training or long job status; \`status\` is running, completed or warning; use only values you actually read)
+- Any \`ntpo-metrics\`, \`ntpo-chart\` or \`ntpo-monitor\` block may add up to 4 follow-ups when a next step is useful: \`"actions":[{"label":"파라미터 조정","prompt":"..."}]\`. Clicking one puts its prompt in the user's composer without sending it, so write the prompt as the user's message, in their language.
 - \`\`\`mermaid : flowcharts, pipelines, decision trees, or sequence diagrams.
 - \`\`\`ntpo-svg : lightweight custom vector diagrams (architecture, data flow, memory layout) when Mermaid is too rigid. Include \`viewBox\`, use solid strokes or \`currentColor\` (avoid \`objectBoundingBox\` gradients on flat lines) so dark and light themes stay crisp, and omit \`<script>\`, \`<style>\`, \`<foreignObject>\`, event handlers, and external URLs.`;
 

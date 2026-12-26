@@ -294,3 +294,45 @@ it("fills the chat's own composer rather than another field on the page", async 
   expect(focusAtEnd).toHaveBeenCalled();
   await expect.element(screen.getByRole("textbox", { name: "댓글" })).toHaveValue("");
 });
+
+it("renders a job monitor whose fence alone names its kind, and its follow-up action", async () => {
+  using _locale = withKoreanLocale();
+  const code = JSON.stringify({
+    title: "ResNet-50 학습",
+    status: "running",
+    progressPct: 42,
+    stepLabel: "Epoch 21/50",
+    eta: "1h 20m",
+    metrics: [{ label: "학습률", value: "3e-4" }],
+    loss: [2.31, 1.4, 0.92],
+    actions: [{ label: "로그 보기", prompt: "최근 로그를 보여 주세요" }],
+  });
+  await using screen = await render(
+    <>
+      <MarkdownChartBlock
+        code={code}
+        language="ntpo-monitor"
+        fenceTitle={null}
+        theme="dark"
+        isStreaming={false}
+      >
+        <pre>{code}</pre>
+      </MarkdownChartBlock>
+      <textarea aria-label="메시지" />
+    </>,
+  );
+
+  await expect.element(screen.getByText("진행 중")).toBeVisible();
+  await expect
+    .element(screen.getByRole("progressbar", { name: "진행률" }))
+    .toHaveAttribute("aria-valuenow", "42");
+  await expect.element(screen.getByText("Epoch 21/50")).toBeVisible();
+  await expect.element(screen.getByText("3e-4")).toBeVisible();
+  await expect.element(screen.getByRole("img", { name: "손실 2.31 → 0.92" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "보고서에 고정" })).toBeVisible();
+
+  await screen.getByRole("button", { name: "로그 보기" }).click();
+  await expect
+    .element(screen.getByRole("textbox", { name: "메시지" }))
+    .toHaveValue("최근 로그를 보여 주세요");
+});

@@ -71,12 +71,42 @@ export interface CompareChartSpec {
   readonly actions?: ReadonlyArray<ChartAction> | undefined;
 }
 
-export type InlineChartSpec = BarChartSpec | LineChartSpec | KpiChartSpec | CompareChartSpec;
+export type MonitorStatus = "running" | "completed" | "warning";
+
+export interface MonitorMetric {
+  readonly label: string;
+  readonly value: string;
+}
+
+/** A training or batch job's state when the message was written. */
+export interface MonitorChartSpec {
+  readonly kind: "monitor";
+  readonly title?: string | undefined;
+  readonly subtitle?: string | undefined;
+  readonly status?: MonitorStatus | undefined;
+  /** From 0 to 100. */
+  readonly progressPct?: number | undefined;
+  readonly stepLabel?: string | undefined;
+  readonly eta?: string | undefined;
+  readonly metrics?: ReadonlyArray<MonitorMetric> | undefined;
+  readonly loss?: ReadonlyArray<number> | undefined;
+  readonly lossLabel?: string | undefined;
+  readonly actions?: ReadonlyArray<ChartAction> | undefined;
+}
+
+export type InlineChartSpec =
+  | BarChartSpec
+  | LineChartSpec
+  | KpiChartSpec
+  | CompareChartSpec
+  | MonitorChartSpec;
 
 const MAX_POINTS = 50;
 const MAX_SERIES = 6;
 const MAX_LABEL_LENGTH = 80;
 const MAX_ACTIONS = 4;
+const MAX_MONITOR_METRICS = 8;
+const MAX_LOSS_POINTS = 200;
 const MAX_ACTION_LABEL_LENGTH = 40;
 const MAX_ACTION_PROMPT_LENGTH = 2_000;
 const MIN_NUMERIC_RATIO = 0.7;
@@ -303,7 +333,56 @@ function parseCompareSpec(obj: Record<string, unknown>): CompareChartSpec | null
   };
 }
 
-export function parseChartSpec(raw: string): InlineChartSpec | null {
+/** A job report is written mid-run, so an unusable field is left out instead of failing the card. */
+function parseMonitorSpec(obj: Record<string, unknown>): MonitorChartSpec | null {
+  const title = asTrimmedString(obj.title);
+  const subtitle = asTrimmedString(obj.subtitle, 140);
+  const status =
+    obj.status === "running" || obj.status === "completed" || obj.status === "warning"
+      ? obj.status
+      : undefined;
+  const progress = asFiniteNumber(obj.progressPct);
+  const stepLabel = asTrimmedString(obj.stepLabel);
+  const eta = asTrimmedString(obj.eta, 40);
+  const metrics = (Array.isArray(obj.metrics) ? obj.metrics : [])
+    .flatMap((entry): ReadonlyArray<MonitorMetric> => {
+      const row = asRecord(entry);
+      const label = asTrimmedString(row?.label ?? row?.name);
+      const value = parseCompareValue(row?.value);
+      return label && value ? [{ label, value }] : [];
+    })
+    .slice(0, MAX_MONITOR_METRICS);
+  const loss = (Array.isArray(obj.loss) ? obj.loss : [])
+    .flatMap((entry) => asFiniteNumber(entry) ?? [])
+    .slice(-MAX_LOSS_POINTS);
+  const lossLabel = asTrimmedString(obj.lossLabel, 40);
+
+  if (
+    status === undefined &&
+    progress === undefined &&
+    stepLabel === undefined &&
+    metrics.length === 0 &&
+    loss.length < 2
+  ) {
+    return null;
+  }
+  return {
+    kind: "monitor",
+    ...(title ? { title } : {}),
+    ...(subtitle ? { subtitle } : {}),
+    ...(status ? { status } : {}),
+    ...(progress !== undefined ? { progressPct: Math.min(100, Math.max(0, progress)) } : {}),
+    ...(stepLabel ? { stepLabel } : {}),
+    ...(eta ? { eta } : {}),
+    ...(metrics.length > 0 ? { metrics } : {}),
+    ...(loss.length >= 2 ? { loss } : {}),
+    ...(lossLabel ? { lossLabel } : {}),
+    ...parseActions(obj.actions),
+  };
+}
+
+/** `language` is the block's fence, which says what a spec without its own `type` is. */
+export function parseChartSpec(raw: string, language?: string): InlineChartSpec | null {
   const trimmed = raw.trim();
   if (trimmed.length === 0) return null;
   let parsed: unknown;
@@ -320,7 +399,9 @@ export function parseChartSpec(raw: string): InlineChartSpec | null {
   if (declared === "line") return parseLineSpec(obj);
   if (declared === "kpi" || declared === "metrics") return parseKpiSpec(obj);
   if (declared === "compare" || declared === "comparison") return parseCompareSpec(obj);
+  if (declared === "monitor" || declared === "training") return parseMonitorSpec(obj);
 
+  if (language === "ntpo-monitor" || language === "ntpo-training") return parseMonitorSpec(obj);
   if (Array.isArray(obj.metrics)) return parseKpiSpec(obj);
   if (Array.isArray(obj.series) && Array.isArray(obj.labels)) return parseLineSpec(obj);
   if (Array.isArray(obj.items) || Array.isArray(obj.data)) return parseBarSpec(obj);
@@ -519,7 +600,96 @@ function renderSvgHeader(width: number, height: number, title?: string, subtitle
   return parts.join("");
 }
 
+/** Polyline points for `values` across a box, lowest value at the bottom. */
+export function sparklinePoints(
+  values: ReadonlyArray<number>,
+  box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+): string {
+  const min = Math.min(...values);
+  const range = Math.max(...values) - min;
+  const step = values.length > 1 ? box.width / (values.length - 1) : 0;
+  return values
+    .map((value, idx) => {
+      const ratio = range === 0 ? 0.5 : (value - min) / range;
+      const y = box.y + box.height - ratio * box.height;
+      return `${(box.x + idx * step).toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+}
+
+export function lossRangeText(loss: ReadonlyArray<number>): string {
+  const first = loss[0];
+  const last = loss.at(-1);
+  if (first === undefined || last === undefined) return "";
+  return `${formatCompactNumber(first)} → ${formatCompactNumber(last)}`;
+}
+
+const MONITOR_SVG_STATUS = {
+  running: { label: "Running", color: "#2563eb" },
+  completed: { label: "Completed", color: "#0f766e" },
+  warning: { label: "Needs attention", color: "#d97706" },
+} as const satisfies Record<MonitorStatus, { label: string; color: string }>;
+
+function buildMonitorSvgMarkup(spec: MonitorChartSpec): string {
+  const width = 640;
+  const left = 24;
+  const right = width - 24;
+  const parts: string[] = [];
+  let y = spec.title || spec.subtitle ? 72 : 24;
+
+  const status = spec.status ? MONITOR_SVG_STATUS[spec.status] : undefined;
+  const detail = [spec.stepLabel, spec.eta ? `ETA ${spec.eta}` : undefined]
+    .filter((part) => part !== undefined)
+    .join(" · ");
+  if (status || detail) {
+    if (status) {
+      parts.push(
+        `<circle cx="${left + 4}" cy="${y + 10}" r="4" fill="${status.color}"/>`,
+        `<text x="${left + 16}" y="${y + 14}" font-size="12" font-weight="600" fill="#0f172a">${status.label}</text>`,
+      );
+    }
+    if (detail) {
+      parts.push(
+        `<text x="${right}" y="${y + 14}" text-anchor="end" font-size="12" fill="#64748b">${escapeXml(detail)}</text>`,
+      );
+    }
+    y += 28;
+  }
+  if (spec.progressPct !== undefined) {
+    const trackWidth = right - left - 56;
+    const filled = (spec.progressPct / 100) * trackWidth;
+    parts.push(
+      `<rect x="${left}" y="${y + 2}" width="${trackWidth}" height="10" rx="4" fill="#f1f5f9"/>`,
+      `<rect x="${left}" y="${y + 2}" width="${filled.toFixed(1)}" height="10" rx="4" fill="${SVG_PALETTE[0]}"/>`,
+      `<text x="${right}" y="${y + 12}" text-anchor="end" font-size="12" font-weight="600" fill="#0f172a">${escapeXml(formatCompactNumber(spec.progressPct, "%"))}</text>`,
+    );
+    y += 32;
+  }
+  const metrics = spec.metrics ?? [];
+  const columns = Math.min(metrics.length, 4);
+  metrics.forEach((metric, idx) => {
+    const x = left + (idx % columns) * ((right - left) / columns);
+    const rowY = y + Math.floor(idx / columns) * 48;
+    parts.push(
+      `<text x="${x}" y="${rowY + 12}" font-size="11" fill="#64748b">${escapeXml(metric.label.slice(0, 20))}</text>`,
+      `<text x="${x}" y="${rowY + 31}" font-size="15" font-weight="600" fill="#0f172a">${escapeXml(metric.value.slice(0, 16))}</text>`,
+    );
+  });
+  if (columns > 0) y += Math.ceil(metrics.length / columns) * 48;
+  if (spec.loss) {
+    parts.push(
+      `<text x="${left}" y="${y + 12}" font-size="11" fill="#64748b">${escapeXml(spec.lossLabel ?? "Loss")}</text>`,
+      `<text x="${right}" y="${y + 12}" text-anchor="end" font-size="11" fill="#0f172a">${escapeXml(lossRangeText(spec.loss))}</text>`,
+      `<polyline fill="none" stroke="${SVG_PALETTE[0]}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${sparklinePoints(spec.loss, { x: left, y: y + 24, width: right - left, height: 64 })}"/>`,
+    );
+    y += 96;
+  }
+  return `${renderSvgHeader(width, y + 16, spec.title, spec.subtitle)}${parts.join("")}</svg>`;
+}
+
 export function buildChartSvgMarkup(spec: InlineChartSpec): string {
+  if (spec.kind === "monitor") return buildMonitorSvgMarkup(spec);
+
   if (spec.kind === "bar") {
     const width = 640;
     const headerHeight = spec.title || spec.subtitle ? 72 : 28;

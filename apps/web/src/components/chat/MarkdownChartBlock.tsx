@@ -41,7 +41,7 @@ export function MarkdownChartBlock({
   const revealSource = () => setShowCode(true);
   const sourceRevealRef = findRevealRef(revealSource);
 
-  const spec = !isStreaming ? parseChartSpec(code) : null;
+  const spec = !isStreaming ? parseChartSpec(code, language) : null;
   const showChart = !showCode && !isStreaming && spec !== null;
   const toggleLabel = showCode ? (ko ? "차트 보기" : "Show chart") : ko ? "코드 보기" : "Show code";
 

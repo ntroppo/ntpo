@@ -1351,7 +1351,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
       language === "ntpo-chart" ||
       language === "chart" ||
       language === "ntpo-metrics" ||
-      language === "ntpo-compare"
+      language === "ntpo-compare" ||
+      language === "ntpo-monitor" ||
+      language === "ntpo-training"
     ) {
       return (
         <MarkdownChartBlock
