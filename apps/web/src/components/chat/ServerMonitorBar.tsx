@@ -27,6 +27,10 @@ const hostMemory = (metrics: HostStatusMetrics) =>
     (metrics.totalMemoryBytes - metrics.availableMemoryBytes) / BYTES_PER_GIB,
     metrics.totalMemoryBytes / BYTES_PER_GIB,
   );
+/** Null for a GPU that shares the host's memory and reports none of its own. */
+function gpuVram({ memoryUsedMiB: used, memoryTotalMiB: total }: HostGpuMetric) {
+  return used === undefined || total === undefined || total <= 0 ? null : { used, total };
+}
 const sum = (values: ReadonlyArray<number>) => values.reduce((total, value) => total + value, 0);
 
 /** The thread's machine in the shared telemetry, answering for itself or through the primary. */
@@ -79,6 +83,7 @@ function gpuReadings(gpus: ReadonlyArray<HostGpuMetric>, ko: boolean): ReadonlyA
   const many = gpus.length > 1;
   const load = Math.round(sum(gpus.map((gpu) => gpu.utilizationPct)) / gpus.length);
   const temperatures = gpus.flatMap((gpu) => gpu.temperatureC ?? []);
+  const vram = gpus.flatMap((gpu) => gpuVram(gpu) ?? []);
   const hottest = temperatures.length > 0 ? `${Math.round(Math.max(...temperatures))}°C` : null;
   return [
     many
@@ -86,7 +91,11 @@ function gpuReadings(gpus: ReadonlyArray<HostGpuMetric>, ko: boolean): ReadonlyA
         ? `GPU ${gpus.length}개 평균 ${load}%`
         : `${gpus.length} GPUs avg ${load}%`
       : `GPU ${load}%`,
-    `VRAM ${gpuMemory(sum(gpus.map((gpu) => gpu.memoryUsedMiB)), sum(gpus.map((gpu) => gpu.memoryTotalMiB)))}`,
+    ...(vram.length === 0
+      ? []
+      : [
+          `VRAM ${gpuMemory(sum(vram.map(({ used }) => used)), sum(vram.map(({ total }) => total)))}`,
+        ]),
     ...(hottest === null ? [] : [many ? `${ko ? "최고" : "max"} ${hottest}` : hottest]),
   ];
 }
@@ -145,6 +154,7 @@ function Meter({
 function GpuRow({ gpu, ko }: { readonly gpu: HostGpuMetric; readonly ko: boolean }) {
   const temperature = gpu.temperatureC;
   const hot = temperature !== undefined && temperature >= HOT_GPU_CELSIUS;
+  const vram = gpuVram(gpu);
   return (
     <li className="space-y-1.5 py-2.5">
       <div className="flex items-center justify-between gap-2">
@@ -168,12 +178,14 @@ function GpuRow({ gpu, ko }: { readonly gpu: HostGpuMetric; readonly ko: boolean
           detail={`${Math.round(gpu.utilizationPct)}%`}
           hot={hot}
         />
-        <Meter
-          name={gpu.name}
-          label="VRAM"
-          percent={(gpu.memoryUsedMiB / gpu.memoryTotalMiB) * 100}
-          detail={gpuMemory(gpu.memoryUsedMiB, gpu.memoryTotalMiB)}
-        />
+        {vram === null ? null : (
+          <Meter
+            name={gpu.name}
+            label="VRAM"
+            percent={(vram.used / vram.total) * 100}
+            detail={gpuMemory(vram.used, vram.total)}
+          />
+        )}
       </div>
     </li>
   );

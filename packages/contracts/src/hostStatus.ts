@@ -192,10 +192,13 @@ export type HostStatusProvider = typeof HostStatusProvider.Type;
 
 /** One NVIDIA GPU, as `nvidia-smi` reports it. */
 export const HostGpuMetric = Schema.Struct({
+  /** The device index `nvidia-smi` prints. Older hosts omit it. */
+  index: Schema.optional(NonNegativeInt),
   name: TrimmedNonEmptyString,
   utilizationPct: Schema.Number,
-  memoryUsedMiB: Schema.Number,
-  memoryTotalMiB: Schema.Number,
+  /** Both absent on unified-memory GPUs such as the DGX Spark, which report no memory of their own. */
+  memoryUsedMiB: Schema.optional(Schema.Number),
+  memoryTotalMiB: Schema.optional(Schema.Number),
   /** Absent when the driver does not report a temperature. */
   temperatureC: Schema.optional(Schema.Number),
 });

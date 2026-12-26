@@ -1,7 +1,7 @@
 import "~/index.css";
 
 import { RegistryProvider } from "@effect/atom-react";
-import { EnvironmentId, type HostStatusEntry } from "@ntpo/contracts";
+import { EnvironmentId, type HostGpuMetric, type HostStatusEntry } from "@ntpo/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
 import { researchLocaleScope } from "~/research/harness.testkit";
@@ -44,7 +44,7 @@ const a100 = {
 };
 
 function hostEntry(
-  gpus: ReadonlyArray<typeof a100> | undefined,
+  gpus: ReadonlyArray<HostGpuMetric> | undefined,
   overrides: Partial<HostStatusEntry> = {},
 ): HostStatusEntry {
   return {
@@ -105,6 +105,23 @@ it("shows one GPU on one line and opens its details", async () => {
 
   await bar.click();
   await expect.element(screen.getByRole("meter")).not.toBeInTheDocument();
+});
+
+it("shows a unified-memory GPU by load and temperature, without VRAM", async () => {
+  using _locale = setup([
+    [
+      server,
+      [hostEntry([{ index: 0, name: "NVIDIA GB10", utilizationPct: 37, temperatureC: 43 }])],
+    ],
+  ]);
+  await using screen = await render(monitorBar(server));
+  const bar = screen.getByRole("button");
+  await expect.element(bar).toHaveTextContent("gpu-01GPU 37% · 43°C");
+  await bar.click();
+  await expect
+    .element(screen.getByRole("meter", { name: "NVIDIA GB10 사용률" }))
+    .toHaveAttribute("aria-valuenow", "37");
+  await expect.element(screen.getByRole("meter", { name: /VRAM/ })).not.toBeInTheDocument();
 });
 
 it("sums several GPUs of the same name and lists each one", async () => {

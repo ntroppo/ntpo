@@ -7,7 +7,7 @@ const GPU_PROBE_TIMEOUT_MS = 1_500;
 const GPU_CACHE_MS = 10_000;
 
 const NVIDIA_SMI_ARGS = [
-  "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
+  "--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu",
   "--format=csv,noheader,nounits",
 ];
 
@@ -18,24 +18,29 @@ function finiteCell(cell: string | undefined): number | undefined {
   return Number.isFinite(value) ? value : undefined;
 }
 
-/** One entry per readable row. A row without load and memory readings is skipped. */
+/**
+ * One entry per readable row, with or without the leading index column. A row without a load
+ * reading is skipped; one without memory readings (unified memory) is kept without them.
+ */
 export function parseNvidiaSmiCsv(stdout: string): ReadonlyArray<HostGpuMetric> {
   return stdout.split(/\r?\n/).flatMap((line): ReadonlyArray<HostGpuMetric> => {
     const cells = line.split(",").map((cell) => cell.trim());
     if (cells.length < 5) return [];
     // Counted from the end, so a comma inside the product name cannot shift the readings.
     const [utilization, used, total, temperature] = cells.slice(-4).map(finiteCell);
-    const name = cells.slice(0, -4).join(", ");
-    if (name === "" || utilization === undefined || used === undefined || total === undefined) {
-      return [];
-    }
-    if (utilization < 0 || used < 0 || total <= 0) return [];
+    const indexed = cells.length > 5 && /^\d+$/u.test(cells[0] ?? "");
+    const name = cells.slice(indexed ? 1 : 0, -4).join(", ");
+    if (name === "" || utilization === undefined || utilization < 0) return [];
+    const memory =
+      used !== undefined && total !== undefined && used >= 0 && total > 0
+        ? { memoryUsedMiB: used, memoryTotalMiB: total }
+        : {};
     return [
       {
+        ...(indexed ? { index: Number(cells[0]) } : {}),
         name,
         utilizationPct: utilization,
-        memoryUsedMiB: used,
-        memoryTotalMiB: total,
+        ...memory,
         ...(temperature === undefined ? {} : { temperatureC: temperature }),
       },
     ];
