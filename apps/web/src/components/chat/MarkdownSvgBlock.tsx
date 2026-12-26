@@ -1,52 +1,17 @@
+import type { ScopedThreadRef } from "@ntpo/contracts";
 import { CodeIcon, DownloadIcon, ImageIcon } from "~/components/solar";
-import { createElement, use, useRef, useState, type ReactNode } from "react";
+import { use, useRef, useState, type ReactNode } from "react";
 
 import { useResearchLocale } from "~/research/i18n";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock";
 import { findRevealRef, MarkdownFindContext } from "./markdownFindContext";
-import {
-  mapSvgAttrToReactProp,
-  parseAndSanitizeSvg,
-  serializeSafeSvg,
-  type SafeSvgElementNode,
-  type SafeSvgNode,
-} from "./markdownSvgModel";
+import { parseAndSanitizeSvg } from "./markdownSvgModel";
+import { PinVisualButton } from "./PinVisualButton";
+import { downloadSafeSvg, renderSafeSvgNode } from "./safeSvgView";
 
-function downloadSafeSvg(root: SafeSvgElementNode) {
-  const markup = serializeSafeSvg(root);
-  const blob = new Blob([markup], { type: "image/svg+xml;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = "ntpo-diagram.svg";
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function renderSafeSvgNode(
-  node: SafeSvgNode,
-  key: string,
-  isRoot = false,
-): ReactNode {
-  if (node.kind === "text") {
-    return node.value;
-  }
-  const props: Record<string, unknown> = { key };
-  for (const [attr, value] of Object.entries(node.attrs)) {
-    props[mapSvgAttrToReactProp(attr)] = value;
-  }
-  if (isRoot) {
-    props.className = "h-auto max-h-96 w-full text-foreground";
-  }
-  const children = node.children.map((child, childIdx) =>
-    renderSafeSvgNode(child, `${key}.${child.kind === "element" ? child.tag : "t"}.${childIdx}`),
-  );
-  return createElement(node.tag, props, ...children);
-}
+export { downloadSafeSvg, renderSafeSvgNode };
 
 export function MarkdownSvgBlock({
   code,
@@ -54,6 +19,7 @@ export function MarkdownSvgBlock({
   fenceTitle,
   theme,
   isStreaming,
+  threadRef,
   children,
 }: {
   readonly code: string;
@@ -61,6 +27,7 @@ export function MarkdownSvgBlock({
   readonly fenceTitle: string | null;
   readonly theme: "light" | "dark";
   readonly isStreaming: boolean;
+  readonly threadRef?: ScopedThreadRef | undefined;
   readonly children: ReactNode;
 }) {
   const ko = useResearchLocale() === "ko";
@@ -122,7 +89,7 @@ export function MarkdownSvgBlock({
     >
       {showDiagram && svgTree !== null ? (
         <div data-inline-svg className="space-y-2 px-3.5 py-3 text-start">
-          <div className="flex items-center justify-end">
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
             <Button
               type="button"
               variant="ghost-muted"
@@ -133,8 +100,15 @@ export function MarkdownSvgBlock({
               <DownloadIcon aria-hidden className="size-3" />
               <span>{exportLabel}</span>
             </Button>
+            <PinVisualButton
+              kind="svg"
+              title={fenceTitle ?? (ko ? "도식" : "Diagram")}
+              context={{ code, language, threadRef }}
+            />
           </div>
-          <div className="w-full overflow-x-auto">{renderSafeSvgNode(svgTree, "svg-root", true)}</div>
+          <div className="w-full overflow-x-auto">
+            {renderSafeSvgNode(svgTree, "svg-root", true)}
+          </div>
           {searching ? (
             <pre ref={sourceRevealRef} hidden aria-hidden>
               {code}

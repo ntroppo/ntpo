@@ -1,3 +1,9 @@
+export interface ChartAction {
+  readonly label: string;
+  readonly prompt: string;
+  readonly variant?: "primary" | "secondary" | undefined;
+}
+
 export interface BarChartItem {
   readonly label: string;
   readonly value: number;
@@ -11,6 +17,7 @@ export interface BarChartSpec {
   readonly subtitle?: string | undefined;
   readonly unit?: string | undefined;
   readonly items: ReadonlyArray<BarChartItem>;
+  readonly actions?: ReadonlyArray<ChartAction> | undefined;
 }
 
 export interface LineChartSeries {
@@ -25,6 +32,7 @@ export interface LineChartSpec {
   readonly unit?: string | undefined;
   readonly labels: ReadonlyArray<string>;
   readonly series: ReadonlyArray<LineChartSeries>;
+  readonly actions?: ReadonlyArray<ChartAction> | undefined;
 }
 
 export type KpiTone = "positive" | "negative" | "neutral";
@@ -41,6 +49,7 @@ export interface KpiChartSpec {
   readonly title?: string | undefined;
   readonly subtitle?: string | undefined;
   readonly items: ReadonlyArray<KpiChartItem>;
+  readonly actions?: ReadonlyArray<ChartAction> | undefined;
 }
 
 export interface CompareChartItem {
@@ -59,6 +68,7 @@ export interface CompareChartSpec {
   readonly afterLabel?: string | undefined;
   readonly summary?: string | undefined;
   readonly items: ReadonlyArray<CompareChartItem>;
+  readonly actions?: ReadonlyArray<ChartAction> | undefined;
 }
 
 export type InlineChartSpec = BarChartSpec | LineChartSpec | KpiChartSpec | CompareChartSpec;
@@ -66,19 +76,15 @@ export type InlineChartSpec = BarChartSpec | LineChartSpec | KpiChartSpec | Comp
 const MAX_POINTS = 50;
 const MAX_SERIES = 6;
 const MAX_LABEL_LENGTH = 80;
+const MAX_ACTIONS = 4;
+const MAX_ACTION_LABEL_LENGTH = 40;
+const MAX_ACTION_PROMPT_LENGTH = 2_000;
 const MIN_NUMERIC_RATIO = 0.7;
 
 const UNIT_PATTERN = /^([+-]?\d+(?:\.\d+)?)\s*(%|ms|s|GiB|MB|GB|KB|TB|x\/s|tok\/s|fps|x)?$/i;
 const PREFIX_CURRENCY_PATTERN = /^(\$)\s*([+-]?\d+(?:\.\d+)?)$/;
 
-const SVG_PALETTE = [
-  "#2563eb",
-  "#0f766e",
-  "#d97706",
-  "#9333ea",
-  "#dc2626",
-  "#475569",
-] as const;
+const SVG_PALETTE = ["#2563eb", "#0f766e", "#d97706", "#9333ea", "#dc2626", "#475569"] as const;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -117,12 +123,28 @@ function inferKpiTone(delta: string | undefined): KpiTone {
   return "neutral";
 }
 
+/** Skips unusable entries, so a bad action never costs the reader the chart. */
+function parseActions(raw: unknown): { readonly actions?: ReadonlyArray<ChartAction> } {
+  if (!Array.isArray(raw)) return {};
+  const actions: ChartAction[] = [];
+  for (const entry of raw) {
+    if (actions.length === MAX_ACTIONS) break;
+    const row = asRecord(entry);
+    const label = asTrimmedString(row?.label, MAX_ACTION_LABEL_LENGTH);
+    const prompt = asTrimmedString(row?.prompt, MAX_ACTION_PROMPT_LENGTH);
+    if (!label || !prompt) continue;
+    const variant = row?.variant;
+    actions.push({
+      label,
+      prompt,
+      ...(variant === "primary" || variant === "secondary" ? { variant } : {}),
+    });
+  }
+  return actions.length > 0 ? { actions } : {};
+}
+
 function parseBarSpec(obj: Record<string, unknown>): BarChartSpec | null {
-  const rawItems = Array.isArray(obj.items)
-    ? obj.items
-    : Array.isArray(obj.data)
-      ? obj.data
-      : null;
+  const rawItems = Array.isArray(obj.items) ? obj.items : Array.isArray(obj.data) ? obj.data : null;
   if (!rawItems || rawItems.length === 0 || rawItems.length > MAX_POINTS) return null;
 
   const items: BarChartItem[] = [];
@@ -148,6 +170,7 @@ function parseBarSpec(obj: Record<string, unknown>): BarChartSpec | null {
     ...(asTrimmedString(obj.subtitle, 140) ? { subtitle: asTrimmedString(obj.subtitle, 140) } : {}),
     ...(asTrimmedString(obj.unit, 16) ? { unit: asTrimmedString(obj.unit, 16) } : {}),
     items,
+    ...parseActions(obj.actions),
   };
 }
 
@@ -165,9 +188,7 @@ function parseLineSpec(obj: Record<string, unknown>): LineChartSpec | null {
   const labels: string[] = [];
   for (const entry of obj.labels) {
     const label =
-      typeof entry === "number" && Number.isFinite(entry)
-        ? String(entry)
-        : asTrimmedString(entry);
+      typeof entry === "number" && Number.isFinite(entry) ? String(entry) : asTrimmedString(entry);
     if (!label) return null;
     labels.push(label);
   }
@@ -194,6 +215,7 @@ function parseLineSpec(obj: Record<string, unknown>): LineChartSpec | null {
     ...(asTrimmedString(obj.unit, 16) ? { unit: asTrimmedString(obj.unit, 16) } : {}),
     labels,
     series,
+    ...parseActions(obj.actions),
   };
 }
 
@@ -231,6 +253,7 @@ function parseKpiSpec(obj: Record<string, unknown>): KpiChartSpec | null {
     ...(asTrimmedString(obj.title) ? { title: asTrimmedString(obj.title) } : {}),
     ...(asTrimmedString(obj.subtitle, 140) ? { subtitle: asTrimmedString(obj.subtitle, 140) } : {}),
     items,
+    ...parseActions(obj.actions),
   };
 }
 
@@ -242,11 +265,7 @@ function parseCompareValue(raw: unknown): string | undefined {
 }
 
 function parseCompareSpec(obj: Record<string, unknown>): CompareChartSpec | null {
-  const rawItems = Array.isArray(obj.items)
-    ? obj.items
-    : Array.isArray(obj.rows)
-      ? obj.rows
-      : null;
+  const rawItems = Array.isArray(obj.items) ? obj.items : Array.isArray(obj.rows) ? obj.rows : null;
   if (!rawItems || rawItems.length === 0 || rawItems.length > 20) return null;
 
   const items: CompareChartItem[] = [];
@@ -272,10 +291,15 @@ function parseCompareSpec(obj: Record<string, unknown>): CompareChartSpec | null
     kind: "compare",
     ...(asTrimmedString(obj.title) ? { title: asTrimmedString(obj.title) } : {}),
     ...(asTrimmedString(obj.subtitle, 140) ? { subtitle: asTrimmedString(obj.subtitle, 140) } : {}),
-    ...(asTrimmedString(obj.beforeLabel, 32) ? { beforeLabel: asTrimmedString(obj.beforeLabel, 32) } : {}),
-    ...(asTrimmedString(obj.afterLabel, 32) ? { afterLabel: asTrimmedString(obj.afterLabel, 32) } : {}),
+    ...(asTrimmedString(obj.beforeLabel, 32)
+      ? { beforeLabel: asTrimmedString(obj.beforeLabel, 32) }
+      : {}),
+    ...(asTrimmedString(obj.afterLabel, 32)
+      ? { afterLabel: asTrimmedString(obj.afterLabel, 32) }
+      : {}),
     ...(asTrimmedString(obj.summary, 240) ? { summary: asTrimmedString(obj.summary, 240) } : {}),
     items,
+    ...parseActions(obj.actions),
   };
 }
 
@@ -421,9 +445,7 @@ export function extractChartFromMatrix(
     };
   }
 
-  const sharedUnits = new Set(
-    numericColumns.flatMap((col) => (col.unit ? [col.unit] : [])),
-  );
+  const sharedUnits = new Set(numericColumns.flatMap((col) => (col.unit ? [col.unit] : [])));
   const unit =
     sharedUnits.size === 1 && numericColumns.every((col) => col.unit === Array.from(sharedUnits)[0])
       ? Array.from(sharedUnits)[0]
@@ -503,10 +525,7 @@ export function buildChartSvgMarkup(spec: InlineChartSpec): string {
     const headerHeight = spec.title || spec.subtitle ? 72 : 28;
     const rowHeight = 36;
     const height = headerHeight + spec.items.length * rowHeight + 24;
-    const maxVal = Math.max(
-      ...spec.items.map((item) => Math.abs(item.value)),
-      1e-9,
-    );
+    const maxVal = Math.max(...spec.items.map((item) => Math.abs(item.value)), 1e-9);
     const labelX = 24;
     const barX = 180;
     const maxBarWidth = 340;
@@ -572,7 +591,12 @@ export function buildChartSvgMarkup(spec: InlineChartSpec): string {
 
     const xLabels = spec.labels
       .map((label, idx) => {
-        if (spec.labels.length > 10 && idx !== 0 && idx !== spec.labels.length - 1 && idx % Math.ceil(spec.labels.length / 6) !== 0) {
+        if (
+          spec.labels.length > 10 &&
+          idx !== 0 &&
+          idx !== spec.labels.length - 1 &&
+          idx % Math.ceil(spec.labels.length / 6) !== 0
+        ) {
           return "";
         }
         const x = plotLeft + idx * xStep;
@@ -598,7 +622,8 @@ export function buildChartSvgMarkup(spec: InlineChartSpec): string {
     const colHeaderHeight = 24;
     const rowHeight = 36;
     const summaryHeight = spec.summary ? 36 : 0;
-    const height = headerHeight + colHeaderHeight + spec.items.length * rowHeight + summaryHeight + 20;
+    const height =
+      headerHeight + colHeaderHeight + spec.items.length * rowHeight + summaryHeight + 20;
     const colHeaders = [
       `<text x="24" y="${headerHeight + 14}" font-size="11" fill="#64748b">Metric</text>`,
       `<text x="250" y="${headerHeight + 14}" font-size="11" fill="#64748b">${escapeXml(spec.beforeLabel ?? "Before")}</text>`,

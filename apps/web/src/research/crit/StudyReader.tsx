@@ -38,6 +38,7 @@ import { StudyRunRow } from "../study/StudyRunRow";
 import { StudyRunMatrix } from "../study/StudyRunMatrix";
 import { StudySecondaryMetrics } from "../study/StudySecondaryMetrics";
 import { StudyExecutiveStrip, trustedPair } from "../study/StudyExecutiveStrip";
+import { PinnedVisualsSection } from "./PinnedVisualsSection";
 import { StudyExportBar } from "./StudyExportBar";
 import { measureStats, secondaryMetricsOf } from "../study/studyStats";
 import { StudyBarComparisonSvg, StudyProgressionSvg } from "../study/StudyMetricChart";
@@ -824,6 +825,7 @@ export function StudyReader({
           {ko ? "예산 상태" : "Budget status"} · {accountingState(p.accounting, ko)}
         </p>
       )}
+      <PinnedVisualsSection projectKey={locator.projectId} />
       {m.execution === "not_started" && (
         <p className="text-reading text-warning-foreground">
           {ko

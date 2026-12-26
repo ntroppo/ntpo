@@ -4,6 +4,7 @@ import { expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { getResearchLocale, setResearchLocale } from "~/research/i18n";
+import { usePinnedVisualsStore } from "~/research/study/pinnedVisualsStore";
 import { render } from "../../../test/render";
 import { MarkdownSvgBlock } from "./MarkdownSvgBlock";
 
@@ -66,4 +67,32 @@ it("falls back to highlighted code when SVG markup is invalid", async () => {
   );
   await expect.element(screen.getByText(broken)).toBeVisible();
   await expect.element(page.getByRole("button", { name: "코드 보기" })).not.toBeInTheDocument();
+});
+
+it("pins a diagram to the report and unpins it from the same button", async () => {
+  using _locale = withKoreanLocale();
+  using cleanup = new DisposableStack();
+  usePinnedVisualsStore.getState().clearPinnedVisuals();
+  cleanup.defer(() => usePinnedVisualsStore.getState().clearPinnedVisuals());
+  const code = `<svg viewBox="0 0 100 40"><text x="5" y="20">Client</text></svg>`;
+  await using screen = await render(
+    <MarkdownSvgBlock
+      code={code}
+      language="ntpo-svg"
+      fenceTitle="구조도"
+      theme="dark"
+      isStreaming={false}
+    >
+      <pre>{code}</pre>
+    </MarkdownSvgBlock>,
+  );
+  await screen.getByRole("button", { name: "보고서에 고정" }).click();
+  const pinned = screen.getByRole("button", { name: "고정됨", pressed: true });
+  await expect.element(pinned).toBeVisible();
+  expect(usePinnedVisualsStore.getState().items).toMatchObject([
+    { kind: "svg", title: "구조도", code },
+  ]);
+  await pinned.click();
+  await expect.element(screen.getByRole("button", { name: "보고서에 고정" })).toBeVisible();
+  expect(usePinnedVisualsStore.getState().items).toEqual([]);
 });

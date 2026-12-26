@@ -94,6 +94,37 @@ describe("parseChartSpec", () => {
   });
 });
 
+describe("follow-up actions", () => {
+  const rows = {
+    bar: { items: [{ label: "A", value: 1 }] },
+    line: { labels: ["1", "2"], series: [{ name: "loss", values: [2, 1] }] },
+    kpi: { metrics: [{ label: "Accuracy", value: "94%" }] },
+    compare: { items: [{ label: "p95", before: "142ms", after: "61ms" }] },
+  };
+
+  it.each(Object.entries(rows))("parses trimmed actions on a %s chart", (type, body) => {
+    const actions = [{ label: " Tune ", prompt: " Tune the batch size ", variant: "primary" }];
+    expect(parseChartSpec(JSON.stringify({ type, ...body, actions }))?.actions).toEqual([
+      { label: "Tune", prompt: "Tune the batch size", variant: "primary" },
+    ]);
+  });
+
+  it("keeps the first four usable actions and the chart itself", () => {
+    const actions = [
+      null,
+      { label: "No prompt" },
+      { label: "  ", prompt: "blank label" },
+      ...["1", "2", "3", "4", "5"].map((label) => ({ label, prompt: label, variant: "loud" })),
+    ];
+    const spec = parseChartSpec(JSON.stringify({ type: "bar", ...rows.bar, actions }));
+    expect(spec?.actions).toEqual(["1", "2", "3", "4"].map((label) => ({ label, prompt: label })));
+    const withoutActions = parseChartSpec(
+      JSON.stringify({ type: "bar", ...rows.bar, actions: "nope" }),
+    );
+    expect(withoutActions).toEqual({ kind: "bar", items: [{ label: "A", value: 1 }] });
+  });
+});
+
 describe("extractChartFromMatrix", () => {
   it("detects a single numeric column as a bar chart with unit", () => {
     const spec = extractChartFromMatrix(

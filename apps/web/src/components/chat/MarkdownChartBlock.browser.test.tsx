@@ -1,9 +1,12 @@
 import "~/index.css";
 
-import { expect, it } from "vite-plus/test";
+import { useRef } from "react";
+import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
+import { ComposerHandleContext, type ComposerHandleRef } from "~/composerHandleContext";
 import { getResearchLocale, setResearchLocale } from "~/research/i18n";
+import { usePinnedVisualsStore } from "~/research/study/pinnedVisualsStore";
 import { render } from "../../../test/render";
 import { MarkdownChartBlock } from "./MarkdownChartBlock";
 import { MarkdownTable } from "./MarkdownTable";
@@ -209,5 +212,85 @@ it("renders Before/After compare card with deltas and summary", async () => {
   await expect.element(screen.getByText("142ms")).toBeVisible();
   await expect.element(screen.getByText("61ms")).toBeVisible();
   await expect.element(screen.getByText("-57%")).toBeVisible();
-  await expect.element(screen.getByText("정확도를 유지하면서 지연 시간을 절반 이상 줄였어요.")).toBeVisible();
+  await expect
+    .element(screen.getByText("정확도를 유지하면서 지연 시간을 절반 이상 줄였어요."))
+    .toBeVisible();
+});
+
+const actionCode = JSON.stringify({
+  type: "bar",
+  title: "배치 크기",
+  items: [{ label: "기존", value: 120 }],
+  actions: [
+    { label: "파라미터 조정", prompt: "배치 크기를 바꿔서 다시 측정해 주세요", variant: "primary" },
+  ],
+});
+
+const actionChart = (
+  <MarkdownChartBlock
+    code={actionCode}
+    language="ntpo-chart"
+    fenceTitle={null}
+    theme="dark"
+    isStreaming={false}
+  >
+    <pre>{actionCode}</pre>
+  </MarkdownChartBlock>
+);
+
+it("pins a chart to the report and unpins it from the same button", async () => {
+  using _locale = withKoreanLocale();
+  using cleanup = new DisposableStack();
+  usePinnedVisualsStore.getState().clearPinnedVisuals();
+  cleanup.defer(() => usePinnedVisualsStore.getState().clearPinnedVisuals());
+  await using screen = await render(actionChart);
+
+  await screen.getByRole("button", { name: "보고서에 고정" }).click();
+  const pinned = screen.getByRole("button", { name: "고정됨", pressed: true });
+  await expect.element(pinned).toBeVisible();
+  expect(usePinnedVisualsStore.getState().items).toMatchObject([
+    { kind: "chart", title: "배치 크기", code: actionCode, language: "ntpo-chart" },
+  ]);
+
+  await pinned.click();
+  await expect.element(screen.getByRole("button", { name: "보고서에 고정" })).toBeVisible();
+  expect(usePinnedVisualsStore.getState().items).toEqual([]);
+});
+
+it("adds a follow-up prompt after the draft without sending it", async () => {
+  using _locale = withKoreanLocale();
+  const onSubmit = vi.fn();
+  await using screen = await render(
+    <form onSubmit={onSubmit}>
+      {actionChart}
+      <textarea aria-label="메시지" defaultValue="초안" />
+    </form>,
+  );
+  await screen.getByRole("button", { name: "파라미터 조정" }).click();
+  const composer = screen.getByRole("textbox", { name: "메시지" });
+  await expect.element(composer).toHaveValue("초안\n배치 크기를 바꿔서 다시 측정해 주세요");
+  await expect.element(composer).toHaveFocus();
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it("fills the chat's own composer rather than another field on the page", async () => {
+  using _locale = withKoreanLocale();
+  const insertTextAtEnd = vi.fn(() => true);
+  const focusAtEnd = vi.fn();
+  function Chat() {
+    const ref = useRef({ insertTextAtEnd, focusAtEnd }) as unknown as ComposerHandleRef;
+    return <ComposerHandleContext value={ref}>{actionChart}</ComposerHandleContext>;
+  }
+  await using screen = await render(
+    <>
+      <textarea aria-label="댓글" />
+      <Chat />
+    </>,
+  );
+  await screen.getByRole("button", { name: "파라미터 조정" }).click();
+  expect(insertTextAtEnd).toHaveBeenCalledWith("배치 크기를 바꿔서 다시 측정해 주세요", {
+    ensureLeadingBoundary: true,
+  });
+  expect(focusAtEnd).toHaveBeenCalled();
+  await expect.element(screen.getByRole("textbox", { name: "댓글" })).toHaveValue("");
 });

@@ -498,9 +498,9 @@ export default function ChatView(props: ChatViewProps) {
   const promptRef = useRef("");
   const [toolsHost, setToolsHost] = useState<ComposerToolsHost | null>(null);
   const localComposerRef = useRef<ChatComposerHandle | null>(null);
-  // The shared handle belongs to the routed thread; an embedded side chat keeps its own.
+  // The shared handle belongs to the routed thread; SideChatSurface shares a separate one.
   const sharedComposerRef = useComposerHandleContext();
-  const composerRef = (embedded ? null : sharedComposerRef) ?? localComposerRef;
+  const composerRef = sharedComposerRef ?? localComposerRef;
   const queuedRunEdit = useQueuedRunEdit({
     environmentId,
     routeThreadRef,

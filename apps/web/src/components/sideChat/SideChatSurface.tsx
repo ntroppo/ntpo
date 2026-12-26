@@ -7,12 +7,14 @@ import {
 import type { ScopedThreadRef, ThreadId } from "@ntpo/contracts";
 import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { ComposerHandleContext } from "~/composerHandleContext";
 import { ExternalLinkIcon, RotateCcwIcon } from "~/components/solar";
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { useThreadShells } from "~/state/entities";
 import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 
+import type { ChatComposerHandle } from "../chat/chatComposerHandle";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
@@ -52,6 +54,7 @@ export function SideChatSurface({
   readonly parent: EnvironmentThreadShell;
   readonly onOpenThread: (ref: ScopedThreadRef) => void;
 }) {
+  const composerRef = useRef<ChatComposerHandle | null>(null);
   const environmentId = parent.environmentId;
   const parentRef = scopeThreadRef(environmentId, parent.id);
   const parentKey = scopedThreadKey(parentRef);
@@ -227,14 +230,16 @@ export function SideChatSurface({
       <div className="relative flex min-h-0 flex-1">
         {sideThread !== null ? (
           <Suspense fallback={null}>
-            <ChatView
-              key={sideThread.id}
-              environmentId={environmentId}
-              threadId={sideThread.id}
-              routeKind="server"
-              reserveTitleBarControlInset={false}
-              embedded
-            />
+            <ComposerHandleContext value={composerRef}>
+              <ChatView
+                key={sideThread.id}
+                environmentId={environmentId}
+                threadId={sideThread.id}
+                routeKind="server"
+                reserveTitleBarControlInset={false}
+                embedded
+              />
+            </ComposerHandleContext>
           </Suspense>
         ) : error !== null ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
