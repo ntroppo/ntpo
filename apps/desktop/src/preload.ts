@@ -278,6 +278,7 @@ if (!offline)
       };
     },
     readTmux: (input) => ipcRenderer.invoke(IpcChannels.SSH_TMUX_READ_CHANNEL, input),
+    closeTmuxPane: (input) => ipcRenderer.invoke(IpcChannels.SSH_TMUX_CLOSE_CHANNEL, input),
     discoverSshHosts: () => ipcRenderer.invoke(IpcChannels.DISCOVER_SSH_HOSTS_CHANNEL),
     resolveSshHost: (alias) => ipcRenderer.invoke(IpcChannels.RESOLVE_SSH_HOST_CHANNEL, alias),
     supportsSshEnvironmentProgress: true,

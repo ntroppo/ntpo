@@ -5,6 +5,8 @@ import type {
   DesktopDeviceTerminal,
   DesktopTmuxAgentState,
   DesktopTmuxAttach,
+  DesktopTmuxCloseRequest,
+  DesktopTmuxCloseResult,
   DesktopTmuxPane,
   DesktopTmuxRequest,
   DesktopTmuxResult,
@@ -257,6 +259,18 @@ export function tmuxAttachArgs({ alias, pane }: Pick<DesktopTmuxAttach, "alias" 
   const script = checkPane(dest, pane, 0) + "exec tmux attach-session -E -t " + dest;
   return sshArgs(alias, script, true);
 }
+/** Kills only the pane whose identity still matches, never its session or a background job. */
+export function tmuxClosePaneArgs({ alias, pane }: DesktopTmuxCloseRequest) {
+  const match = keyPattern.exec(pane);
+  if (!validAlias(alias) || !match) return null;
+  const dest = "'%" + match[4] + "'";
+  const script =
+    "command -v tmux >/dev/null || exit 44; " +
+    checkPane(dest, pane, 0) +
+    "tmux kill-pane -t " +
+    dest;
+  return sshArgs(alias, script, false);
+}
 function sshArgs(alias: string, script: string, terminal: boolean) {
   return [
     ...(terminal ? ["-t", "-o", "EscapeChar=none"] : ["-T", "-n"]),
@@ -289,17 +303,22 @@ function sshArgs(alias: string, script: string, terminal: boolean) {
     script,
   ];
 }
-type Result = DesktopTmuxResult;
-type Failure = Extract<Result, { kind: "error" }>["code"];
-const problem = (code: Failure): Result => ({ kind: "error", code });
+type Failure = Extract<DesktopTmuxResult, { kind: "error" }>;
+const problem = (code: Failure["code"]): Failure => ({ kind: "error", code });
 const active = new Set<string>();
-export async function readRemoteTmux(ssh: string, request: DesktopTmuxRequest): Promise<Result> {
-  const args = tmuxArgs(request);
+/** Runs one bounded command on a device. `noServer` answers for a host where tmux is not running. */
+async function runRemote<T>(
+  ssh: string,
+  alias: string,
+  args: readonly string[] | null,
+  succeeded: (stdout: string) => T,
+  noServer: (stdout: string) => T,
+): Promise<T | Failure> {
   if (!args) return problem("host");
-  if (active.has(request.alias) || active.size >= 4) return problem("busy");
-  active.add(request.alias);
+  if (active.has(alias) || active.size >= 4) return problem("busy");
+  active.add(alias);
   try {
-    return await new Promise<Result>((resolve) => {
+    return await new Promise<T | Failure>((resolve) => {
       const failed = () => resolve(problem("ssh"));
       guardChild(
         NodeChildProcess.execFile(
@@ -313,39 +332,23 @@ export async function readRemoteTmux(ssh: string, request: DesktopTmuxRequest): 
             maxBuffer: 512 * 1024,
           },
           (err, stdout, stderr) => {
-            if (err) {
-              if (err.killed) return resolve(problem("timeout"));
-              if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
-                return resolve(problem("limit"));
-              if (err.code === 44) return resolve(problem("unavailable"));
-              if (err.code === 45) return resolve(problem("stale"));
-              if (
-                /host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/iu.test(stderr)
-              )
-                return resolve(problem("key"));
-              if (/permission denied|authentication failed/iu.test(stderr))
-                return resolve(problem("auth"));
-              if (
-                err.code === 1 &&
-                /no server running|no sessions|error connecting to .*No such file/iu.test(stderr)
-              ) {
-                const jobs = panes(stdout);
-                return resolve(
-                  request.pane
-                    ? problem("stale")
-                    : jobs.length > 512
-                      ? problem("limit")
-                      : { kind: "list", panes: jobs, multiplexer: true },
-                );
-              }
-              return failed();
-            }
-            if (request.pane !== undefined)
-              return resolve({ kind: "screen", screen: clean(stdout).trimEnd().slice(-120000) });
-            const rows = panes(stdout);
-            if (rows.length > 512) return resolve(problem("limit"));
-            const multiplexer = !stdout.split("\n").includes("ntpo-no-tmux");
-            return resolve({ kind: "list", panes: rows, multiplexer });
+            if (!err) return resolve(succeeded(stdout));
+            if (err.killed) return resolve(problem("timeout"));
+            if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return resolve(problem("limit"));
+            if (err.code === 44) return resolve(problem("unavailable"));
+            if (err.code === 45) return resolve(problem("stale"));
+            if (
+              /host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/iu.test(stderr)
+            )
+              return resolve(problem("key"));
+            if (/permission denied|authentication failed/iu.test(stderr))
+              return resolve(problem("auth"));
+            if (
+              err.code === 1 &&
+              /no server running|no sessions|error connecting to .*No such file/iu.test(stderr)
+            )
+              return resolve(noServer(stdout));
+            return failed();
           },
         ),
         failed,
@@ -354,8 +357,41 @@ export async function readRemoteTmux(ssh: string, request: DesktopTmuxRequest): 
   } catch {
     return problem("ssh");
   } finally {
-    active.delete(request.alias);
+    active.delete(alias);
   }
+}
+
+export function readRemoteTmux(
+  ssh: string,
+  request: DesktopTmuxRequest,
+): Promise<DesktopTmuxResult> {
+  const list = (stdout: string, multiplexer: boolean): DesktopTmuxResult => {
+    const rows = panes(stdout);
+    return rows.length > 512 ? problem("limit") : { kind: "list", panes: rows, multiplexer };
+  };
+  return runRemote<DesktopTmuxResult>(
+    ssh,
+    request.alias,
+    tmuxArgs(request),
+    (stdout) =>
+      request.pane !== undefined
+        ? { kind: "screen", screen: clean(stdout).trimEnd().slice(-120000) }
+        : list(stdout, !stdout.split("\n").includes("ntpo-no-tmux")),
+    (stdout) => (request.pane !== undefined ? problem("stale") : list(stdout, true)),
+  );
+}
+
+export function closeTmuxPane(
+  ssh: string,
+  input: DesktopTmuxCloseRequest,
+): Promise<DesktopTmuxCloseResult> {
+  return runRemote<DesktopTmuxCloseResult>(
+    ssh,
+    input.alias,
+    tmuxClosePaneArgs(input),
+    () => ({ kind: "closed" }),
+    () => problem("stale"),
+  );
 }
 
 export function deviceTerminalArgs(input: DesktopDeviceTerminal, tab?: string) {

@@ -75,6 +75,7 @@ export const DEVICE_TERMINAL_CHANNEL = "desktop:device-terminal";
 export const DEVICE_TERMINAL_ACTION_CHANNEL = "desktop:device-terminal-action";
 export const DEVICE_TERMINAL_EVENT_CHANNEL = "desktop:device-terminal-event";
 export const SSH_TMUX_READ_CHANNEL = "desktop:ssh-tmux-read";
+export const SSH_TMUX_CLOSE_CHANNEL = "desktop:ssh-tmux-close";
 export const DISCOVER_SSH_HOSTS_CHANNEL = "desktop:discover-ssh-hosts";
 export const RESOLVE_SSH_HOST_CHANNEL = "desktop:resolve-ssh-host";
 export const SSH_ENVIRONMENT_ANSWERED_CHANNEL = "desktop:ssh-environment-answered";

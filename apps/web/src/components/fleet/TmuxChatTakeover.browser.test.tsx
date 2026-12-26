@@ -3,8 +3,9 @@ import { EnvironmentId, ProjectId, type DesktopTmuxPane } from "@ntpo/contracts"
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
+import { ToastProvider } from "~/components/ui/toast";
 import { captureBoard } from "~/research/shell/researchBoard.testkit";
-import { render } from "../../../test/render";
+import { render, stubGlobal } from "../../../test/render";
 import { TmuxSessions } from "./TmuxSessions";
 import { useResumeTmuxInChat } from "./useResumeTmuxInChat";
 
@@ -14,6 +15,7 @@ const state = vi.hoisted(() => ({
   importThreads: vi.fn(async (_input: unknown) => ({ _tag: "Failure" })),
   addToast: vi.fn(),
   projects: [] as unknown[],
+  threads: [] as unknown[],
 }));
 vi.mock("~/hooks/useOpenServerChat", async (original) => ({
   ...(await original<typeof import("~/hooks/useOpenServerChat")>()),
@@ -32,10 +34,25 @@ vi.mock("~/state/entities", async (original) => ({
   ...(await original<typeof import("~/state/entities")>()),
   readProjects: () => state.projects,
 }));
-vi.mock("~/components/ui/toast", async (original) => ({
-  ...(await original<typeof import("~/components/ui/toast")>()),
-  toastManager: { add: state.addToast },
-}));
+vi.mock("~/state/threads", async (original) => {
+  const { Atom } = await import("effect/reactivity");
+  const real = await original<typeof import("~/state/threads")>();
+  return {
+    ...real,
+    environmentThreadShells: {
+      ...real.environmentThreadShells,
+      threadShellsForProjectRefsAtom: () => Atom.make(state.threads),
+    },
+  };
+});
+vi.mock("~/components/ui/toast", async (original) => {
+  const real = await original<typeof import("~/components/ui/toast")>();
+  const add: typeof real.toastManager.add = (toast) => {
+    state.addToast(toast);
+    return real.toastManager.add(toast);
+  };
+  return { ...real, toastManager: { ...real.toastManager, add } };
+});
 
 const pane = (name: string, command: string, over: Partial<DesktopTmuxPane> = {}) =>
   ({
@@ -138,17 +155,25 @@ it("keeps the pane name readable on a narrow screen", async () => {
   expect(screen.container.scrollWidth).toBeLessThanOrEqual(screen.container.clientWidth);
 });
 
-function Takeover({ target }: { readonly target: DesktopTmuxPane }) {
+function Takeover({
+  target,
+  sshAlias = null,
+}: {
+  readonly target: DesktopTmuxPane;
+  readonly sshAlias?: string | null;
+}) {
   const { resumePane } = useResumeTmuxInChat({
     environmentId: EnvironmentId.make("gpu-01"),
-    sshAlias: null,
+    sshAlias,
     linked: true,
     ko: true,
   });
   return (
-    <button type="button" onClick={() => void resumePane(target)}>
-      resume
-    </button>
+    <ToastProvider>
+      <button type="button" onClick={() => void resumePane(target)}>
+        resume
+      </button>
+    </ToastProvider>
   );
 }
 
@@ -179,4 +204,75 @@ it.each([
     driver: "claudeAgent",
     projectRef: { environmentId, projectId },
   });
+});
+
+/** A server that already holds an imported conversation for the folder `target` runs in. */
+function setupResumable(target: DesktopTmuxPane, instance: string) {
+  vi.clearAllMocks();
+  state.projects = [
+    {
+      environmentId: EnvironmentId.make("gpu-01"),
+      id: ProjectId.make("bench"),
+      workspaceRoot: target.cwd,
+      archivedAt: null,
+    },
+  ];
+  state.threads = [
+    {
+      id: `import:${instance}:one`,
+      providerInstanceId: instance,
+      modelSelection: null,
+      archivedAt: null,
+      updatedAt: "2026-12-20T00:00:00.000Z",
+    },
+  ];
+  return {
+    closeTmuxPane: vi.fn().mockResolvedValue({ kind: "closed" }),
+    readTmux: vi.fn().mockResolvedValue({ kind: "list", panes: [] }),
+  };
+}
+
+it("asks to close the old pane of a waiting agent and closes that pane only on request", async () => {
+  await page.viewport(900, 600);
+  const bridge = setupResumable(review, "claude");
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(<Takeover target={review} sshAlias="lab-host" />);
+  await screen.getByRole("button", { name: "resume" }).click();
+  const close = page.getByRole("button", { name: "기존 tmux 창 닫기" });
+  await expect.element(close).toBeVisible();
+  await expect.element(page.getByText(/기존 tmux 창\(review\)을 닫을까요\?/)).toBeVisible();
+  await captureBoard("tmux-takeover-close");
+  expect(bridge.closeTmuxPane).not.toHaveBeenCalled();
+
+  await close.click();
+  await expect.element(page.getByText("기존 tmux 창을 닫았어요")).toBeVisible();
+  expect(bridge.closeTmuxPane).toHaveBeenCalledExactlyOnceWith({
+    alias: "lab-host",
+    pane: review.key,
+  });
+  expect(bridge.readTmux).toHaveBeenCalledExactlyOnceWith({ alias: "lab-host" });
+});
+
+it("says why when the old pane changed before it could be closed", async () => {
+  const bridge = setupResumable(review, "claude");
+  bridge.closeTmuxPane.mockResolvedValue({ kind: "error", code: "stale" });
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(<Takeover target={review} sshAlias="lab-host" />);
+  await screen.getByRole("button", { name: "resume" }).click();
+  await page.getByRole("button", { name: "기존 tmux 창 닫기" }).click();
+  await expect.element(page.getByText("기존 tmux 창을 닫지 못했어요")).toBeVisible();
+  await expect.element(page.getByText("창이 이미 바뀌었거나 닫혔어요.")).toBeVisible();
+  expect(bridge.readTmux).not.toHaveBeenCalled();
+});
+
+it("never offers to close the old pane while its agent works", async () => {
+  const bridge = setupResumable(refactor, "codex");
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(<Takeover target={refactor} sshAlias="lab-host" />);
+  await screen.getByRole("button", { name: "resume" }).click();
+  await expect.element(page.getByText(/아직 작업 중이에요/)).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "기존 tmux 창 닫기" }))
+    .not.toBeInTheDocument();
+  expect(bridge.closeTmuxPane).not.toHaveBeenCalled();
 });

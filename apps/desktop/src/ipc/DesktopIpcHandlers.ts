@@ -34,6 +34,7 @@ import {
   openDeviceTerminal,
   deviceTerminalAction,
   readTmux,
+  closeTmuxPane,
   ensureSshEnvironment,
   fetchSshEnvironmentDescriptor,
   fetchSshSessionState,
@@ -143,6 +144,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(openDeviceTerminal);
   yield* ipc.handle(deviceTerminalAction);
   yield* ipc.handle(readTmux);
+  yield* ipc.handle(closeTmuxPane);
   yield* ipc.handle(resolveSshHost);
   yield* ipc.handle(ensureSshEnvironment);
   yield* ipc.handle(getSshHostStatus);

@@ -2,6 +2,7 @@ import { scopeProjectRef, scopedThreadKey, scopeThreadRef } from "@ntpo/client-r
 import {
   AuthOrchestrationOperateScope,
   CommandId,
+  type DesktopBridge,
   type DesktopTmuxPane,
   type EnvironmentId,
 } from "@ntpo/contracts";
@@ -27,8 +28,10 @@ import { environmentThreadShells } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
 import { buildThreadRouteParams } from "~/threadRoutes";
+import { useDeviceTasks } from "./deviceTasks";
 import {
   buildSshHandoffPrompt,
+  canSafelyCloseTmuxPane,
   matchProjectForTmuxCwd,
   pickResumedThreadForPane,
   tmuxAgentDriver,
@@ -53,6 +56,7 @@ export function useResumeTmuxInChat({
   const navigate = useNavigate();
   const { openServerChat } = useOpenServerChat();
   const primary = usePrimaryEnvironmentId();
+  const { refresh } = useDeviceTasks();
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
   const importThreads = useAtomCommand(agentSessionImport, { reportFailure: false });
   const [resumingKey, setResumingKey] = useState<string | null>(null);
@@ -81,6 +85,68 @@ export function useResumeTmuxInChat({
       },
     });
     return created._tag === "Success" ? waitForProject(scopeProjectRef(target, nextId)) : null;
+  }
+
+  async function closeOldPane(
+    close: NonNullable<DesktopBridge["closeTmuxPane"]>,
+    alias: string,
+    pane: DesktopTmuxPane,
+  ) {
+    const failed = ko ? "기존 tmux 창을 닫지 못했어요" : "Could not close old tmux pane";
+    try {
+      const result = await close({ alias, pane: pane.key });
+      if (result.kind === "closed") {
+        void refresh(alias);
+        toastManager.add({
+          type: "success",
+          title: ko ? "기존 tmux 창을 닫았어요" : "Closed old tmux pane",
+        });
+        return;
+      }
+      const stale = ko ? "창이 이미 바뀌었거나 닫혔어요." : "The pane already changed or closed.";
+      const manual = ko ? "터미널에서 직접 닫아 주세요." : "Please close it in the terminal.";
+      toastManager.add({
+        type: "error",
+        title: failed,
+        description: result.code === "stale" ? stale : manual,
+      });
+    } catch {
+      toastManager.add({ type: "error", title: failed });
+    }
+  }
+
+  /** Reports the takeover, and offers to close the old pane only when nothing runs in it. */
+  function announceTakeover(pane: DesktopTmuxPane) {
+    const title = ko ? "채팅으로 이어받았어요" : "Continued in chat";
+    const closeFn = window.desktopBridge?.closeTmuxPane;
+    if (canSafelyCloseTmuxPane(pane) && sshAlias !== null && closeFn !== undefined) {
+      const toastId = toastManager.add({
+        type: "success",
+        title,
+        description: ko
+          ? `기존 tmux 창(${pane.name})을 닫을까요? 차트, 결과 파일, 실험 기록은 ntpo에서 이어서 쓸 수 있어요.`
+          : `Close the old tmux pane (${pane.name})? Charts, result files, and experiment logs continue in ntpo.`,
+        actionProps: {
+          children: ko ? "기존 tmux 창 닫기" : "Close old tmux pane",
+          onClick: () => {
+            toastManager.close(toastId);
+            void closeOldPane(closeFn, sshAlias, pane);
+          },
+        },
+      });
+      return;
+    }
+    const active =
+      pane.agentState === "working" ||
+      pane.agentState === "running" ||
+      pane.agentState === "needs_approval";
+    const stillActive = ko
+      ? "기존 tmux 창이 아직 작업 중이에요. 완료 후 닫아 주세요."
+      : "The old tmux pane is still active. Close it when finished.";
+    const available = ko
+      ? "이제 차트, 결과 파일, 실험 기록을 함께 쓸 수 있어요."
+      : "Charts, result files, and experiment memory are available here.";
+    toastManager.add({ type: "success", title, description: active ? stillActive : available });
   }
 
   async function resumeOnServer(
@@ -137,13 +203,7 @@ export function useResumeTmuxInChat({
           to: "/$environmentId/$threadId",
           params: buildThreadRouteParams(ref),
         });
-        toastManager.add({
-          type: "success",
-          title: ko ? "채팅으로 이어받았어요" : "Continued in chat",
-          description: ko
-            ? "이제 차트, 결과 파일, 실험 기억을 함께 쓸 수 있어요."
-            : "Charts, result files, and experiment memory are available here.",
-        });
+        announceTakeover(pane);
         return true;
       }
     }

@@ -18,6 +18,8 @@ export const DesktopTmuxRequest = Schema.Struct({
   pane: Schema.optionalKey(pane),
 });
 export type DesktopTmuxRequest = typeof DesktopTmuxRequest.Type;
+export const DesktopTmuxCloseRequest = Schema.Struct({ alias, pane });
+export type DesktopTmuxCloseRequest = typeof DesktopTmuxCloseRequest.Type;
 export const DesktopTmuxAgentState = Schema.Literals([
   "needs_approval",
   "waiting_input",
@@ -77,6 +79,11 @@ export const DesktopTmuxLaunchResult = Schema.Union([
 ]);
 export type DesktopTmuxLaunchResult = typeof DesktopTmuxLaunchResult.Type;
 export type DesktopTmuxResult = typeof DesktopTmuxResult.Type;
+export const DesktopTmuxCloseResult = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("closed") }),
+  tmuxError,
+]);
+export type DesktopTmuxCloseResult = typeof DesktopTmuxCloseResult.Type;
 const id = Schema.String.check(Schema.isUUID());
 const grid = {
   cols: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 })),
@@ -108,4 +115,5 @@ export interface DesktopTmuxBridge {
   deviceTerminalAction?: (action: DeviceTerminalAction) => Promise<boolean>;
   onDeviceTerminal?: (listener: (event: DeviceTerminalEvent) => void) => () => void;
   readTmux?: (input: DesktopTmuxRequest) => Promise<DesktopTmuxResult>;
+  closeTmuxPane?: (input: DesktopTmuxCloseRequest) => Promise<DesktopTmuxCloseResult>;
 }

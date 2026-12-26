@@ -22,6 +22,15 @@ export function tmuxAgentDriver(pane: DesktopTmuxPane): QuickChatDriver | null {
   return driver === "claudeAgent" || driver === "codex" ? driver : null;
 }
 
+/** Whether closing the pane loses no running work: a live terminal waiting on the person. */
+export function canSafelyCloseTmuxPane(pane: DesktopTmuxPane): boolean {
+  return (
+    !pane.dead &&
+    !pane.jobState &&
+    (pane.agentState === "waiting_input" || pane.agentState === "idle")
+  );
+}
+
 export function tmuxCwdLabel(cwd: string | undefined, paneName: string): string | null {
   const label = cwd?.replace(/\/+$/u, "").split("/").at(-1) ?? "";
   return label === "" || label.toLowerCase() === paneName.toLowerCase() ? null : label;

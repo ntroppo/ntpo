@@ -5,11 +5,13 @@ import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 import {
   classifyPaneTail,
+  closeTmuxPane,
   deviceTerminalArgs,
   panes,
   readRemoteTmux,
   tmuxArgs,
   tmuxAttachArgs,
+  tmuxClosePaneArgs,
 } from "./tmux.ts";
 const alias = "lab-host";
 const pane = "$60|1795491246|23458|%68";
@@ -62,6 +64,27 @@ it("attaches an interactive terminal to the exact checked pane without detaching
 
 it("never attaches a background output log as a shell", () => {
   expect(tmuxAttachArgs({ alias, pane: "job-20261216-120000-abcde123" })).toBeNull();
+});
+
+it("closes only the exact checked pane and rejects anything else", () => {
+  const argv = tmuxClosePaneArgs({ alias, pane })!;
+  expect(argv.at(-2)).toBe(alias);
+  expect(argv).toContain("StrictHostKeyChecking=yes");
+  expect(argv.at(-1)).toContain("#{pane_dead}");
+  expect(argv.at(-1)).toContain(pane + "|0' || exit 45; tmux kill-pane -t '%68'");
+  expect(argv.at(-1)).not.toMatch(/kill-session|kill-server|kill-window|kill-pane -a/);
+  for (const invalid of ["-F", "-oProxyCommand=x", "a\nb", "a@b", "x;foo", ""])
+    expect(tmuxClosePaneArgs({ alias: invalid, pane })).toBeNull();
+  for (const invalid of [
+    pane + ";exit",
+    pane + "\n",
+    pane + "'",
+    "%68",
+    "gpu",
+    "",
+    "job-20261216-120000-aBcd1234",
+  ])
+    expect(tmuxClosePaneArgs({ alias, pane: invalid })).toBeNull();
 });
 
 it("keeps task creation separate from discovery and plain terminal launches", () => {
@@ -276,7 +299,7 @@ it("marks the pane a session shows now", () => {
   ]);
 });
 
-async function listWithFakeTmux(tmux: string) {
+async function withFakeTmux<T>(tmux: string, run: (ssh: string, home: string) => Promise<T>) {
   const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "ntpo-tmux-"));
   try {
     const bin = NodePath.join(dir, "bin");
@@ -291,11 +314,39 @@ async function listWithFakeTmux(tmux: string) {
       `#!/bin/sh\nfor script; do :; done\nHOME='${dir}' PATH='${bin}':"$PATH" exec /bin/sh -c "$script"\n`,
       { mode: 0o700 },
     );
-    return await readRemoteTmux(ssh, { alias });
+    return await run(ssh, dir);
   } finally {
     NodeFS.rmSync(dir, { recursive: true, force: true });
   }
 }
+
+const listWithFakeTmux = (tmux: string) =>
+  withFakeTmux(tmux, (ssh) => readRemoteTmux(ssh, { alias }));
+
+/** Closes `pane` on a host whose tmux reports `identity` for it, and returns the calls tmux got. */
+const closeWithFakeTmux = (identity: string) =>
+  withFakeTmux(
+    `echo "$*" >>"$HOME/calls"\nif [ "$1" = display-message ]; then echo '${identity}'; fi\n`,
+    async (ssh, home) => ({
+      result: await closeTmuxPane(ssh, { alias, pane }),
+      calls: NodeFS.readFileSync(NodePath.join(home, "calls"), "utf8").trimEnd().split("\n"),
+    }),
+  );
+
+it.skipIf(!NodeFS.existsSync("/bin/sh"))(
+  "closes a pane that is still the same and leaves a changed or ended one alone",
+  async () => {
+    const closed = await closeWithFakeTmux(pane + "|0");
+    expect(closed.result).toEqual({ kind: "closed" });
+    expect(closed.calls.slice(1)).toEqual(["kill-pane -t %68"]);
+
+    for (const identity of ["$60|1795491246|99999|%68|0", pane + "|1", ""]) {
+      const stale = await closeWithFakeTmux(identity);
+      expect(stale.result).toEqual({ kind: "error", code: "stale" });
+      expect(stale.calls).toHaveLength(1);
+    }
+  },
+);
 
 it.skipIf(!NodeFS.existsSync("/bin/sh"))(
   "regression: a host with tmux but no running sessions lists its jobs and keeps tmux available",

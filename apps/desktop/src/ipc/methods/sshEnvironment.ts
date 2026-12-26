@@ -11,6 +11,8 @@ import {
   DesktopDiscoveredSshHostSchema,
   DeviceTerminalOpen,
   DeviceTerminalAction,
+  DesktopTmuxCloseRequest,
+  DesktopTmuxCloseResult,
   DesktopTmuxLaunchResult,
   DesktopTmuxRequest,
   DesktopTmuxResult,
@@ -38,7 +40,11 @@ import {
 import { observe } from "../../ssh/observations.ts";
 import { loopFile } from "../../loopSnapshot.ts";
 import { openTerminal, terminalAction } from "../../ssh/deviceTerminal.ts";
-import { readRemoteTmux, validAlias } from "../../ssh/tmux.ts";
+import {
+  closeTmuxPane as closeRemoteTmuxPane,
+  readRemoteTmux,
+  validAlias,
+} from "../../ssh/tmux.ts";
 import { resolveSshCommand, SshHostAnswered, targetConnectionKey } from "@ntpo/ssh/command";
 import { SshHttpBridgeError, SshInvalidTargetError } from "@ntpo/ssh/errors";
 import { resolveLoopbackSshHttpBaseUrl } from "@ntpo/ssh/tunnel";
@@ -208,6 +214,16 @@ export const readTmux = DesktopIpc.makeIpcMethod({
     const result = yield* Effect.promise(() => readRemoteTmux(host.ssh, input));
     observe(loopFile(env.homeDirectory), input, result);
     return result;
+  }),
+});
+export const closeTmuxPane = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.SSH_TMUX_CLOSE_CHANNEL,
+  payload: DesktopTmuxCloseRequest,
+  result: DesktopTmuxCloseResult,
+  handler: Effect.fn("desktop.ipc.sshEnvironment.closeTmuxPane")(function* (input) {
+    const host = yield* tmuxHost(input);
+    if (host.kind === "error") return host;
+    return yield* Effect.promise(() => closeRemoteTmuxPane(host.ssh, input));
   }),
 });
 export const resolveSshHost = DesktopIpc.makeIpcMethod({

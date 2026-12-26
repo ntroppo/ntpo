@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildSshHandoffPrompt,
+  canSafelyCloseTmuxPane,
   matchProjectForTmuxCwd,
   pickResumedThreadForPane,
   tmuxAgentDriver,
@@ -37,6 +38,27 @@ describe("tmuxAgentDriver", () => {
   it("offers nothing for an ended pane or a background job", () => {
     expect(tmuxAgentDriver(pane({ dead: true }))).toBeNull();
     expect(tmuxAgentDriver(pane({ jobState: "running" }))).toBeNull();
+  });
+});
+
+describe("canSafelyCloseTmuxPane", () => {
+  it.each([
+    ["waiting_input", true],
+    ["idle", true],
+    ["needs_approval", false],
+    ["working", false],
+    ["running", false],
+  ] as const)("answers a live %s pane with %s", (agentState, safe) => {
+    expect(canSafelyCloseTmuxPane(pane({ agentState }))).toBe(safe);
+  });
+
+  it("refuses a pane whose state is unknown, an ended pane, and every background job", () => {
+    expect(canSafelyCloseTmuxPane(pane())).toBe(false);
+    for (const agentState of ["waiting_input", "idle"] as const) {
+      expect(canSafelyCloseTmuxPane(pane({ agentState, dead: true }))).toBe(false);
+      for (const jobState of ["running", "done", "failed", "unknown"] as const)
+        expect(canSafelyCloseTmuxPane(pane({ agentState, jobState }))).toBe(false);
+    }
   });
 });
 
