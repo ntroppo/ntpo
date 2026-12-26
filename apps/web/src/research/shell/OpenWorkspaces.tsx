@@ -55,7 +55,9 @@ import { contextMenuSourceOf, openContextMenuFromKeyboard } from "~/contextMenuS
 import type { DesignNavigation } from "./designView";
 import { nextTabIndex } from "./workspaceView";
 import { ProviderLogo } from "~/components/chat/ProviderLogo";
+import { DualPaneSplitToggle } from "./DualPaneSplitToggle";
 import { QuickLaunchPopover } from "./QuickLaunchPopover";
+import { inferThreadDriver } from "./threadDriver";
 import { setFixedTabHidden, useHiddenFixedTabs, type FixedTab } from "./fixedTabs";
 
 const tabWidth = 156;
@@ -93,15 +95,6 @@ type Actions = {
   getDrag: () => HomeReturnThread | null;
   setDrag: (target: HomeReturnThread | null) => void;
 };
-function inferTabDriver(
-  instanceId: string | undefined,
-  model: string | undefined,
-): "claudeAgent" | "codex" | null {
-  const hint = `${instanceId ?? ""} ${model ?? ""}`.toLowerCase();
-  if (hint.includes("claude")) return "claudeAgent";
-  if (hint.includes("codex") || hint.includes("gpt-")) return "codex";
-  return null;
-}
 
 function WorkspaceTab({
   tab,
@@ -148,9 +141,7 @@ function WorkspaceTab({
     const activeInstance = composer?.activeProvider;
     return activeInstance ? composer.modelSelectionByProvider[activeInstance] : undefined;
   });
-  const tabDriver = !closed && !pinned && !report
-    ? inferTabDriver(tabSelection?.instanceId, tabSelection?.model)
-    : null;
+  const tabDriver = !closed && !pinned && !report ? inferThreadDriver(tabSelection) : null;
   const active =
     tab.kind === "draft"
       ? params.draftId === tab.draftId
@@ -842,6 +833,7 @@ export function OpenWorkspaces({
           <TooltipPopup>{newChatLabel}</TooltipPopup>
         </Tooltip>
         <QuickLaunchPopover />
+        <DualPaneSplitToggle open={open} />
         {(hasTabs || closed.length > 0 || reopen.length > 0) && (
           <Menu>
             <MenuTrigger

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { use, useState } from "react";
 
 import { DownloadIcon } from "~/components/solar";
 import { useComposerHandleContext } from "~/composerHandleContext";
@@ -7,6 +7,7 @@ import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useResearchLocale } from "~/research/i18n";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
+import { ChartActionContext } from "./chartActionContext";
 import { fillActiveComposerPrompt } from "./fillActiveComposerPrompt";
 import {
   buildChartSvgMarkup,
@@ -504,11 +505,13 @@ function ChartActionBar({
   readonly onRunAction?: ((prompt: string) => void) | undefined;
 }) {
   const composerRef = useComposerHandleContext();
+  const askElsewhere = use(ChartActionContext);
   const keys = makeStableKeys(actions.map((action) => action.label));
 
   const run = (prompt: string) => {
-    if (onRunAction) {
-      onRunAction(prompt);
+    const handler = onRunAction ?? askElsewhere;
+    if (handler) {
+      handler(prompt);
       return;
     }
     const composer = composerRef?.current;

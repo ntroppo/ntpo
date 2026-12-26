@@ -12,6 +12,7 @@ import { studyDraft, initialSetup } from "../study/setupDraft";
 import { studyKey } from "../study/studyNavigation";
 import { StudyFlowPanel } from "../study/StudyFlowPanel";
 import { DesignContext, useDesignNavigation } from "./designView";
+import { DualPaneSplitHost } from "./DualPaneSplitHost";
 import { setWorkspaceView } from "./workspaceView";
 
 type DocumentTarget = {
@@ -99,7 +100,7 @@ export function DesignCanvas({ children, aside }: { children: ReactNode; aside?:
           hidden ? "invisible absolute inset-0 pointer-events-none" : "relative flex-1",
         )}
       >
-        {children}
+        <DualPaneSplitHost>{children}</DualPaneSplitHost>
       </div>
       {target && navigation && (
         <section
