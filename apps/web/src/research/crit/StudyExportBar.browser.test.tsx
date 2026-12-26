@@ -3,6 +3,7 @@ import type { StudyView } from "@ntpo/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
+import { usePinnedVisualsStore } from "../study/pinnedVisualsStore";
 import { StudyExportBar } from "./StudyExportBar";
 
 const view = {
@@ -81,4 +82,32 @@ it("says so when a copy is refused", async () => {
   await expect
     .element(screen.getByRole("alert"))
     .toHaveTextContent("클립보드에 복사하지 못했어요.");
+});
+
+it("prints this project's pinned visuals and leaves other projects' pins out", async () => {
+  const store = usePinnedVisualsStore.getState();
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => store.clearPinnedVisuals());
+  store.clearPinnedVisuals();
+  const pin = (title: string, projectKey: string) =>
+    store.pinVisual({
+      kind: "svg",
+      title,
+      code: `<svg viewBox="0 0 9 9"><text>${title}</text></svg>`,
+      language: "svg",
+      projectKey,
+    });
+  pin("우리 구조도", "mine");
+  pin("다른 구조도", "other");
+  const print = vi.fn();
+  await using screen = await render(
+    <StudyExportBar view={view} runs={[]} secondaryMetrics={[]} projectKey="mine" ko />,
+  );
+  using _append = framePrint(print);
+  await screen.getByRole("button", { name: "인쇄 / PDF" }).click();
+  await vi.waitFor(() => expect(print).toHaveBeenCalledOnce());
+  const frame = document.querySelector<HTMLIFrameElement>("iframe[srcdoc]");
+  const figures = [...(frame?.contentDocument?.querySelectorAll("figure svg") ?? [])];
+  expect(figures.map((figure) => figure.textContent)).toEqual(["우리 구조도"]);
+  frame?.contentWindow?.dispatchEvent(new Event("afterprint"));
 });

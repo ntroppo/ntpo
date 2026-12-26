@@ -39,6 +39,7 @@ import { StudyRunMatrix } from "../study/StudyRunMatrix";
 import { StudySecondaryMetrics } from "../study/StudySecondaryMetrics";
 import { StudyExecutiveStrip, trustedPair } from "../study/StudyExecutiveStrip";
 import { PinnedVisualsSection } from "./PinnedVisualsSection";
+import { RunAutoCompareMatrix } from "./RunAutoCompareMatrix";
 import { StudyExportBar } from "./StudyExportBar";
 import { measureStats, secondaryMetricsOf } from "../study/studyStats";
 import { StudyBarComparisonSvg, StudyProgressionSvg } from "../study/StudyMetricChart";
@@ -391,6 +392,14 @@ function Comparison({
             ko={ko}
             onSelectRun={inspect && ((run) => inspect({ run }))}
           />
+          <RunAutoCompareMatrix
+            runs={runs}
+            secondaryMetrics={secondaryMetrics}
+            lowerIsBetter={lowerIsBetter}
+            metric={displayMetric ?? pair.metric}
+            unit={pair.unit}
+            decisionId={view.proposal.decision}
+          />
           <StudyRunMatrix
             runs={runs}
             activeRunId={runs[0].runId}
@@ -674,6 +683,7 @@ export function StudyReader({
       secondaryMetrics={secondaryMetrics}
       lowerIsBetter={lowerIsBetterForExport}
       markdown={document?.markdown}
+      projectKey={locator.projectId}
       ko={ko}
     />
   );

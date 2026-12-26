@@ -373,4 +373,93 @@ describe("studyReportExport", () => {
     });
     expect(zero).not.toMatch(/NaN|Infinity/u);
   });
+
+  const runs = [
+    { questionId: "old", conditionLabel: "<b>first</b>", conditionValue: 85, startedAt: 1 },
+    { questionId: "dec-1", conditionLabel: "second", conditionValue: 70, startedAt: 2 },
+  ].map((run) => ({
+    runId: run.questionId,
+    status: "completed",
+    baselineValue: 100,
+    finishedAt: null,
+    ...run,
+  })) as unknown as Parameters<typeof buildStandaloneHtmlReport>[0]["runs"];
+
+  it("adds the run comparison once two runs can be compared, with labels escaped", () => {
+    const report = (count: number) =>
+      buildStandaloneHtmlReport({
+        view: withComparison({}, { metric: "<i>p95</i>" }, { metric: "<i>p95</i>" }),
+        runs: runs.slice(0, count),
+        secondaryMetrics: [{ metric: "<img src=x>", unit: "<u>", baseline: 1, condition: 2 }],
+        lowerIsBetter: true,
+        ko: false,
+      });
+    expect(report(1)).not.toContain("Latest runs side by side");
+    const html = report(2);
+    expect(html).toContain("Latest runs side by side");
+    expect(html).toContain("&lt;b&gt;first&lt;/b&gt;");
+    expect(html).not.toMatch(/<(?:b|i|u|img)[ >]/u);
+    expect(html).toMatch(/class="best"><span class="best-label">Best<\/span>second/u);
+    expect(html).toContain('<td class="best row-best">70 ms</td>');
+    expect(html).toContain('<td class="best">2 &lt;u&gt;</td>');
+  });
+
+  it("sanitizes pinned drawings, escapes pinned text and notes a visual it cannot read", () => {
+    const pin = (id: string, kind: "chart" | "svg", code: string, title = id) => ({
+      id,
+      kind,
+      code,
+      title,
+      language: kind === "svg" ? "svg" : "ntpo-chart",
+      pinnedAt: 0,
+    });
+    const html = buildStandaloneHtmlReport({
+      view,
+      runs: [],
+      pinnedVisuals: [
+        pin(
+          "drawing",
+          "svg",
+          `<svg viewBox="0 0 10 10" onload="alert(1)"><script>alert(2)</script><foreignObject><p>raw</p></foreignObject><rect width="5" height="5" onclick="alert(3)" fill="url(https://evil.example/x)"/><text>&lt;img src=x onerror=alert(4)&gt;</text></svg>`,
+          `<img src=x onerror="alert(5)">`,
+        ),
+        pin(
+          "chart",
+          "chart",
+          JSON.stringify({ type: "bar", items: [{ label: "<script>x</script>", value: 3 }] }),
+        ),
+        pin("broken", "chart", "<script>alert(6)</script>"),
+      ],
+      ko: true,
+    });
+    expect(html).toContain("대화에서 고정한 시각화");
+    expect(html).not.toMatch(/<script|<img|<foreignObject|onload=|onclick=|evil\.example/iu);
+    expect(html).toContain("&lt;img src=x onerror=alert(4)&gt;");
+    expect(html).toContain("&lt;img src=x onerror=&quot;alert(5)&quot;&gt;");
+    expect(html).toContain("&lt;script&gt;x&lt;/script&gt;");
+    expect(html).not.toContain("alert(6)");
+    expect(html).toContain("이 시각화를 표시할 수 없어요.");
+  });
+
+  it("keeps gradients of separate pinned drawings apart in one document", () => {
+    const code = (color: string) =>
+      `<svg viewBox="0 0 10 10"><defs><linearGradient id="g"><stop stop-color="${color}"/></linearGradient></defs><rect width="9" height="9" fill="url(#g)"/></svg>`;
+    const html = buildStandaloneHtmlReport({
+      view,
+      runs: [],
+      pinnedVisuals: ["red", "blue"].map((color) => ({
+        id: color,
+        kind: "svg" as const,
+        title: color,
+        code: code(color),
+        language: "svg",
+        pinnedAt: 0,
+      })),
+      ko: false,
+    });
+    for (const prefix of ["pin1-", "pin2-"]) {
+      expect(html.split(`id="${prefix}g"`)).toHaveLength(2);
+      expect(html).toContain(`fill="url(#${prefix}g)"`);
+    }
+  });
 });

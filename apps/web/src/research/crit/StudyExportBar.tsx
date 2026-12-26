@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { ResearchStudyRun, StudyView } from "@ntpo/contracts";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
@@ -19,6 +19,7 @@ import {
   downloadBlob,
   printHtmlReport,
 } from "./studyReportExport";
+import { pinnedVisualsFor, usePinnedVisualsStore } from "../study/pinnedVisualsStore";
 import type { SecondaryMetricView } from "../study/studyStats";
 
 function slugify(question: string): string {
@@ -46,6 +47,7 @@ export function StudyExportBar({
   secondaryMetrics,
   lowerIsBetter,
   markdown,
+  projectKey,
   ko,
 }: {
   readonly view: StudyView;
@@ -53,9 +55,13 @@ export function StudyExportBar({
   readonly secondaryMetrics: ReadonlyArray<SecondaryMetricView>;
   readonly lowerIsBetter?: boolean | undefined;
   readonly markdown?: string | undefined;
+  /** Adds the visuals pinned in this project to the HTML and PDF report. */
+  readonly projectKey?: string | undefined;
   readonly ko: boolean;
 }) {
   const [status, setStatus] = useState<ExportStatus | "">("");
+  const htmlHintId = useId();
+  const pins = usePinnedVisualsStore((state) => state.items);
 
   const flash = (next: ExportStatus) => {
     setStatus(next);
@@ -74,26 +80,23 @@ export function StudyExportBar({
   const baseName = slugify(view.material.question);
   const chartSvg = buildStudyChartSvg({ view, runs, lowerIsBetter, ko });
 
-  const exportHtml = () => {
-    const html = buildStandaloneHtmlReport({
+  const reportHtml = () =>
+    buildStandaloneHtmlReport({
       view,
       runs,
       secondaryMetrics,
       lowerIsBetter,
+      pinnedVisuals: projectKey === undefined ? [] : pinnedVisualsFor(pins, projectKey),
       ko,
     });
-    downloadBlob(html, `${baseName}.html`, "text/html;charset=utf-8");
+
+  const exportHtml = () => {
+    downloadBlob(reportHtml(), `${baseName}.html`, "text/html;charset=utf-8");
     flash("html");
   };
 
   const printReport = () => {
-    const html = buildStandaloneHtmlReport({
-      view,
-      runs,
-      secondaryMetrics,
-      lowerIsBetter,
-      ko,
-    });
+    const html = reportHtml();
     flash("print");
     printHtmlReport(html, () => flash("print-failed"));
   };
@@ -165,9 +168,16 @@ export function StudyExportBar({
           <ChevronDownIcon aria-hidden className="size-3.5 opacity-70" />
         </MenuTrigger>
         <MenuPopup align="end">
-          <MenuItem onClick={exportHtml}>
+          <MenuItem onClick={exportHtml} aria-describedby={htmlHintId}>
             <FileTextIcon aria-hidden />
             {ko ? "HTML 보고서" : "HTML report"}
+            <span
+              id={htmlHintId}
+              aria-hidden
+              className="ms-auto ps-3 text-meta text-muted-foreground"
+            >
+              {ko ? "공유용 파일" : "File to share"}
+            </span>
           </MenuItem>
           {chartSvg && (
             <MenuItem onClick={exportSvg}>
@@ -188,9 +198,7 @@ export function StudyExportBar({
           <ChevronDownIcon aria-hidden className="size-3.5 opacity-70" />
         </MenuTrigger>
         <MenuPopup align="end">
-          <MenuItem onClick={copyMarkdown}>
-            {ko ? "Markdown 복사" : "Copy Markdown"}
-          </MenuItem>
+          <MenuItem onClick={copyMarkdown}>{ko ? "Markdown 복사" : "Copy Markdown"}</MenuItem>
           <MenuItem onClick={copyLatex}>{ko ? "LaTeX 표" : "Copy LaTeX"}</MenuItem>
         </MenuPopup>
       </Menu>

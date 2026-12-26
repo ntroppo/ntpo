@@ -6,7 +6,11 @@ import { downloadSafeSvg, renderSafeSvgNode } from "~/components/chat/safeSvgVie
 import { DownloadIcon, PinOffIcon } from "~/components/solar";
 import { Button } from "~/components/ui/button";
 import { useResearchLocale } from "../i18n";
-import { type PinnedVisualItem, usePinnedVisualsStore } from "../study/pinnedVisualsStore";
+import {
+  type PinnedVisualItem,
+  pinnedVisualsFor,
+  usePinnedVisualsStore,
+} from "../study/pinnedVisualsStore";
 
 function renderVisual(item: PinnedVisualItem) {
   if (item.kind === "svg") {
@@ -101,9 +105,9 @@ function PinnedVisual({ item, ko }: { readonly item: PinnedVisualItem; readonly 
 /** Visuals pinned from chats in this project, plus pins that recorded no project. */
 export function PinnedVisualsSection({ projectKey }: { readonly projectKey?: string | undefined }) {
   const ko = useResearchLocale() === "ko";
-  const items = usePinnedVisualsStore((state) => state.items).filter(
-    (item) =>
-      projectKey === undefined || item.projectKey === undefined || item.projectKey === projectKey,
+  const items = pinnedVisualsFor(
+    usePinnedVisualsStore((state) => state.items),
+    projectKey,
   );
   if (items.length === 0) return null;
   const heading = ko ? "대화에서 고정한 시각화" : "Pinned from chat";

@@ -4,6 +4,9 @@ import {
   formatWelchP,
   type ComparisonInference,
 } from "../study/studyInference";
+import type { PinnedVisualItem } from "../study/pinnedVisualsStore";
+import { pinnedVisualsHtml, REPORT_SECTION_CSS, runCompareHtml } from "./reportHtmlSections";
+import { buildRunAutoCompareMatrix } from "./runAutoCompareModel";
 import {
   changeLabel,
   clipSvgText,
@@ -342,12 +345,15 @@ export function buildStandaloneHtmlReport({
   view,
   runs,
   secondaryMetrics,
+  lowerIsBetter,
+  pinnedVisuals = [],
   ko,
 }: {
   readonly view: StudyView;
   readonly runs: ReadonlyArray<ResearchStudyRun>;
   readonly secondaryMetrics?: ReadonlyArray<SecondaryMetricView> | undefined;
   readonly lowerIsBetter?: boolean | undefined;
+  readonly pinnedVisuals?: ReadonlyArray<PinnedVisualItem> | undefined;
   readonly ko: boolean;
 }): string {
   const m = view.material;
@@ -388,6 +394,16 @@ export function buildStandaloneHtmlReport({
         )
       : "";
   const progressionHtml = runs.length >= 2 ? renderProgressionSvg(runs, unit) : "";
+  const matrix = buildRunAutoCompareMatrix({
+    runs,
+    secondaryMetrics: sec,
+    lowerIsBetter,
+    unit,
+    decisionId: view.proposal.decision,
+  });
+  const matrixHtml = matrix
+    ? runCompareHtml(matrix, baseline?.metric ?? condition?.metric ?? "", unit, ko)
+    : "";
   const kpiCards: string[] = [];
   if (baseline?.value != null) {
     const nNote = baseStats.sampleCount > 1 ? ` (n=${baseStats.sampleCount})` : "";
@@ -483,8 +499,7 @@ export function buildStandaloneHtmlReport({
     .badge, .kpi-card { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .badge { border: 1px solid currentColor; }
     footer { margin-top: 20px; }
-  }
-</style>
+  }${REPORT_SECTION_CSS}</style>
 </head>
 <body>
   <header>
@@ -500,8 +515,10 @@ export function buildStandaloneHtmlReport({
   </section>
   ${chartHtml ? `<section><h2>${ko ? "측정값 비교" : "Comparison"}</h2>${chartHtml}${statsHtml}</section>` : ""}
   ${progressionHtml ? `<section><h2>${ko ? "실행 추이" : "Run progression"}</h2>${progressionHtml}</section>` : ""}
+  ${matrixHtml}
   ${secondaryHtml}
   ${checksHtml}
+  ${pinnedVisualsHtml(pinnedVisuals, ko)}
   <section>
     <h2>${ko ? "한계" : "Limitations"}</h2>
     <p>${escapeHtml(m.limitation)}</p>

@@ -87,6 +87,17 @@ function saveItems(items: ReadonlyArray<PinnedVisualItem>): boolean {
   }
 }
 
+/** A project's pins, plus pins that recorded no project. Every pin without a project given. */
+export function pinnedVisualsFor(
+  items: ReadonlyArray<PinnedVisualItem>,
+  projectKey: string | undefined,
+): ReadonlyArray<PinnedVisualItem> {
+  return items.filter(
+    (item) =>
+      projectKey === undefined || item.projectKey === undefined || item.projectKey === projectKey,
+  );
+}
+
 export const usePinnedVisualsStore = create<PinnedVisualsState>((set, get) => {
   const keep = (predicate: (item: PinnedVisualItem) => boolean) => {
     const items = get().items.filter(predicate);
