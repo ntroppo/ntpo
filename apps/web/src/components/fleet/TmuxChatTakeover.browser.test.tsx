@@ -241,6 +241,7 @@ it("asks to close the old pane of a waiting agent and closes that pane only on r
   const close = page.getByRole("button", { name: "기존 tmux 창 닫기" });
   await expect.element(close).toBeVisible();
   await expect.element(page.getByText(/기존 tmux 창\(review\)을 닫을까요\?/)).toBeVisible();
+  expect(state.addToast).toHaveBeenLastCalledWith(expect.objectContaining({ timeout: 0 }));
   await captureBoard("tmux-takeover-close");
   expect(bridge.closeTmuxPane).not.toHaveBeenCalled();
 

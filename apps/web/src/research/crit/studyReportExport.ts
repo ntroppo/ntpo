@@ -5,7 +5,13 @@ import {
   type ComparisonInference,
 } from "../study/studyInference";
 import type { PinnedVisualItem } from "../study/pinnedVisualsStore";
-import { pinnedVisualsHtml, REPORT_SECTION_CSS, runCompareHtml } from "./reportHtmlSections";
+import type { ExperimentMemoryEntry } from "../memory/experimentMemoryModel";
+import {
+  decisionFlowHtml,
+  pinnedVisualsHtml,
+  REPORT_SECTION_CSS,
+  runCompareHtml,
+} from "./reportHtmlSections";
 import { buildRunAutoCompareMatrix } from "./runAutoCompareModel";
 import {
   changeLabel,
@@ -347,6 +353,7 @@ export function buildStandaloneHtmlReport({
   secondaryMetrics,
   lowerIsBetter,
   pinnedVisuals = [],
+  decisionEntries = [],
   ko,
 }: {
   readonly view: StudyView;
@@ -354,6 +361,7 @@ export function buildStandaloneHtmlReport({
   readonly secondaryMetrics?: ReadonlyArray<SecondaryMetricView> | undefined;
   readonly lowerIsBetter?: boolean | undefined;
   readonly pinnedVisuals?: ReadonlyArray<PinnedVisualItem> | undefined;
+  readonly decisionEntries?: ReadonlyArray<ExperimentMemoryEntry> | undefined;
   readonly ko: boolean;
 }): string {
   const m = view.material;
@@ -519,6 +527,7 @@ export function buildStandaloneHtmlReport({
   ${secondaryHtml}
   ${checksHtml}
   ${pinnedVisualsHtml(pinnedVisuals, ko)}
+  ${decisionFlowHtml(decisionEntries, ko)}
   <section>
     <h2>${ko ? "한계" : "Limitations"}</h2>
     <p>${escapeHtml(m.limitation)}</p>

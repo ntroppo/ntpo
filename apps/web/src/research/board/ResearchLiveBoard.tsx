@@ -151,7 +151,7 @@ function Board({
     files: ko ? "파일·스냅샷" : "Files & snapshots",
     goal: ko ? "연구 목표" : "Study goal",
     stages: ko ? "파이프라인 · 결정 흐름도" : "Pipeline & decision flow",
-    memory: ko ? "실험 기억" : "Experiment memory",
+    memory: ko ? "실험 기록" : "Experiment log",
     settings: ko ? "연구 설정" : "Study settings",
   };
   const [reportTools, setReportTools] = useState(false);

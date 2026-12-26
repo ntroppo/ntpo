@@ -462,4 +462,39 @@ describe("studyReportExport", () => {
       expect(html).toContain(`fill="url(#${prefix}g)"`);
     }
   });
+
+  it("adds the decision flow oldest first with its text escaped, and omits an empty one", () => {
+    const base = { projectKey: "mine", doNotRetry: false } as const;
+    const decisionEntries = [
+      {
+        ...base,
+        id: "b",
+        verdict: "failure" as const,
+        doNotRetry: true,
+        title: "<img src=x onerror=alert(1)>",
+        change: "<script>alert(2)</script>",
+        result: "out of <b>memory</b>",
+        serverLabel: "gpu-private",
+        createdAt: "2026-12-21T00:00:00.000Z",
+      },
+      {
+        ...base,
+        id: "a",
+        verdict: "success" as const,
+        title: "Cache & reuse",
+        createdAt: "2026-12-20T00:00:00.000Z",
+      },
+    ];
+    const report = (entries?: typeof decisionEntries) =>
+      buildStandaloneHtmlReport({ view, runs: [], decisionEntries: entries, ko: true });
+    const html = report(decisionEntries);
+    expect(html).toContain("<h2>결정 흐름</h2>");
+    expect(html).toContain("총 시도 2건 · 개선 1건 · 실패 기록 1건 · 보류 0건");
+    expect(html).toMatch(/#1 <strong>Cache &amp; reuse<[\s\S]*#2 <strong>&lt;img src=x/u);
+    expect(html).toContain("실패 기록 · 재시도 금지");
+    expect(html).toContain("&lt;script&gt;alert(2)&lt;/script&gt; → out of &lt;b&gt;memory");
+    expect(html).not.toMatch(/<(?:script|img|b)[ >]/u);
+    expect(html).not.toContain("gpu-private");
+    for (const empty of [report([]), report()]) expect(empty).not.toContain("결정 흐름");
+  });
 });

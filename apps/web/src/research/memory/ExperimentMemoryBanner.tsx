@@ -27,14 +27,14 @@ export function ExperimentMemoryBanner({
   return (
     <div
       role="group"
-      aria-label={ko ? "실험 기억" : "Experiment memory"}
+      aria-label={ko ? "실험 기록" : "Experiment log"}
       className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border/60 bg-card/40 px-3 py-1.5"
     >
       <p className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-sm">
         <span>
           {ko
-            ? `이 프로젝트의 실험 기억 ${entries.length}건이 있어요`
-            : `Experiment memories in this project: ${entries.length}`}
+            ? `이 프로젝트의 실험 기록 ${entries.length}건이 있어요`
+            : `Experiment log entries in this project: ${entries.length}`}
         </span>
         {failures > 0 ? (
           <span className="inline-flex items-center gap-1.5 text-meta text-muted-foreground">

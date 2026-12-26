@@ -8,6 +8,15 @@ import {
   type SafeSvgNode,
   serializeSafeSvg,
 } from "~/components/chat/markdownSvgModel";
+import {
+  buildDecisionFlowNodes,
+  decisionDateText,
+  decisionFlowSummaryText,
+  decisionVerdictLabel,
+  describeDecisionOutcome,
+  summarizeDecisionFlow,
+} from "../memory/decisionFlowModel";
+import type { ExperimentMemoryEntry } from "../memory/experimentMemoryModel";
 import type { PinnedVisualItem } from "../study/pinnedVisualsStore";
 import {
   type RunCompareMatrix,
@@ -35,7 +44,22 @@ export const REPORT_SECTION_CSS = `
   .pin + .pin { border-top: 1px solid #e2e8f0; }
   .pin figcaption { margin-bottom: 8px; font-weight: 600; overflow-wrap: anywhere; }
   .pin svg { display: block; max-width: 100%; height: auto; }
+  .flow ol { list-style: none; margin: 12px 0 0; padding: 0; }
+  .flow li { position: relative; padding: 0 0 18px 24px; overflow-wrap: anywhere; }
+  .flow li:last-child { padding-bottom: 0; }
+  .flow li:not(:last-child)::after { content: ""; position: absolute; left: 4px; top: 22px; bottom: -4px; border-left: 1px solid #cbd5e1; }
+  .flow li::before { content: ""; position: absolute; left: 0; top: 9px; width: 9px; height: 9px; border-radius: 50%; background: #64748b; }
+  .flow li.success::before { background: #47739a; }
+  .flow li.failure::before { background: #b91c1c; }
+  .flow p { margin: 2px 0; }
+  .flow .verdict { font-size: 0.85rem; font-weight: 600; color: #475569; }
+  .flow .success .verdict, .flow .success .outcome { color: #3a6084; }
+  .flow .failure .verdict, .flow .failure .outcome { color: #991b1b; }
+  .flow .label { color: #64748b; }
   @media print {
+    .flow { break-inside: auto; page-break-inside: auto; }
+    .flow li { break-inside: avoid; page-break-inside: avoid; }
+    .flow li::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .compare-scroll { overflow: visible; }
     .compare { font-size: 8.5pt; }
     .compare th, .compare td { padding: 5px 6px; }
@@ -116,4 +140,42 @@ export function pinnedVisualsHtml(items: ReadonlyArray<PinnedVisualItem>, ko: bo
     })
     .join("");
   return `<section class="pins"><h2>${ko ? "대화에서 고정한 시각화" : "Pinned from chat"}</h2>${figures}</section>`;
+}
+
+/** Server names stay out: the report is a file people pass on. */
+export function decisionFlowHtml(
+  entries: ReadonlyArray<ExperimentMemoryEntry>,
+  ko: boolean,
+): string {
+  if (entries.length === 0) return "";
+  const steps = buildDecisionFlowNodes(entries)
+    .map((node) => {
+      const segment = (label: string, text: string | null, tone = "") =>
+        text ? [`<span${tone}><span class="label">${label}</span> ${escapeHtml(text)}</span>`] : [];
+      const chain = [
+        ...segment(ko ? "결정" : "Decision", node.decision),
+        ...segment(ko ? "실행" : "Action", node.action),
+        ...segment(ko ? "결과" : "Outcome", node.outcome ?? node.note, ' class="outcome"'),
+      ].join(" → ");
+      const verdict = [
+        decisionVerdictLabel(node.verdict, ko),
+        ...(node.doNotRetry ? [ko ? "재시도 금지" : "Do not retry"] : []),
+      ].join(" · ");
+      const date = decisionDateText(node.createdAt, ko);
+      return [
+        `<li class="${node.verdict}">`,
+        `<p>#${node.step} <strong>${escapeHtml(node.title)}</strong> <span class="verdict">${verdict}</span>`,
+        date ? ` <time class="meta">${escapeHtml(date)}</time></p>` : "</p>",
+        `<p>${chain}</p>`,
+        node.action ? `<p class="meta">${escapeHtml(describeDecisionOutcome(node, ko))}</p>` : "",
+        node.outcome
+          ? segment(ko ? "메모" : "Note", node.note)
+              .map((n) => `<p>${n}</p>`)
+              .join("")
+          : "",
+        "</li>",
+      ].join("");
+    })
+    .join("");
+  return `<section class="flow"><h2>${ko ? "결정 흐름" : "Decision flow"}</h2><p class="meta">${decisionFlowSummaryText(summarizeDecisionFlow(entries), ko)}</p><ol>${steps}</ol></section>`;
 }

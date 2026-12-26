@@ -3,6 +3,7 @@ import type { StudyView } from "@ntpo/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
+import { experimentMemoryScope } from "../memory/experimentMemory.testkit";
 import { usePinnedVisualsStore } from "../study/pinnedVisualsStore";
 import { StudyExportBar } from "./StudyExportBar";
 
@@ -84,7 +85,11 @@ it("says so when a copy is refused", async () => {
     .toHaveTextContent("클립보드에 복사하지 못했어요.");
 });
 
-it("prints this project's pinned visuals and leaves other projects' pins out", async () => {
+it("prints this project's pins and experiment log and leaves other projects' out", async () => {
+  using _memory = experimentMemoryScope([
+    { title: "우리 실험" },
+    { title: "다른 실험", projectKey: "other" },
+  ]);
   const store = usePinnedVisualsStore.getState();
   using cleanup = new DisposableStack();
   cleanup.defer(() => store.clearPinnedVisuals());
@@ -109,5 +114,7 @@ it("prints this project's pinned visuals and leaves other projects' pins out", a
   const frame = document.querySelector<HTMLIFrameElement>("iframe[srcdoc]");
   const figures = [...(frame?.contentDocument?.querySelectorAll("figure svg") ?? [])];
   expect(figures.map((figure) => figure.textContent)).toEqual(["우리 구조도"]);
+  const steps = [...(frame?.contentDocument?.querySelectorAll(".flow li strong") ?? [])];
+  expect(steps.map((step) => step.textContent)).toEqual(["우리 실험"]);
   frame?.contentWindow?.dispatchEvent(new Event("afterprint"));
 });

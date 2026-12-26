@@ -123,6 +123,7 @@ export function useResumeTmuxInChat({
       const toastId = toastManager.add({
         type: "success",
         title,
+        timeout: 0,
         description: ko
           ? `기존 tmux 창(${pane.name})을 닫을까요? 차트, 결과 파일, 실험 기록은 ntpo에서 이어서 쓸 수 있어요.`
           : `Close the old tmux pane (${pane.name})? Charts, result files, and experiment logs continue in ntpo.`,
@@ -145,7 +146,7 @@ export function useResumeTmuxInChat({
       : "The old tmux pane is still active. Close it when finished.";
     const available = ko
       ? "이제 차트, 결과 파일, 실험 기록을 함께 쓸 수 있어요."
-      : "Charts, result files, and experiment memory are available here.";
+      : "Charts, result files, and experiment logs are available here.";
     toastManager.add({ type: "success", title, description: active ? stillActive : available });
   }
 

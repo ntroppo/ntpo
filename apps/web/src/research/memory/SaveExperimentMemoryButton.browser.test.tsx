@@ -31,7 +31,7 @@ it("prefills the review from the message and saves what the person corrected", a
       <SaveExperimentMemoryButton messageText={message} projectKey="mine" threadId="thread-1" />
     </ToastProvider>,
   );
-  await screen.getByRole("button", { name: "실험 기억으로 저장" }).click();
+  await screen.getByRole("button", { name: "실험 기록으로 저장" }).click();
   const dialog = page.getByRole("dialog");
   const title = dialog.getByRole("textbox", { name: "제목" });
   await expect.element(title).toHaveValue("배치 크기 512 실험");
@@ -46,7 +46,7 @@ it("prefills the review from the message and saves what the person corrected", a
   await title.fill("배치 512는 메모리 부족");
   await dialog.getByRole("textbox", { name: "변경" }).fill("batch 256 → 512");
   await dialog.getByRole("button", { name: "저장", exact: true }).click();
-  await expect.element(page.getByText("실험 기억에 저장했어요")).toBeVisible();
+  await expect.element(page.getByText("실험 기록에 저장했어요")).toBeVisible();
   await expect.element(dialog).not.toBeInTheDocument();
   expect(useExperimentMemoryStore.getState().entries).toMatchObject([
     {
@@ -67,7 +67,7 @@ it("does not carry the retry ban over to a success", async () => {
   await using screen = await render(
     <SaveExperimentMemoryButton messageText={message} projectKey="mine" />,
   );
-  await screen.getByRole("button", { name: "실험 기억으로 저장" }).click();
+  await screen.getByRole("button", { name: "실험 기록으로 저장" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "성공", exact: true }).click();
   await expect.element(dialog.getByRole("switch")).not.toBeInTheDocument();
@@ -83,7 +83,7 @@ it("keeps the review open and says so when browser storage is full", async () =>
   await using screen = await render(
     <SaveExperimentMemoryButton messageText={message} projectKey="mine" />,
   );
-  await screen.getByRole("button", { name: "실험 기억으로 저장" }).click();
+  await screen.getByRole("button", { name: "실험 기록으로 저장" }).click();
   using _full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
     throw new DOMException("full", "QuotaExceededError");
   });
@@ -108,7 +108,7 @@ it("offers saving on a chat comparison and not on a plain chart or a running job
       }}
     />
   );
-  const save = page.getByRole("button", { name: "실험 기억으로 저장" });
+  const save = page.getByRole("button", { name: "실험 기록으로 저장" });
   await using screen = await render(
     chart({ kind: "bar", items: [{ label: "기존", value: 1 }] } as InlineChartSpec),
   );

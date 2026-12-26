@@ -52,7 +52,7 @@ function MemoryReview({
     }
     toastManager.add({
       type: "success",
-      title: ko ? "실험 기억에 저장했어요" : "Saved to experiment memory",
+      title: ko ? "실험 기록에 저장했어요" : "Saved to experiment log",
     });
     onSaved();
   };
@@ -60,7 +60,7 @@ function MemoryReview({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{ko ? "실험 기억으로 저장" : "Save to experiment memory"}</DialogTitle>
+        <DialogTitle>{ko ? "실험 기록으로 저장" : "Save to experiment log"}</DialogTitle>
         <DialogDescription>
           {ko
             ? "대화에서 읽은 내용이에요. 저장하기 전에 확인해 주세요."
@@ -98,7 +98,7 @@ export function SaveExperimentMemoryButton(props: MemorySource) {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<Button type="button" variant="ghost-muted" size="xs" />}>
         <PlusIcon aria-hidden className="size-3" />
-        <span>{ko ? "실험 기억으로 저장" : "Save to experiment memory"}</span>
+        <span>{ko ? "실험 기록으로 저장" : "Save to experiment log"}</span>
       </DialogTrigger>
       <DialogPopup>
         <MemoryReview {...props} onSaved={() => setOpen(false)} />

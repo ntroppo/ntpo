@@ -19,6 +19,10 @@ import {
   downloadBlob,
   printHtmlReport,
 } from "./studyReportExport";
+import {
+  selectProjectExperimentMemories,
+  useExperimentMemoryStore,
+} from "../memory/experimentMemoryStore";
 import { pinnedVisualsFor, usePinnedVisualsStore } from "../study/pinnedVisualsStore";
 import type { SecondaryMetricView } from "../study/studyStats";
 
@@ -55,13 +59,14 @@ export function StudyExportBar({
   readonly secondaryMetrics: ReadonlyArray<SecondaryMetricView>;
   readonly lowerIsBetter?: boolean | undefined;
   readonly markdown?: string | undefined;
-  /** Adds the visuals pinned in this project to the HTML and PDF report. */
+  /** Adds this project's pinned visuals and experiment log to the HTML and PDF report. */
   readonly projectKey?: string | undefined;
   readonly ko: boolean;
 }) {
   const [status, setStatus] = useState<ExportStatus | "">("");
   const htmlHintId = useId();
   const pins = usePinnedVisualsStore((state) => state.items);
+  const memories = useExperimentMemoryStore((state) => state.entries);
 
   const flash = (next: ExportStatus) => {
     setStatus(next);
@@ -87,6 +92,8 @@ export function StudyExportBar({
       secondaryMetrics,
       lowerIsBetter,
       pinnedVisuals: projectKey === undefined ? [] : pinnedVisualsFor(pins, projectKey),
+      decisionEntries:
+        projectKey === undefined ? [] : selectProjectExperimentMemories(memories, projectKey),
       ko,
     });
 

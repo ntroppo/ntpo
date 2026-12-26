@@ -8,6 +8,7 @@ import { Switch } from "~/components/ui/switch";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
 import { useResearchLocale } from "../i18n";
+import { DecisionFlowView } from "./DecisionFlowView";
 import { ExperimentMemoryFields } from "./ExperimentMemoryFields";
 import {
   type ExperimentMemoryEntry,
@@ -29,6 +30,11 @@ const FILTERS: ReadonlyArray<{
   { value: "failure", ko: "실패 기록", en: "Failures" },
   { value: "hold", ko: "보류", en: "On hold" },
 ];
+
+const VIEWS = [
+  { value: "list", ko: "목록", en: "List" },
+  { value: "flow", ko: "결정 흐름", en: "Decision flow" },
+] as const;
 
 function matches(entry: ExperimentMemoryEntry, query: string): boolean {
   const { title, hypothesis, change, result, lesson, serverLabel } = entry;
@@ -96,6 +102,7 @@ export function ExperimentMemoryTimeline({
   );
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = useState<ExperimentVerdict | "all">("all");
+  const [view, setView] = useState<(typeof VIEWS)[number]["value"]>("list");
   const [search, setSearch] = useState("");
   // Deleting the last memory must not take the section away under the pointer.
   const [shown, setShown] = useState(!inReport);
@@ -107,7 +114,7 @@ export function ExperimentMemoryTimeline({
     (entry) => (filter === "all" || entry.verdict === filter) && (!query || matches(entry, query)),
   );
   const insert = onUseInChat ?? insertIntoComposer;
-  const heading = ko ? "실험 기록" : "Experiment records";
+  const heading = ko ? "실험 기록" : "Experiment log";
 
   return (
     <section
@@ -185,18 +192,38 @@ export function ExperimentMemoryTimeline({
                 </Toggle>
               ))}
             </ToggleGroup>
+            <ToggleGroup
+              aria-label={ko ? "보기 방식" : "View"}
+              value={[view]}
+              onValueChange={([next]) => {
+                const chosen = VIEWS.find((option) => option.value === next);
+                if (chosen) setView(chosen.value);
+              }}
+            >
+              {VIEWS.map((option) => (
+                <Toggle key={option.value} value={option.value}>
+                  {ko ? option.ko : option.en}
+                </Toggle>
+              ))}
+            </ToggleGroup>
             <div className="min-w-40 flex-1">
               <Input
                 type="search"
                 size="compact"
-                aria-label={ko ? "실험 기억 검색" : "Search experiment memory"}
+                aria-label={ko ? "실험 기록 검색" : "Search experiment log"}
                 placeholder={ko ? "제목, 결과, 메모 검색" : "Search titles, results, notes"}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
             </div>
           </div>
-          {visible.length > 0 ? (
+          {visible.length === 0 ? (
+            <p role="status" className="py-2 text-sm text-muted-foreground">
+              {ko ? "조건에 맞는 기억이 없어요." : "No memories match."}
+            </p>
+          ) : view === "flow" ? (
+            <DecisionFlowView entries={visible} ko={ko} onUseInChat={insert} />
+          ) : (
             <ol className="divide-y divide-border/60">
               {visible.map((entry) => (
                 <ExperimentMemoryRow
@@ -207,10 +234,6 @@ export function ExperimentMemoryTimeline({
                 />
               ))}
             </ol>
-          ) : (
-            <p role="status" className="py-2 text-sm text-muted-foreground">
-              {ko ? "조건에 맞는 기억이 없어요." : "No memories match."}
-            </p>
           )}
         </>
       )}

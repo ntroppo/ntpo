@@ -1,8 +1,10 @@
 import "~/index.css";
 
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
+import { captureBoard } from "../shell/researchBoard.testkit";
 import { experimentMemoryScope } from "./experimentMemory.testkit";
 import type { ExperimentMemoryEntry } from "./experimentMemoryModel";
 import { useExperimentMemoryStore } from "./experimentMemoryStore";
@@ -43,12 +45,65 @@ it("lists one project's memories and narrows them by verdict and search", async 
   expect(rows.all()).toHaveLength(1);
 
   await screen.getByRole("button", { name: "전체" }).click();
-  const search = screen.getByRole("searchbox", { name: "실험 기억 검색" });
+  const search = screen.getByRole("searchbox", { name: "실험 기록 검색" });
   await search.fill("GPU-A");
   await expect.element(screen.getByText(failure.title)).not.toBeInTheDocument();
   await expect.element(screen.getByText(success.title)).toBeVisible();
   await search.fill("없는 실험");
   await expect.element(screen.getByText("조건에 맞는 기억이 없어요.")).toBeVisible();
+});
+
+it("reads the records as a decision flow, oldest first, narrowed by the verdict filter", async () => {
+  using _memory = experimentMemoryScope();
+  // The store stamps the current time, so the flow's order needs entries with their own.
+  useExperimentMemoryStore.setState({
+    entries: [hold, failure, success].map((entry, index) => ({
+      id: entry.title,
+      projectKey: "mine",
+      verdict: "success" as const,
+      doNotRetry: false,
+      createdAt: `2026-12-2${3 - index}T03:00:00.000Z`,
+      ...entry,
+    })),
+  });
+  const use = vi.fn<(prompt: string) => void>();
+  await page.viewport(360, 900);
+  await using screen = await render(
+    <ExperimentMemoryTimeline projectKey="mine" onUseInChat={use} />,
+  );
+  await screen.getByRole("button", { name: "결정 흐름" }).click();
+  const steps = screen.getByRole("list", { name: "결정 흐름" }).getByRole("listitem");
+  await expect
+    .element(screen.getByText("총 시도 3건 · 개선 1건 · 실패 기록 1건 · 보류 1건"))
+    .toBeVisible();
+  const headings = () =>
+    screen
+      .getByRole("heading", { level: 5 })
+      .all()
+      .map((heading) => heading.element().textContent);
+  expect(headings()).toEqual([success.title, failure.title, hold.title]);
+  await expect.element(steps.nth(0)).toMatchTextContent(/^#1/);
+  await expect.element(steps.nth(2)).toMatchTextContent(/^#3/);
+  await expect
+    .element(steps.nth(1).getByText("batch 256 → 512 → 메모리 부족으로 중단"))
+    .toBeVisible();
+  await expect.element(steps.nth(1).getByText("256을 넘기지 않기")).toBeVisible();
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(360);
+  await captureBoard("decision-flow-360");
+
+  await screen.getByRole("button", { name: `채팅에 넣기: ${failure.title}` }).click();
+  expect(use).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining("[실패 · 재시도 금지] 배치 크기 512"),
+  );
+
+  await screen.getByRole("button", { name: "실패 기록", exact: true }).click();
+  await expect
+    .element(screen.getByText("총 시도 1건 · 개선 0건 · 실패 기록 1건 · 보류 0건"))
+    .toBeVisible();
+  expect(headings()).toEqual([failure.title]);
+
+  await screen.getByRole("button", { name: "목록" }).click();
+  await expect.element(screen.getByText("실패 · 재시도 금지")).toBeVisible();
 });
 
 it("adds a record, changes its retry rule and deletes it after confirming", async () => {
