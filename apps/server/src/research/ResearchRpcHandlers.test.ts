@@ -7,6 +7,7 @@ import {
   AuthOrchestrationReadScope,
   MessageId,
   ProjectId,
+  ProviderInstanceId,
   ResearchReportId,
   RuntimeRequestId,
   RESEARCH_WS_METHODS,
@@ -24,6 +25,11 @@ import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ThreadResultService from "../threadResults/ThreadResultService.ts";
+import { ProviderInstanceRegistry } from "../provider/ProviderInstanceRegistry.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
+import { TextGeneration } from "../textGeneration/TextGeneration.ts";
+import * as Allocation from "./ResearchAllocation.testkit.ts";
+import { evidence, measured, seedStudy } from "./ResearchStudyReports.testkit.ts";
 import { makeResearchRpcHandlers, ServerWsResearchRpcGroup } from "./ResearchRpcHandlers.ts";
 import * as ResearchService from "./ResearchService.ts";
 
@@ -450,4 +456,96 @@ it.effect("exposes memory to the desktop socket and direct paired person browser
         );
     }).pipe(Effect.provide(serviceLayer)),
   ),
+);
+
+it.effect(
+  "restricts independent review to a direct operator and reviews only the requested study revision",
+  () =>
+    Effect.gen(function* () {
+      const file = yield* Allocation.dbFile;
+      const route = {
+        instanceId: ProviderInstanceId.make("api-fixture"),
+        label: "Fixture",
+        model: "test-model",
+        destination: "https://model.example/v1",
+      };
+      yield* Effect.gen(function* () {
+        yield* Allocation.project;
+        const { person, first, latest } = yield* seedStudy(Allocation.projectId);
+        const scopes = [AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
+        const input = { reportId: latest.shell.reportId, route };
+        const method = RESEARCH_WS_METHODS.independentReviewRun;
+        const reader = yield* clientWith([AuthOrchestrationReadScope]);
+        assert.equal(
+          (yield* Effect.flip(reader[method](input)))._tag,
+          "EnvironmentAuthorizationError",
+        );
+        const unpaired = yield* clientWith(scopes);
+        const denied = yield* Effect.flip(unpaired[method](input));
+        assert.equal(denied._tag, "ResearchError");
+        if (denied._tag === "ResearchError") assert.equal(denied.reason, "invalid");
+        const client = yield* clientWith(scopes).pipe(Effect.provideService(SocketSession, person));
+        const result = yield* client[method]({ ...input, version: first.shell.version });
+        assert.equal(result.version, first.shell.version);
+        assert.deepEqual(result.observations[0]?.evidenceIds, ["condition"]);
+        assert.deepEqual(result.droppedCitations, ["baseline"]);
+        assert.isFalse(result.commentRecorded);
+        assert.isFalse(result.canAutoApprove);
+        const stale = yield* Effect.flip(
+          client[method]({ ...input, version: first.shell.version, recordComment: true }),
+        );
+        assert.equal(stale._tag, "ResearchError");
+        if (stale._tag === "ResearchError") assert.equal(stale.reason, "revision_conflict");
+        assert.isEmpty(
+          (yield* client[RESEARCH_WS_METHODS.reviewGet]({ reportId: input.reportId })).comments,
+        );
+        const ordinary = yield* client[RESEARCH_WS_METHODS.reportPublish]({
+          projectId: Allocation.projectId,
+          title: "Notes",
+          markdown: "# Notes",
+        });
+        const invalid = yield* Effect.flip(
+          client[method]({ ...input, reportId: ordinary.reportId }),
+        );
+        assert.equal(invalid._tag, "ResearchError");
+        if (invalid._tag === "ResearchError") assert.equal(invalid.reason, "invalid");
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Allocation.app(file),
+            ServerSettingsService.layerTest({
+              textGenerators: {
+                [route.instanceId]: {
+                  kind: "openaiCompatible",
+                  label: route.label,
+                  model: route.model,
+                  baseUrl: route.destination,
+                  enabled: true,
+                  apiKey: "",
+                },
+              },
+            }),
+            Layer.mock(ProviderInstanceRegistry)({ listInstances: Effect.succeed([]) }),
+            Layer.mock(TextGeneration)({
+              generateMasterReview: ({ prompt }) => {
+                assert.include(prompt, evidence[1]!.text);
+                assert.notInclude(prompt, evidence[0]!.text);
+                assert.notInclude(prompt, measured.interpretation);
+                return Effect.succeed({
+                  observations: [
+                    {
+                      text: "Only the condition was reported.",
+                      evidenceIds: ["baseline", "condition"],
+                    },
+                  ],
+                  interpretations: [],
+                  counterarguments: [],
+                  questions: [],
+                });
+              },
+            }),
+          ),
+        ),
+      );
+    }).pipe(Effect.provide(Allocation.host)),
 );

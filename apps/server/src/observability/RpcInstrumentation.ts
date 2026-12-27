@@ -96,6 +96,7 @@ const RPC_AGGREGATES = {
   [RESEARCH_WS_METHODS.studyEntryAdd]: "research",
   [RESEARCH_WS_METHODS.masterModels]: "research",
   [RESEARCH_WS_METHODS.masterReview]: "research",
+  [RESEARCH_WS_METHODS.independentReviewRun]: "research",
   [RESEARCH_WS_METHODS.masterFollowup]: "research",
   [RESEARCH_WS_METHODS.studyInterviewStep]: "research",
   [RESEARCH_WS_METHODS.studyStateGet]: "research",

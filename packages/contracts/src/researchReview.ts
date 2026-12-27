@@ -1,3 +1,4 @@
+import { MasterRoute } from "./masterReview.ts";
 import { StudyView } from "./researchStudy.ts";
 import * as Schema from "effect/Schema";
 
@@ -44,6 +45,50 @@ export const ResearchReportDocument = Schema.Struct({
   studyAvailable: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ResearchReportDocument = typeof ResearchReportDocument.Type;
+
+export const ResearchIndependentReviewInput = Schema.Struct({
+  reportId: ResearchReportId,
+  version: Schema.optionalKey(PositiveInt),
+  route: MasterRoute,
+  blind: Schema.optionalKey(Schema.Boolean),
+  recordComment: Schema.optionalKey(Schema.Boolean),
+});
+export type ResearchIndependentReviewInput = typeof ResearchIndependentReviewInput.Type;
+
+export const ResearchIndependentReviewPoint = Schema.Struct({
+  text: Schema.String,
+  evidenceIds: Schema.Array(Schema.String),
+  unverifiedNumbers: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+export type ResearchIndependentReviewPoint = typeof ResearchIndependentReviewPoint.Type;
+
+export const ResearchIndependentReviewResult = Schema.Struct({
+  reportId: ResearchReportId,
+  version: PositiveInt,
+  blind: Schema.Boolean,
+  provider: Schema.String,
+  model: Schema.String,
+  canAutoApprove: Schema.Literal(false),
+  observations: Schema.Array(ResearchIndependentReviewPoint),
+  interpretations: Schema.Array(ResearchIndependentReviewPoint),
+  counterarguments: Schema.Array(
+    Schema.Struct({
+      ...ResearchIndependentReviewPoint.fields,
+      checkExperiment: Schema.String,
+    }),
+  ),
+  questions: Schema.Array(
+    Schema.Struct({
+      ...ResearchIndependentReviewPoint.fields,
+      missingControl: Schema.optionalKey(Schema.String),
+    }),
+  ),
+  droppedCitations: Schema.Array(Schema.String),
+  unverifiedNumberCount: NonNegativeInt,
+  summaryComment: Schema.String,
+  commentRecorded: Schema.Boolean,
+});
+export type ResearchIndependentReviewResult = typeof ResearchIndependentReviewResult.Type;
 
 export const ResearchCommentAnchor = Schema.Struct({
   version: PositiveInt,

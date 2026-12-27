@@ -1,6 +1,20 @@
-import type { StudyMaterial } from "@ntpo/contracts";
+import {
+  ResearchError,
+  type MasterModelOutput,
+  type MasterRequest,
+  type ResearchIndependentReviewInput,
+  type ResearchIndependentReviewResult,
+  type StudyMaterial,
+} from "@ntpo/contracts";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import {
+  masterPrompt,
+  verifyMasterAnalysis,
+  type MasterBundle,
+} from "../../../../packages/research-workbench-core/src/master.ts";
+import type { ResearchReviewMethods } from "./ResearchReview.ts";
 
 // Matches the body limit of ResearchReview.reviewCommentAdd.
 const COMMENT_MAX_CHARS = 4000;
@@ -230,3 +244,200 @@ export function formatIndependentReviewComment(result: IndependentReviewResult):
   }
   return [...head, ...kept, "", HUMAN_DECISION_NOTE].join("\n");
 }
+
+type StudyBundleInput = Pick<BlindReviewInput, "reportId" | "studyMaterial" | "evidence"> & {
+  readonly version: number;
+  readonly blind?: boolean;
+};
+
+export function buildStudyMasterBundle({
+  reportId,
+  version,
+  studyMaterial: study,
+  evidence,
+  blind = true,
+}: StudyBundleInput): MasterBundle {
+  const { baseline, condition, compatible } = study.comparison;
+  const measurements = { baseline, condition };
+  const raw = JSON.stringify(measurements);
+  // Preserve both numeric series even if escaped labels exceed the master text limit.
+  const mathSummary =
+    raw.length <= 16384
+      ? raw
+      : JSON.stringify(measurements, (_key, value: unknown) =>
+          typeof value === "string" ? value.slice(0, 512) : value,
+        );
+  const sources = new Map(study.sources.map((source) => [source.id, source]));
+  const checks = study.checks.slice(0, 64).map(({ name, evaluator, source, status }) => ({
+    key: name.slice(0, 256),
+    a: evaluator,
+    b: source ?? "",
+    state: status,
+  }));
+  const openQuestions = study.checks.flatMap(({ name, status }, i) =>
+    status === "passed" ? [] : [{ id: "check-" + i, body: name + " (" + status + ")" }],
+  );
+  for (const source of study.sources) {
+    if (source.availability !== "available")
+      openQuestions.push({ id: source.id, body: JSON.stringify(source) });
+  }
+  return {
+    projectId: reportId,
+    versionId: reportId + "@" + version,
+    claim: { id: reportId, kind: "study", quote: study.question, text: study.question },
+    evidence: evidence
+      .filter(({ id }) => id.length > 0 && id.length <= 256)
+      .slice(0, 100)
+      .map(({ id, text }) => {
+        const source = sources.get(id);
+        return {
+          id,
+          file: source?.name ?? id,
+          locatorLabel: source
+            ? JSON.stringify({
+                attempt: source.attempt,
+                digest: source.digest,
+                availability: source.availability,
+              })
+            : id,
+          role: "measurement",
+          excerpt: text.slice(0, 16384),
+        };
+      }),
+    comparisons: [
+      {
+        question: study.question,
+        status: compatible ? "compatible" : "incompatible",
+        checks,
+        mathSummary,
+      },
+    ],
+    openQuestions: openQuestions.slice(0, 100),
+    ...(blind ? {} : { userHypothesis: study.interpretation }),
+  };
+}
+
+interface StudyReviewDeps {
+  readonly reportRead: ResearchReviewMethods["reportRead"];
+  readonly review: Pick<ResearchReviewMethods, "reviewGet" | "reviewCommentAdd">;
+  readonly master: {
+    readonly request: (input: MasterRequest) => Effect.Effect<MasterModelOutput, ResearchError>;
+  };
+}
+
+export const runIndependentStudyReview = Effect.fn("ResearchIndependentReview.run")(function* (
+  { reportRead, review, master }: StudyReviewDeps,
+  input: ResearchIndependentReviewInput,
+): Effect.fn.Return<ResearchIndependentReviewResult, ResearchError> {
+  const { reportId, route, blind = true } = input;
+  const document = yield* reportRead({
+    reportId,
+    ...(input.version === undefined ? {} : { version: input.version }),
+  });
+  const { version, projectId, sha256: shellDigest } = document.version;
+  const query = { schema: 1 as const, projectId, shellDigest };
+  const study =
+    document.study ??
+    (document.studyAvailable
+      ? (yield* reportRead({ reportId, version, study: query })).study
+      : undefined);
+  if (!study)
+    return yield* new ResearchError({
+      reason: "invalid",
+      message: "Independent review requires a study report.",
+    });
+
+  const target = input.recordComment ? yield* review.reviewGet({ reportId }) : undefined;
+  if (target) {
+    const { currentRound, rounds } = target;
+    if (
+      !rounds.some((r) => r.round === currentRound && r.version === version && r.state === "open")
+    )
+      return yield* new ResearchError({
+        reason: "revision_conflict",
+        message: "This revision has no open review round.",
+      });
+  }
+
+  const evidence = [];
+  for (const { id, attempt, digest, availability } of study.material.sources) {
+    if (availability !== "available") continue;
+    const detail = yield* reportRead({
+      reportId,
+      version,
+      study: { ...query, evidence: { id, attempt, digest, reportDigest: study.digest } },
+    });
+    const text = detail.study?.evidenceText;
+    if (!text)
+      return yield* new ResearchError({
+        reason: "invalid",
+        message: "Study evidence is unavailable.",
+      });
+    evidence.push({ id, text });
+  }
+
+  const bundle = buildStudyMasterBundle({
+    reportId,
+    version,
+    studyMaterial: study.material,
+    evidence,
+    blind,
+  });
+  const prompt = masterPrompt(bundle);
+  const confirmedBytes = Buffer.byteLength(prompt);
+  if (confirmedBytes > 131072)
+    return yield* new ResearchError({
+      reason: "too_large",
+      message: "The study exceeds the review prompt limit.",
+    });
+  const output = yield* master.request({ route, bundle, confirmedBytes });
+  const verified = verifyMasterAnalysis(bundle, output);
+  if (verified.interrupted)
+    return yield* new ResearchError({
+      reason: "worker_failed",
+      message: "The independent review was incomplete.",
+    });
+
+  const { observations, interpretations, counterarguments, questions, droppedCitations } = verified;
+  const unverifiedNumberCount = [
+    ...observations,
+    ...interpretations,
+    ...counterarguments,
+    ...questions,
+  ].reduce((total, point) => total + (point.unverifiedNumbers?.length ?? 0), 0);
+  const { instanceId: provider, model } = route;
+  const summaryComment = [
+    `**독립 검토 / Independent review** · ${code(provider, 100)} / ${code(model, 100)} · ${blind ? "블라인드 / Blind" : "작성자 해석 포함 / Author interpretation included"}`,
+    `관찰 / Observations ${observations.length} · 해석 / Interpretations ${interpretations.length} · 반론 / Counterarguments ${counterarguments.length} · 질문 / Questions ${questions.length}`,
+    `제외된 인용 / Dropped citations ${droppedCitations.length} · 미확인 수치 / Unverified numbers ${unverifiedNumberCount}`,
+    "",
+    "사람의 확인이 필요합니다. " + HUMAN_DECISION_NOTE,
+  ].join("\n");
+  if (target) {
+    const quote = document.markdown.split(/\r?\n/u, 1)[0]?.trim().slice(0, 2000);
+    yield* review.reviewCommentAdd({
+      reportId,
+      expectedRound: target.currentRound,
+      lineStart: 1,
+      lineEnd: 1,
+      ...(quote ? { quote } : {}),
+      body: summaryComment,
+    });
+  }
+  return {
+    reportId,
+    version,
+    blind,
+    provider,
+    model,
+    canAutoApprove: false,
+    observations,
+    interpretations,
+    counterarguments,
+    questions,
+    droppedCitations,
+    unverifiedNumberCount,
+    summaryComment,
+    commentRecorded: target !== undefined,
+  };
+});

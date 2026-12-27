@@ -76,6 +76,8 @@ import {
   ResearchReportDocument,
   ResearchReportVersion,
   ResearchReview,
+  ResearchIndependentReviewInput,
+  ResearchIndependentReviewResult,
 } from "./researchReview.ts";
 
 export const EXPERIMENT_LOG_WS_METHODS = {
@@ -121,6 +123,7 @@ export const RESEARCH_WS_METHODS = {
   studyConfigure: "research.studyConfigure",
   masterModels: "research.masterModels",
   masterReview: "research.masterReview",
+  independentReviewRun: "research.independentReviewRun",
   masterFollowup: "research.masterFollowup",
   studyInterviewStep: "research.studyInterviewStep",
   studyStateGet: "research.studyStateGet",
@@ -540,6 +543,11 @@ export const ResearchRpcs = RpcGroup.make(
   ),
   method(RESEARCH_WS_METHODS.masterModels, Schema.Struct({}), Schema.Array(MasterRoute)),
   method(RESEARCH_WS_METHODS.masterReview, MasterRequest, MasterModelOutput),
+  method(
+    RESEARCH_WS_METHODS.independentReviewRun,
+    ResearchIndependentReviewInput,
+    ResearchIndependentReviewResult,
+  ),
   method(RESEARCH_WS_METHODS.masterFollowup, MasterRequest, MasterModelOutput),
   method(RESEARCH_WS_METHODS.studyInterviewStep, StudyInterviewRequest, StrictStudyInterviewOutput),
   method(RESEARCH_WS_METHODS.studyConfigure, ResearchStudySetupInput, ResearchStudyState),

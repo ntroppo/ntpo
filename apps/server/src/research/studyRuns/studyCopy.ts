@@ -110,8 +110,6 @@ export const studyCopyTables = () => {
         : `${metric} ${value} (기준 ${limit})`,
     guardrailFailed: (items: string) => `보호 지표 기준을 지키지 못했어요: ${items}`,
     separateStates: "실행 성공, 검사 통과, 재현, 가설 평가는 별도 상태입니다",
-    withinNoise: (delta: number, se: number) =>
-      `차이 ${delta}가 표본 변동(±SE ${se})의 1.96배보다 작아 판단을 보류합니다`,
     worktreeDirty: (files: number) =>
       `원본 저장소에 커밋하지 않은 변경 ${files}개가 있었지만 격리 작업 트리는 커밋된 HEAD만 측정했습니다`,
     changes: (label: string, followUp: number | null, unit: string) =>
@@ -274,8 +272,6 @@ export const studyCopyTables = () => {
         : `${metric} ${value} (required ${limit})`,
     guardrailFailed: (items) => `Guardrail not met: ${items}`,
     separateStates: "Execution, checks, replication and assessment are separate states",
-    withinNoise: (delta, se) =>
-      `The difference ${delta} is within sample variance (less than 1.96 × ±SE ${se}), so it is not assessed`,
     worktreeDirty: (files) =>
       `The source repository had ${files} uncommitted ${files === 1 ? "change" : "changes"}; the isolated worktree measured only the committed HEAD`,
     changes: (label, followUp, unit) =>

@@ -65,7 +65,10 @@ export const makeMemorySearch = (sql: SqlClient.SqlClient, root: string | undefi
     // Read current rows in one snapshot so withdrawn facts and deleted projects or
     // threads never surface, and nothing is copied into a second store.
     const rows = yield* sql<Row>`
-      WITH facts(id,kind,project,thread,run,report,version,recordedAt,text,rulesJson,markdown,study) AS (
+      WITH active_logs AS (
+        SELECT l.* FROM research_experiment_log l LEFT JOIN research_experiment_log_settings settings USING(project_id)
+        WHERE l.deleted_at IS NULL AND coalesce(settings.auto_inject,1)=1
+      ), facts(id,kind,project,thread,run,report,version,recordedAt,text,rulesJson,markdown,study) AS (
         SELECT e.evidence_id,'result',e.project_id,e.thread_id,e.run_id,
           json_extract(e.source_json,'$.reportId'),json_extract(e.source_json,'$.version'),e.recorded_at,
           trim(e.note || ' ' || coalesce(json_extract(e.source_json,'$.summary'),'')),NULL,NULL,
@@ -80,8 +83,7 @@ export const makeMemorySearch = (sql: SqlClient.SqlClient, root: string | undefi
             || iif(l.verdict='failure' AND l.do_not_retry=1,' · Do not retry','') || '] '
             || concat_ws(' · ',l.title,l.hypothesis,l.change_text,l.result,l.lesson),1,3000),
           NULL,NULL,l.study_id
-        FROM research_experiment_log l LEFT JOIN research_experiment_log_settings settings USING(project_id)
-        WHERE l.deleted_at IS NULL AND coalesce(settings.auto_inject,1)=1
+        FROM active_logs l
         UNION ALL
         SELECT d.decision_id,'decision',d.project_id,d.thread_id,NULL,NULL,NULL,d.locked_at,
           trim(d.question || ' → ' || json_extract(d.choice_json,'$.label') || ' ' || coalesce(json_extract(d.choice_json,'$.rationale'),'')),
@@ -110,6 +112,8 @@ export const makeMemorySearch = (sql: SqlClient.SqlClient, root: string | undefi
           NULL,NULL,s.study_id
         FROM research_study_runs r JOIN research_studies s ON s.study_id=r.study_id AND s.project_id=r.project_id
         WHERE r.status IN ('completed','stopped')
+          AND NOT EXISTS(SELECT 1 FROM active_logs l
+            WHERE l.project_id=r.project_id AND l.run_id=r.run_id)
         UNION ALL
         SELECT j.study_id || ':' || j.entry_id,
           iif(json_extract(j.body,'$.kind') IN ('observation','note'),'result','decision'),

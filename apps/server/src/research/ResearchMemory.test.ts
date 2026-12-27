@@ -118,6 +118,35 @@ it.effect(
     }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 
+it.effect(
+  "returns a completed run once and falls back to the study when its log is deleted or disabled",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const search = makeMemorySearch(sql, undefined);
+      yield* sql`INSERT INTO projection_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at) VALUES ('q','추론 속도','/q','[]','t','t')`;
+      // Study rows normally hang off an allocation chain that this read path never joins.
+      yield* sql`PRAGMA foreign_keys = OFF`;
+      yield* sql`INSERT INTO research_studies(study_id,project_id,thread_id,authority_id,owner_session_id,hypothesis,metric,metric_unit,metric_direction,baseline_command,experiment_command,allowed_targets_json,budget_unit,budget_ceiling,expires_at,policy,coordinator_mode,coordinator_status,report_id,status,locale,created_at,updated_at)
+          VALUES ('s1','q',NULL,'auth','sess','배치를 키우면 지연이 줄어든다','latency_ms','ms','lower_is_better','a','b','[]','cpu_ms',10,0,'fast-result','local','active',NULL,'completed','ko',0,0)`;
+      yield* sql`INSERT INTO research_study_runs(run_id,study_id,project_id,authority_id,question_id,job_id,attempt_id,dispatch_id,operation_key,target_id,target_mode,policy,placement_reason,condition_label,command,status,execution,baseline_value,condition_value,unit,started_at,finished_at)
+          VALUES ('run-a','s1','q','auth','question-a','j','a','d','o','local','local','fast-result','p','batch 32','cmd','completed','completed',200,182,'ms',1766000000000,1766000001000)`;
+      yield* sql`PRAGMA foreign_keys = ON`;
+      yield* sql`INSERT INTO research_experiment_log(entry_id,project_id,run_id,verdict,title,created_at,updated_at)
+        VALUES ('entry','q','run-a','success','batch 32','t','t')`;
+      yield* sql`INSERT INTO research_experiment_log_settings VALUES ('q',1,'t')`;
+      const ids = search({ query: "batch 32" }).pipe(
+        Effect.map(({ hits }) => hits.map((h) => h.id)),
+      );
+      expect(yield* ids).toEqual(["experiment:entry"]);
+      yield* sql`UPDATE research_experiment_log SET deleted_at='t'`;
+      expect(yield* ids).toEqual(["run-a"]);
+      yield* sql`UPDATE research_experiment_log SET deleted_at=NULL`;
+      yield* sql`UPDATE research_experiment_log_settings SET auto_inject=0`;
+      expect(yield* ids).toEqual(["run-a"]);
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
 it("uses the desktop worker archive for stable, preview, custom and development roots", () => {
   expect(desktopArchiveRoot("/home/me/.ntpo/desktop", false)).toBe("/home/me/.ntpo/review");
   expect(desktopArchiveRoot("/home/me/.ntpo/desktop-nightly", false)).toBe("/home/me/.ntpo/review");

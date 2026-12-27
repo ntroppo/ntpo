@@ -1,3 +1,4 @@
+import { runIndependentStudyReview } from "./ResearchIndependentReview.ts";
 import { makeMaster } from "./ResearchMaster.ts";
 import { makeStudyInterview } from "./ResearchInterview.ts";
 import { appendEntryForSession } from "./ResearchStudyEntries.ts";
@@ -6,6 +7,7 @@ import {
   AuthOrchestrationReadScope,
   ThreadId,
   type ProjectId,
+  type ResearchIndependentReviewInput,
   type ResearchQuestionV2AnswerResult,
   type ResearchMemorySearchInput,
   type ResearchReportSearchInput,
@@ -68,6 +70,7 @@ export const ServerWsResearchRpcGroup =
   ResearchRpcs.middleware(RpcScopeAuthorization).middleware(RpcInstrumentation);
 
 const makeHandlers = (
+  session: typeof SocketSession.Service,
   master: Effect.Success<typeof makeMaster>,
   interview: Effect.Success<ReturnType<typeof makeStudyInterview>>,
   research: ResearchService["Service"],
@@ -115,6 +118,20 @@ const makeHandlers = (
   ServerWsResearchRpcGroup.of({
     [RESEARCH_WS_METHODS.masterModels]: () => master.models(),
     [RESEARCH_WS_METHODS.masterReview]: master.request,
+    [RESEARCH_WS_METHODS.independentReviewRun]: Effect.fn("Research.independentReviewRun")(
+      function* (input: ResearchIndependentReviewInput) {
+        yield* directPersonSession(session).pipe(
+          Effect.mapError(
+            () =>
+              new ResearchError({
+                reason: "invalid",
+                message: "Independent review requires a direct person session.",
+              }),
+          ),
+        );
+        return yield* runIndependentStudyReview({ master, reportRead, review: research }, input);
+      },
+    ),
     [RESEARCH_WS_METHODS.masterFollowup]: master.request,
     [RESEARCH_WS_METHODS.studyInterviewStep]: interview.step,
     [RESEARCH_WS_METHODS.compassGet]: research.compassGet,
@@ -229,6 +246,7 @@ export const makeResearchRpcHandlers = Effect.fn("Research.handlers")(function* 
   const master = yield* makeMaster;
   const interview = yield* makeStudyInterview(master.models);
   return makeHandlers(
+    session,
     master,
     interview,
     {

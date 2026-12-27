@@ -102,6 +102,7 @@ describe("research method coverage", () => {
       "studyConfigure",
       "masterModels",
       "masterReview",
+      "independentReviewRun",
       "masterFollowup",
       "studyInterviewStep",
       "studyStateGet",

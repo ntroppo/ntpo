@@ -50,6 +50,7 @@ export const researchRpc = {
   studyEntryAdd: command(RESEARCH_WS_METHODS.studyEntryAdd),
   masterModels: command(RESEARCH_WS_METHODS.masterModels),
   masterReview: command(RESEARCH_WS_METHODS.masterReview),
+  independentReviewRun: command(RESEARCH_WS_METHODS.independentReviewRun),
   masterFollowup: command(RESEARCH_WS_METHODS.masterFollowup),
   studyInterviewStep: command(RESEARCH_WS_METHODS.studyInterviewStep),
   studyStateGet: command(RESEARCH_WS_METHODS.studyStateGet),

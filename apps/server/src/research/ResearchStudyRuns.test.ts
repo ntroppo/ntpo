@@ -376,6 +376,49 @@ it.live("stops before the experiment when the baseline spends the 30 ms reservat
   }).pipe(Effect.provide(host)),
 );
 
+it.live(
+  "holds an improving run in the experiment log when a budget overrun makes its report inconclusive",
+  () =>
+    Effect.gen(function* () {
+      const file = yield* dbFile;
+      yield* Effect.gen(function* () {
+        yield* project;
+        const client = yield* rpcClient(yield* pairDesktopSession);
+        const state = yield* client[RESEARCH_WS_METHODS.studyConfigure](realInput());
+        const confirmed = yield* client[RESEARCH_WS_METHODS.questionV2Answer]({
+          projectId,
+          questionId: state.questions[0]!.id,
+          action: "confirm",
+          optionId: "o1",
+          idempotencyKey: "improvement-over-budget",
+        });
+        const workspace = workspaceOf(confirmed.run);
+        yield* awaitFile(workspace + "/done");
+        // Supply deterministic CPU usage for the last step before reconciliation.
+        yield* (yield* FileSystem.FileSystem).writeFileString(
+          workspace + "/s3.exit",
+          "0 61000 61000",
+        );
+        const ticked = yield* client[RESEARCH_WS_METHODS.studyTick]({ projectId });
+        const run = ticked.runs[0]!;
+        assert.equal(run.checks?.find((c) => c.name === "within_budget")?.status, "failed");
+        const reportId = ticked.latestReportId!;
+        const { version } = yield* client[RESEARCH_WS_METHODS.reportRead]({ reportId });
+        const { study } = yield* client[RESEARCH_WS_METHODS.reportRead]({
+          reportId,
+          version: version.version,
+          study: { schema: 1, projectId, shellDigest: version.sha256 },
+        });
+        assert.equal(study?.material.proposedAssessment, "supported");
+        assert.equal(study?.assessment, "inconclusive");
+        const sql = yield* SqlClient.SqlClient;
+        const [entry] =
+          yield* sql`SELECT verdict FROM research_experiment_log WHERE run_id=${run.runId}`;
+        assert.equal(entry?.verdict, "hold");
+      }).pipe(Effect.provide(app(file)));
+    }).pipe(Effect.provide(host)),
+);
+
 it.live("reports missing metrics and an app budget overrun instead of hiding them", () =>
   Effect.gen(function* () {
     const file = yield* dbFile;

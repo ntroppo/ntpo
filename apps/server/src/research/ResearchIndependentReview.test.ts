@@ -1,7 +1,21 @@
 import { assert, it } from "@effect/vitest";
-import type { StudyMaterial } from "@ntpo/contracts";
+import {
+  MasterRequest,
+  RESEARCH_WS_METHODS,
+  ProviderInstanceId,
+  type StudyMaterial,
+} from "@ntpo/contracts";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { masterPrompt } from "../../../../packages/research-workbench-core/src/master.ts";
+import { app, dbFile, host, project, projectId } from "./ResearchAllocation.testkit.ts";
+import { ResearchService } from "./ResearchService.ts";
+import { rpcClient } from "./ResearchStudyFlow.testkit.ts";
+import { evidence, measured, seedStudy } from "./ResearchStudyReports.testkit.ts";
 import {
   buildBlindReviewPacket,
+  buildStudyMasterBundle,
+  runIndependentStudyReview,
   evaluateIndependentReviewVerdict,
   formatIndependentReviewComment,
 } from "./ResearchIndependentReview.ts";
@@ -197,3 +211,155 @@ it("keeps a long review within the report comment limit without losing the count
   assert.include(comment, "More items were left out");
   assert.include(comment, "A person must confirm this.");
 });
+
+const isMasterRequest = Schema.is(MasterRequest);
+const route = {
+  instanceId: ProviderInstanceId.make("codex"),
+  model: "fixture",
+  label: "Codex",
+  destination: "codex",
+};
+
+it("gives a blind reviewer measurements, source metadata and open checks without the author's assessment", () => {
+  const input = {
+    ...packetInput,
+    version: 2,
+    studyMaterial: {
+      ...studyMaterial,
+      checks: [
+        ...studyMaterial.checks,
+        { name: "Control", evaluator: "test", status: "failed" as const, source: "ev-condition" },
+        {
+          name: "Replication",
+          evaluator: "test",
+          status: "missing" as const,
+          source: "ev-followup",
+        },
+      ],
+    },
+  };
+  const bundle = buildStudyMasterBundle(input);
+  assert.notProperty(bundle, "userHypothesis");
+  assert.notMatch(
+    masterPrompt(bundle),
+    /AUTHOR-(INTERPRETATION|EXPLANATION|NEXT|CHANGES|LIMITATION)|proposedAssessment|supported/u,
+  );
+  assert.include(bundle.comparisons[0]!.mathSummary!, '"samples":[8,9,10]');
+  assert.include(bundle.comparisons[0]!.mathSummary!, '"unit":"ms"');
+  assert.include(bundle.evidence[0]!.locatorLabel, studyMaterial.sources[0]!.digest);
+  assert.deepEqual(
+    bundle.evidence.map((item) => item.excerpt),
+    input.evidence.map((item) => item.text),
+  );
+  const flags = bundle.openQuestions.map((item) => item.body).join(" ");
+  assert.include(flags, "Control (failed)");
+  assert.include(flags, "Replication (missing)");
+  assert.notInclude(flags, "AUTHOR-CHECK");
+  assert.equal(
+    buildStudyMasterBundle({ ...input, blind: false }).userHypothesis,
+    studyMaterial.interpretation,
+  );
+});
+
+it("keeps a large study review inside the master request limits", () => {
+  const bundle = buildStudyMasterBundle({
+    ...packetInput,
+    version: 2,
+    evidence: Array.from({ length: 101 }, (_, i) => ({ id: "item-" + i, text: "raw" })),
+  });
+  assert.lengthOf(bundle.evidence, 100);
+  assert.isTrue(
+    isMasterRequest({
+      route,
+      bundle,
+      confirmedBytes: Buffer.byteLength(masterPrompt(bundle)),
+    }),
+  );
+});
+
+it.effect(
+  "verifies the selected revision's citations and numbers and records a human-only review on line one",
+  () =>
+    Effect.gen(function* () {
+      const file = yield* dbFile;
+      yield* Effect.gen(function* () {
+        yield* project;
+        const { person, latest } = yield* seedStudy(projectId);
+        const client = yield* rpcClient(person);
+        const review = yield* ResearchService;
+        const { reportId, version } = latest.shell;
+        const deps = {
+          review,
+          reportRead: (input: Parameters<typeof review.reportRead>[0]) =>
+            client[RESEARCH_WS_METHODS.reportRead](input).pipe(Effect.orDie),
+          master: {
+            request: (request: MasterRequest) => {
+              assert.isTrue(isMasterRequest(request));
+              assert.equal(request.confirmedBytes, Buffer.byteLength(masterPrompt(request.bundle)));
+              assert.deepEqual(
+                request.bundle.evidence.map((e) => e.excerpt),
+                evidence.map((e) => e.text),
+              );
+              return Effect.succeed({
+                observations: [
+                  { text: "Measured 12 ms and 777 ms", evidenceIds: ["condition", "invented"] },
+                ],
+                interpretations: [{ text: "The advantage is 888 ms", evidenceIds: [] }],
+                counterarguments: [
+                  {
+                    text: "A different input may change this.",
+                    evidenceIds: ["baseline"],
+                    checkExperiment: "Vary the input.",
+                  },
+                ],
+                questions: [{ text: "Which controls?", evidenceIds: ["invented"] }],
+              });
+            },
+          },
+        };
+        const result = yield* runIndependentStudyReview(deps, {
+          reportId,
+          version,
+          route,
+          recordComment: true,
+        });
+        assert.isFalse(result.canAutoApprove);
+        assert.isTrue(result.blind);
+        assert.deepEqual(result.observations[0]?.evidenceIds, ["condition"]);
+        assert.deepEqual(result.questions[0]?.evidenceIds, []);
+        assert.deepEqual(result.droppedCitations, ["invented"]);
+        assert.deepEqual(result.observations[0]?.unverifiedNumbers, ["777"]);
+        assert.equal(result.unverifiedNumberCount, 2);
+        assert.isTrue(result.commentRecorded);
+        assert.include(result.summaryComment, "A person must confirm this.");
+        assert.isAtMost(result.summaryComment.length, 4000);
+        const [comment] = (yield* review.reviewGet({ reportId })).comments;
+        assert.equal(comment?.body, result.summaryComment);
+        assert.deepInclude(comment!.anchor, {
+          version,
+          lineStart: 1,
+          lineEnd: 1,
+          quote: "# " + measured.question,
+        });
+        const invalid = yield* Effect.flip(
+          runIndependentStudyReview(
+            {
+              ...deps,
+              master: {
+                request: () =>
+                  Effect.succeed({
+                    observations: [{ text: "", evidenceIds: [] }],
+                    interpretations: [],
+                    counterarguments: [],
+                    questions: [],
+                  }),
+              },
+            },
+            { reportId, route, recordComment: true },
+          ),
+        );
+        assert.equal(invalid.reason, "worker_failed");
+        assert.lengthOf((yield* review.reviewGet({ reportId })).comments, 1);
+      }).pipe(Effect.provide(app(file)));
+    }).pipe(Effect.provide(host)),
+);

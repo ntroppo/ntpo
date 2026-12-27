@@ -38,6 +38,8 @@ import { StudyRunRow } from "../study/StudyRunRow";
 import { StudyRunMatrix } from "../study/StudyRunMatrix";
 import { StudySecondaryMetrics } from "../study/StudySecondaryMetrics";
 import { StudyExecutiveStrip, trustedPair } from "../study/StudyExecutiveStrip";
+import { IndependentReviewPanel } from "../study/IndependentReviewPanel";
+import { VerificationProtocolPanel } from "../study/VerificationProtocolPanel";
 import { ExperimentMemoryTimeline } from "../memory/ExperimentMemoryTimeline";
 import { saveExperimentMemoryToProject } from "../memory/saveExperimentMemoryToProject";
 import { PinnedVisualsSection } from "./PinnedVisualsSection";
@@ -818,7 +820,13 @@ export function StudyReader({
             : "Replication was requested for the linked proposal. Its outcome has not been assessed."}
         </p>
       )}
-      {!board && <Comparison view={view} board={null} sourceLink={sourceLink} inspect={inspect} />}
+      {!board && (
+        <>
+          <Comparison view={view} board={null} sourceLink={sourceLink} inspect={inspect} />
+          <VerificationProtocolPanel view={view} ko={ko} />
+          <IndependentReviewPanel reportId={locator.reportId} version={locator.version} ko={ko} />
+        </>
+      )}
       {board && (
         <details className="border-t text-reading">
           <DisclosureSummary>{ko ? "평가 기준" : "Evaluation criteria"}</DisclosureSummary>

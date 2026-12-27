@@ -86,6 +86,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [RESEARCH_WS_METHODS.studyEntryAdd]: AuthOrchestrationOperateScope,
   [RESEARCH_WS_METHODS.masterModels]: AuthOrchestrationOperateScope,
   [RESEARCH_WS_METHODS.masterReview]: AuthOrchestrationOperateScope,
+  [RESEARCH_WS_METHODS.independentReviewRun]: AuthOrchestrationOperateScope,
   [RESEARCH_WS_METHODS.masterFollowup]: AuthOrchestrationOperateScope,
   [RESEARCH_WS_METHODS.studyInterviewStep]: AuthOrchestrationOperateScope,
   [RESEARCH_WS_METHODS.studyStateGet]: AuthOrchestrationReadScope,
