@@ -10,7 +10,8 @@ import {
   useTerminalWorkspaceLauncher,
 } from "../fleet/terminalWorkspaceRequest";
 import { useOpenServerChat } from "~/hooks/useOpenServerChat";
-import { Columns2Icon, MessageSquarePlusIcon, XIcon } from "../solar";
+import { AGENT_OPTIONS, serverChatLabel } from "../quickChatAgents";
+import { Columns2Icon, XIcon } from "../solar";
 import { SidebarTool } from "./SidebarTool";
 import { SidebarDeviceTasks } from "./SidebarDeviceTasks";
 import { usePrimaryEnvironmentId } from "~/state/environments";
@@ -27,7 +28,7 @@ export function SidebarDevices({ onNavigate }: { onNavigate?: () => void }) {
   const primary = usePrimaryEnvironmentId();
   const tasks = useDeviceTasks();
   const workspaces = useTerminalWorkspaceLauncher();
-  const { openServerChat } = useOpenServerChat();
+  const { openServerChat, opening } = useOpenServerChat();
   const open = useAtomSet(fleetView);
   const saved = environments.flatMap((e) => e.sshAliases);
   const { data, enabled, refresh, aliases: registered, save } = useRegisteredSshHosts(saved);
@@ -85,7 +86,7 @@ export function SidebarDevices({ onNavigate }: { onNavigate?: () => void }) {
             if (alias) void tasks.refresh(alias);
             onNavigate?.();
           };
-          const canStartChat = connected && !!machine?.environmentId;
+          const environmentId = connected ? machine?.environmentId : undefined;
           const terminals = !!alias && canOpenTerminalWorkspaces();
           const removable = !machine && !!alias && registered.includes(alias);
           return (
@@ -125,31 +126,30 @@ export function SidebarDevices({ onNavigate }: { onNavigate?: () => void }) {
                       connected && total > 0
                         ? "text-info-foreground/90"
                         : "text-sidebar-muted-foreground",
-                      (canStartChat || terminals || removable) &&
+                      (environmentId || terminals || removable) &&
                         "pointer-fine:group-has-focus-visible/device:hidden pointer-fine:group-hover/device:hidden",
                     )}
                   >
                     {counts}
                   </span>
                 </Link>
-                {canStartChat || terminals || removable ? (
+                {environmentId || terminals || removable ? (
                   <div className="flex items-center pointer-fine:absolute pointer-fine:right-0 pointer-fine:opacity-0 group-hover/device:static group-hover/device:opacity-100 group-has-focus-visible/device:static group-has-focus-visible/device:opacity-100">
-                    {canStartChat ? (
-                      <SidebarTool
-                        label={ko ? `${name} 새 대화 열기` : `New chat on ${name}`}
-                        onClick={() => {
-                          if (machine?.environmentId) {
-                            void openServerChat({
-                              environmentId: machine.environmentId,
-                              driver: "claudeAgent",
-                            });
-                          }
-                          onNavigate?.();
-                        }}
-                      >
-                        <MessageSquarePlusIcon />
-                      </SidebarTool>
-                    ) : null}
+                    {environmentId
+                      ? AGENT_OPTIONS.map(({ driver, name: agent, Icon }) => (
+                          <SidebarTool
+                            key={driver}
+                            label={serverChatLabel(name, agent, ko)}
+                            disabled={opening}
+                            onClick={() => {
+                              void openServerChat({ environmentId, driver });
+                              onNavigate?.();
+                            }}
+                          >
+                            <Icon aria-hidden className="size-3.5" />
+                          </SidebarTool>
+                        ))
+                      : null}
                     {terminals ? (
                       <SidebarTool
                         label={ko ? `${name} 워크스페이스 열기` : `Open ${name} workspace`}

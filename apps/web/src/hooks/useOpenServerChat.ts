@@ -1,5 +1,6 @@
 import { scopeProjectRef, scopedThreadKey, scopeThreadRef } from "@ntpo/client-runtime/environment";
 import {
+  ANTIGRAVITY_DEFAULT_MODEL,
   DEFAULT_MODEL_BY_PROVIDER,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -17,7 +18,7 @@ import { serverEnvironment } from "~/state/server";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useScratchProject } from "./useScratchProject";
 
-export type QuickChatDriver = "claudeAgent" | "codex";
+export type QuickChatDriver = "antigravity" | "claudeAgent" | "codex";
 
 export interface ServerProjectCandidate {
   readonly environmentId: EnvironmentId;
@@ -40,10 +41,17 @@ export function resolveServerChatModelSelection(
     list.find((provider) => provider.driver === driver);
   const defaultSlug =
     DEFAULT_MODEL_BY_PROVIDER[ProviderDriverKind.make(driver)] ??
-    (driver === "claudeAgent" ? "claude-opus-5-5" : "gpt-5.4");
+    (driver === "claudeAgent"
+      ? "claude-opus-5-5"
+      : driver === "antigravity"
+        ? ANTIGRAVITY_DEFAULT_MODEL
+        : "gpt-5.4");
   const model = match?.models[0]?.slug ?? defaultSlug;
   const instanceId =
-    match?.instanceId ?? ProviderInstanceId.make(driver === "claudeAgent" ? "claude" : "codex");
+    match?.instanceId ??
+    ProviderInstanceId.make(
+      driver === "claudeAgent" ? "claude" : driver === "antigravity" ? "antigravity" : "codex",
+    );
   return { instanceId, model };
 }
 

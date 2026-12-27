@@ -10,7 +10,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { toastManager } from "~/components/ui/toast";
-import { useOpenServerChat, type QuickChatDriver } from "~/hooks/useOpenServerChat";
+import { useOpenServerChat } from "~/hooks/useOpenServerChat";
 import { newProjectId } from "~/lib/utils";
 import { setWorkspaceView } from "~/research/shell/workspaceView";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -31,6 +31,7 @@ import {
   tmuxAgentDriver,
   tmuxCwdLabel,
   type TmuxContinueMode,
+  type TmuxTakeoverDriver,
 } from "./tmuxChatTakeover";
 
 const IMPORT_WINDOW_DAYS = 30;
@@ -107,7 +108,7 @@ export function useResumeTmuxInChat({
   async function resumeOnServer(
     target: EnvironmentId,
     pane: DesktopTmuxPane,
-    driver: QuickChatDriver,
+    driver: TmuxTakeoverDriver,
   ): Promise<boolean> {
     if (!readEnvironmentScope(target, AuthOrchestrationOperateScope)) {
       setError(
@@ -194,7 +195,10 @@ export function useResumeTmuxInChat({
     return true;
   }
 
-  async function resumeOverSsh(pane: DesktopTmuxPane, driver: QuickChatDriver): Promise<boolean> {
+  async function resumeOverSsh(
+    pane: DesktopTmuxPane,
+    driver: TmuxTakeoverDriver,
+  ): Promise<boolean> {
     const opened =
       sshAlias !== null &&
       primary !== null &&

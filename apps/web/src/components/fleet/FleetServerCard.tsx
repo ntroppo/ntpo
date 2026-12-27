@@ -1,7 +1,8 @@
 import type { DesktopTmuxPane } from "@ntpo/contracts";
 import type { ReactNode } from "react";
 
-import { EllipsisIcon, MessageSquareIcon, TerminalIcon } from "../solar";
+import { AGENT_OPTIONS, serverChatLabel } from "../quickChatAgents";
+import { EllipsisIcon, TerminalIcon } from "../solar";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -149,16 +150,19 @@ export function FleetServerCard({
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {connected && server.available ? (
-            <IconAction
-              label={ko ? `${label} 새 대화` : `New chat on ${label}`}
-              tip={ko ? "새 대화" : "New chat"}
-              disabled={server.opening}
-              onClick={() => void server.chat()}
-            >
-              <MessageSquareIcon aria-hidden className="size-3.5" />
-            </IconAction>
-          ) : null}
+          {connected && server.available
+            ? AGENT_OPTIONS.map(({ driver, name, Icon }) => (
+                <IconAction
+                  key={driver}
+                  label={serverChatLabel(label, name, ko)}
+                  tip={ko ? `${name} 대화` : `${name} chat`}
+                  disabled={server.opening}
+                  onClick={() => void server.chat(driver)}
+                >
+                  <Icon aria-hidden className="size-3.5" />
+                </IconAction>
+              ))
+            : null}
           {connected && alias !== undefined && terminals ? (
             <IconAction
               label={ko ? `${label} 터미널 열기` : `Open terminal on ${label}`}

@@ -1,4 +1,5 @@
 import {
+  ANTIGRAVITY_DEFAULT_MODEL,
   EnvironmentId,
   ProjectId,
   ProviderDriverKind,
@@ -56,6 +57,33 @@ describe("resolveServerChatModelSelection", () => {
     expect(selection).toEqual({
       instanceId: ProviderInstanceId.make("claude-live"),
       model: "claude-opus-4-6",
+    });
+  });
+
+  it("uses the ready Antigravity instance and its advertised model on the target server", () => {
+    const driver = ProviderDriverKind.make("antigravity");
+    const selection = resolveServerChatModelSelection(
+      [
+        providerFixture({}),
+        providerFixture({ driver, status: "error" }),
+        providerFixture({
+          driver,
+          instanceId: ProviderInstanceId.make("antigravity-work"),
+          models: [{ slug: "gemini-pro", name: "Gemini Pro", isCustom: false, capabilities: null }],
+        }),
+      ],
+      "antigravity",
+    );
+    expect(selection).toEqual({
+      instanceId: ProviderInstanceId.make("antigravity-work"),
+      model: "gemini-pro",
+    });
+  });
+
+  it("uses Antigravity defaults when the server only reports another driver", () => {
+    expect(resolveServerChatModelSelection([providerFixture({})], "antigravity")).toEqual({
+      instanceId: ProviderInstanceId.make("antigravity"),
+      model: ANTIGRAVITY_DEFAULT_MODEL,
     });
   });
 

@@ -32,6 +32,7 @@ const state = vi.hoisted(() => ({
   ],
   read: vi.fn(),
   addSsh: vi.fn(),
+  openServerChat: vi.fn(async () => true),
   manage: vi.fn(),
   hosts: [
     { environmentId: "desk", label: "lab-desktop", sshAliases: [] },
@@ -39,6 +40,10 @@ const state = vi.hoisted(() => ({
     { environmentId: "b", label: "GPU 서버 02", sshAliases: ["gpu-west"] },
     { environmentId: "c", label: "분석 서버", sshAliases: ["analytics"], connected: false },
   ],
+}));
+vi.mock("~/hooks/useOpenServerChat", async (original) => ({
+  ...(await original<typeof import("~/hooks/useOpenServerChat")>()),
+  useOpenServerChat: () => ({ openServerChat: state.openServerChat, opening: false }),
 }));
 vi.mock("~/state/entities", async (original) => ({
   ...(await original<typeof import("~/state/entities")>()),
@@ -579,6 +584,18 @@ it("fits the filters and server actions in a phone's width", async () => {
   await expect.element(screen.getByRole("combobox")).toHaveTextContent("All");
   await expect.element(screen.getByRole("region", { name: "GPU 서버 01" })).toBeVisible();
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320);
+});
+
+it("starts Antigravity on the chosen connected device from the sidebar", async () => {
+  using _locale = researchLocaleScope("ko");
+  state.openServerChat.mockClear();
+  await using screen = await render(<RouterProvider router={launch("/")} />);
+  await screen.getByRole("link", { name: /GPU 서버 01 · 연결됨/ }).hover();
+  await screen.getByRole("button", { name: "GPU 서버 01 Antigravity 대화 시작" }).click();
+  expect(state.openServerChat).toHaveBeenCalledExactlyOnceWith({
+    environmentId: "a",
+    driver: "antigravity",
+  });
 });
 
 it("opens all machines directly from a sidebar device without an SSH alias", async () => {

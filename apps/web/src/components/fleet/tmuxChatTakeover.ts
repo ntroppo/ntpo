@@ -2,9 +2,10 @@ import type { EnvironmentProject, EnvironmentThreadShell } from "@ntpo/client-ru
 import type { DesktopTmuxPane, EnvironmentId } from "@ntpo/contracts";
 import { normalizeProjectPathForComparison } from "@ntpo/shared/path";
 
-import type { QuickChatDriver } from "~/hooks/useOpenServerChat";
 import { logoDriver } from "./FleetTopologyNodes";
 import { programOf } from "./fleetTopologyModel";
+
+export type TmuxTakeoverDriver = "claudeAgent" | "codex";
 
 type TakeoverProject = Pick<
   EnvironmentProject,
@@ -16,7 +17,7 @@ type TakeoverThread = Pick<
 >;
 
 /** The chat driver for the agent a pane runs, or null when no chat can continue it. */
-export function tmuxAgentDriver(pane: DesktopTmuxPane): QuickChatDriver | null {
+export function tmuxAgentDriver(pane: DesktopTmuxPane): TmuxTakeoverDriver | null {
   if (pane.dead || !!pane.jobState) return null;
   const driver = logoDriver(programOf(pane.command).toLowerCase());
   return driver === "claudeAgent" || driver === "codex" ? driver : null;
@@ -52,7 +53,7 @@ export function matchProjectForTmuxCwd<T extends TakeoverProject>(
   );
 }
 
-function looksLikeDriver(thread: TakeoverThread, driver: QuickChatDriver): boolean {
+function looksLikeDriver(thread: TakeoverThread, driver: TmuxTakeoverDriver): boolean {
   const names = [thread.providerInstanceId, thread.modelSelection?.model ?? ""].map((name) =>
     name.toLowerCase(),
   );
@@ -71,7 +72,7 @@ export function listResumedThreadCandidates<T extends TakeoverThread>(
     matchingInstanceIds,
     beforeIds,
   }: {
-    readonly driver: QuickChatDriver;
+    readonly driver: TmuxTakeoverDriver;
     readonly matchingInstanceIds: ReadonlySet<string>;
     readonly beforeIds: ReadonlySet<string>;
   },

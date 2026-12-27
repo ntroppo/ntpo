@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@ntpo/contracts";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useState } from "react";
-import { ClaudeAI, OpenAI } from "~/components/Icons";
+import { AGENT_OPTIONS } from "~/components/quickChatAgents";
 import { useDeviceTerminalTabs } from "~/components/fleet/deviceTerminalTabs";
 import {
   ChevronRightIcon,
@@ -29,15 +29,6 @@ export interface QuickLaunchTarget {
   readonly label: string;
   readonly sshAliases: ReadonlyArray<string>;
 }
-
-const AGENT_OPTIONS: ReadonlyArray<{
-  readonly driver: QuickChatDriver;
-  readonly name: string;
-  readonly keywords: string;
-}> = [
-  { driver: "claudeAgent", name: "Claude", keywords: "claude anthropic chat agent 대화" },
-  { driver: "codex", name: "Codex", keywords: "codex openai chat agent 대화" },
-];
 
 export function QuickLaunchPopover() {
   const ko = useResearchLocale() === "ko";
@@ -230,7 +221,7 @@ export function QuickLaunchPopover() {
 
           <div className="space-y-0.5">
             {matchingAgents.map((agent) => {
-              const Icon = agent.driver === "claudeAgent" ? ClaudeAI : OpenAI;
+              const { Icon } = agent;
               return (
                 <button
                   key={agent.driver}

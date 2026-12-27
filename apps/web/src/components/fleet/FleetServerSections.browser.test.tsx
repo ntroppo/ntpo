@@ -326,16 +326,19 @@ it("names icon buttons, explains them on keyboard focus and starts their action"
   await using screen = await render(ui);
   const section = screen.getByRole("region", { name: "alpha" });
   state.openServerChat.mockClear();
-  const chat = section.getByRole("button", { name: "alpha 새 대화" });
+  const chat = section.getByRole("button", { name: "alpha Antigravity 대화 시작" });
   await expect.element(chat).toHaveTextContent("");
   await screen.getByRole("searchbox").fill("alpha");
   // The search, the filter, the refresh and the group's servers follow in this order.
   for (let stop = 0; stop < 8 && document.activeElement !== chat.element(); stop++)
     await userEvent.keyboard("{Tab}");
   await expect.element(chat).toHaveFocus();
-  await expect.element(page.getByText("새 대화", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Antigravity 대화", { exact: true })).toBeVisible();
   await userEvent.keyboard("{Enter}");
-  expect(state.openServerChat).toHaveBeenCalledExactlyOnceWith({ environmentId: "alpha" });
+  expect(state.openServerChat).toHaveBeenCalledExactlyOnceWith({
+    environmentId: "alpha",
+    driver: "antigravity",
+  });
   await section.getByRole("button", { name: "alpha 터미널 열기" }).click();
   expect(open).toHaveBeenCalledExactlyOnceWith({
     target: { alias: "alpha", mode: "shell" },

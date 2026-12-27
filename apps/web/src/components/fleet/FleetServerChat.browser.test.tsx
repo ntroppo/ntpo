@@ -85,12 +85,19 @@ function launch() {
   });
 }
 
-it("opens a new chat on the connected server without choosing a provider", async () => {
+it("starts a chat with the chosen provider on the connected server", async () => {
   using _locale = researchLocaleScope("en");
   state.openServerChat.mockClear();
   await using screen = await render(<RouterProvider router={launch()} />, { router: false });
-  await screen.getByRole("button", { name: "New chat on gpu-01" }).click();
-  expect(state.openServerChat).toHaveBeenCalledExactlyOnceWith({ environmentId: "gpu-01" });
+  for (const [name, driver] of [
+    ["Antigravity", "antigravity"],
+    ["Claude", "claudeAgent"],
+    ["Codex", "codex"],
+  ]) {
+    await screen.getByRole("button", { name: `Start ${name} chat on gpu-01` }).click();
+    expect(state.openServerChat).toHaveBeenLastCalledWith({ environmentId: "gpu-01", driver });
+  }
+  expect(state.openServerChat).toHaveBeenCalledTimes(3);
 });
 
 it("puts a server's work, chats and connection controls in one card, with idle shells folded", async () => {

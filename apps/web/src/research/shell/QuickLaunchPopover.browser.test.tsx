@@ -61,6 +61,7 @@ it("switches target server pills and launches Claude chat on the selected SSH se
   await using screen = await mountPopover();
 
   await screen.getByRole("button", { name: "빠른 실행" }).click();
+  await expect.element(page.getByRole("button", { name: /Antigravity/ })).toBeVisible();
   await expect.element(page.getByRole("button", { name: /Claude/ })).toBeVisible();
   await expect.element(page.getByRole("button", { name: /Codex/ })).toBeVisible();
 
@@ -82,4 +83,20 @@ it("filters agent launch rows live with the search box", async () => {
 
   await expect.element(page.getByRole("button", { name: /Codex/ })).toBeVisible();
   expect(page.getByRole("button", { name: /Claude/ }).query()).toBeNull();
+  expect(page.getByRole("button", { name: /Antigravity/ }).query()).toBeNull();
+});
+
+it("finds Antigravity by its CLI name and starts it on the selected server", async () => {
+  using _locale = researchLocaleScope("en");
+  state.openServerChat.mockClear();
+  await using screen = await mountPopover();
+
+  await screen.getByRole("button", { name: "Quick launch" }).click();
+  await page.getByRole("button", { name: "gpu-01" }).click();
+  await page.getByRole("searchbox").fill("agy");
+  await page.getByRole("button", { name: /Antigravity.*Start chat on gpu-01/ }).click();
+  expect(state.openServerChat).toHaveBeenCalledExactlyOnceWith({
+    environmentId: "gpu-01",
+    driver: "antigravity",
+  });
 });
