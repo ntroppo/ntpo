@@ -18,7 +18,17 @@ const build = (
   xColumn: string,
   yColumns: ReadonlyArray<string>,
   chartType: "line" | "bar" = "line",
-) => buildCsvExplorerChartSpec({ table, xColumn, yColumns, chartType, title: "run.csv" });
+  scope: { readonly partial?: boolean; readonly ko?: boolean } = {},
+) =>
+  buildCsvExplorerChartSpec({
+    table,
+    xColumn,
+    yColumns,
+    chartType,
+    title: "run.csv",
+    ko: true,
+    ...scope,
+  });
 
 describe("detectCsvExplorerColumns", () => {
   it("puts the step or epoch on X wherever it is, and the first two metrics on Y", () => {
@@ -60,7 +70,37 @@ describe("detectCsvExplorerColumns", () => {
   it("starts with one metric when the first two are logged on separate rows", () => {
     const table = csv("step,train,val", "1,0.9,", "1,,1.0", "2,0.5,", "2,,0.7");
     expect(detectCsvExplorerColumns(table).defaultY).toEqual(["train"]);
-    expect(build(table, "step", ["train", "val"])).toBeNull();
+    expect(build(table, "step", ["train", "val"])).toMatchObject({
+      series: [{ values: [0.9, null, 0.5, null] }, { values: [null, 1, null, 0.7] }],
+    });
+  });
+
+  it("numbers repeated headers and keeps their values apart", () => {
+    const table = csv("step,loss,loss,,loss (2),loss", "1,9,5,a,7,3", "2,8,4,b,6,2");
+    const columns = detectCsvExplorerColumns(table);
+    expect(columns.yCandidates).toEqual(["step", "loss", "loss (3)", "loss (2)", "loss (4)"]);
+    expect(columns.defaultY).toEqual(["loss", "loss (3)"]);
+    expect(columns.xCandidates).toContain("#4");
+    expect(build(table, "step", ["loss", "loss (3)", "loss (4)"])).toMatchObject({
+      series: [
+        { name: "loss", values: [9, 8] },
+        { name: "loss (3)", values: [5, 4] },
+        { name: "loss (4)", values: [3, 2] },
+      ],
+    });
+    expect(detectCsvExplorerColumns(csv("step,loss,loss", "1,2,3", "2,3,4")).yCandidates).toEqual([
+      "step",
+      "loss",
+      "loss (2)",
+    ]);
+  });
+
+  it("starts with metrics that can share an axis", () => {
+    const table = csv("step,note,latency,acc", "1,5ms,10ms,90%", "2,3%,20ms,91%");
+    expect(detectCsvExplorerColumns(table)).toMatchObject({
+      yCandidates: ["step", "note", "latency", "acc"],
+      defaultY: ["latency"],
+    });
   });
 });
 
@@ -105,6 +145,77 @@ describe("buildCsvExplorerChartSpec", () => {
       labels: ["1", "3"],
       series: [{ values: [0.9, 0.5] }],
     });
+  });
+
+  it("keeps a peak in a row where another column is missing", () => {
+    const table = csv("step,loss,acc", "1,1,0.5", "2,99,", "3,1,0.8");
+    const spec = build(table, "step", ["loss", "acc"]);
+    expect(spec).toMatchObject({
+      labels: ["1", "2", "3"],
+      series: [
+        { name: "loss", values: [1, 99, 1] },
+        { name: "acc", values: [0.5, null, 0.8] },
+      ],
+    });
+    expect(parseChartSpec(JSON.stringify(spec))).toEqual(spec);
+  });
+
+  it("draws columns of one unit family on one scale", () => {
+    const table = csv("step,load,infer", "1,2s,900ms", "2,1min,1s");
+    expect(build(table, "step", ["load", "infer"])).toEqual({
+      kind: "line",
+      title: "run.csv",
+      unit: "s",
+      labels: ["1", "2"],
+      series: [
+        { name: "load", values: [2, 60] },
+        { name: "infer", values: [0.9, 1] },
+      ],
+    });
+  });
+
+  it("names the units instead of sharing one when columns cannot be compared", () => {
+    const table = csv("step,acc,latency", "1,90%,900ms", "2,91%,1s");
+    const spec = build(table, "step", ["acc", "latency"]);
+    expect(spec).not.toHaveProperty("unit");
+    expect(spec).toMatchObject({
+      subtitle: "단위가 다른 열은 각각 확인해 주세요",
+      series: [
+        { name: "acc (%)", values: [90, 91] },
+        { name: "latency (s)", values: [0.9, 1] },
+      ],
+    });
+    expect(build(table, "step", ["acc", "latency"], "bar", { ko: false })?.subtitle).toBe(
+      "Mixed units across columns · acc (%) · latency (s)",
+    );
+  });
+
+  it("does not draw a column whose own cells cannot be compared", () => {
+    const table = csv("step,mixed,loss", "1,5%,2", "2,7ms,1");
+    expect(build(table, "step", ["mixed"])).toBeNull();
+    expect(build(table, "step", ["mixed", "loss"])).toMatchObject({
+      subtitle: expect.stringContaining("단위가 다른 열은 각각 확인해 주세요"),
+      series: [{ name: "loss", values: [2, 1] }],
+    });
+  });
+
+  it("states in the subtitle which part of the file it covers", () => {
+    const long = csv("step,loss", ...Array.from({ length: 250 }, (_, step) => `${step},${step}`));
+    expect(build(long, "step", ["loss"])?.subtitle).toBe("처음 200행 기준 · 값 200개 중 50개 표시");
+    expect(build(long, "step", ["loss"], "bar", { ko: false })?.subtitle).toBe(
+      "First 200 rows only · Showing 50 of 200 values · loss",
+    );
+    const short = csv("step,loss", "1,2", "2,1");
+    expect(build(short, "step", ["loss"])).not.toHaveProperty("subtitle");
+    expect(build(short, "step", ["loss"], "line", { partial: true })?.subtitle).toBe(
+      "처음 2행 기준",
+    );
+    const wide = csv(
+      ["step", ...Array.from({ length: 79 }, (_, index) => `m${index}`)].join(","),
+      Array.from({ length: 80 }, () => 1).join(","),
+      Array.from({ length: 80 }, () => 2).join(","),
+    );
+    expect(build(wide, "step", ["m0"])?.subtitle).toBe("80열 중 60열 기준");
   });
 
   it("draws at most three columns", () => {
@@ -166,6 +277,30 @@ describe("column stats", () => {
     const [stat] = computeCsvSeriesStats(csv("step,acc", "1,0", "2,50"), ["acc"]);
     expect(stat).toMatchObject({ first: 0, last: 50, deltaPct: null });
     expect(stat && formatCsvStatLine(stat, true)).toBe("acc: 최소 0 · 최대 50");
+  });
+
+  it.each([
+    [["900ms", "1s"], "최소 0.9s · 최대 1s · 변화 +11.1%"],
+    [["1µs", "500 ns", "2us"], "최소 0.5µs · 최대 2µs · 변화 +100.0%"],
+    [["30min", "1h"], "최소 0.5h · 최대 1h · 변화 +100.0%"],
+    [["500 MB", "1GB"], "최소 0.5GB · 최대 1GB · 변화 +100.0%"],
+    [["512MiB", "1 GiB"], "최소 0.5GiB · 최대 1GiB · 변화 +100.0%"],
+  ])("converts %j to one unit before comparing", (cells, line) => {
+    const table = csv("step,value", ...cells.map((cell, step) => `${step},${cell}`));
+    const [stat] = computeCsvSeriesStats(table, ["value"]);
+    expect(stat && formatCsvStatLine(stat, true)).toBe(`value: ${line}`);
+  });
+
+  it.each([
+    ["90%", "5ms"],
+    ["1KB", "1KiB"],
+    ["5", "5ms"],
+    ["$5", "5"],
+  ])("does not compare %s with %s", (left, right) => {
+    const [stat] = computeCsvSeriesStats(csv("step,value", `1,${left}`, `2,${right}`), ["value"]);
+    expect(stat).toEqual({ column: "value", count: 2, mixedUnits: true, deltaPct: null });
+    expect(stat && formatCsvStatLine(stat, true)).toBe("value: 단위 혼재");
+    expect(stat && formatCsvStatLine(stat, false)).toBe("value: mixed units");
   });
 
   it("keeps tiny and large values readable", () => {

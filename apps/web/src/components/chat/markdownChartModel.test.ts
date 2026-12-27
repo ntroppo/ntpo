@@ -6,6 +6,7 @@ import {
   escapeXml,
   extractChartFromMatrix,
   leadingBarIndex,
+  lineSpecToBarSpec,
   parseChartSpec,
   parseNumericCell,
 } from "./markdownChartModel";
@@ -187,6 +188,54 @@ describe("monitor specs", () => {
     const points = /points="([^"]+)"/.exec(svg)?.[1]?.split(" ") ?? [];
     expect(points).toHaveLength(3);
     for (const point of points) expect(Number(point.split(",")[1])).toBeLessThan(height);
+  });
+});
+
+describe("missing values in a line", () => {
+  const raw = {
+    kind: "line",
+    labels: ["1", "2", "3", "4", "5"],
+    series: [{ name: "acc", values: [50, 60, null, 80, 90] }],
+  };
+  const gapped = parseChartSpec(JSON.stringify(raw));
+  if (gapped?.kind !== "line") throw new Error("The fixture is a line chart");
+
+  it("parses null as a gap, but not a series without any number", () => {
+    expect(gapped).toEqual(raw);
+    const empty = { ...raw, series: [{ name: "acc", values: [null, null, null, null, null] }] };
+    expect(parseChartSpec(JSON.stringify(empty))).toBeNull();
+    const broken = { ...raw, series: [{ name: "acc", values: [1, 2, "n/a", 4, 5] }] };
+    expect(parseChartSpec(JSON.stringify(broken))).toBeNull();
+  });
+
+  it("breaks the exported line at the gap and scales to the real values", () => {
+    const svg = buildChartSvgMarkup(gapped);
+    const path = / d="([^"]+)"/.exec(svg)?.[1] ?? "";
+    expect(path.replaceAll(/ [\d.,]+/g, "").replaceAll(" ", "")).toBe("MLML");
+    expect(svg).not.toMatch(/NaN|Infinity|<circle/);
+    // 8% of room below 50: a gap read as zero would pull the axis under it.
+    expect(svg).toContain(">46.8<");
+  });
+
+  it("marks a value that stands alone between gaps", () => {
+    const alone = { ...gapped, series: [{ name: "acc", values: [1, null, 3, null, 5] }] };
+    expect(buildChartSvgMarkup(alone).match(/<circle/g)).toHaveLength(3);
+  });
+
+  it("leaves the gap out of the bar view", () => {
+    expect(lineSpecToBarSpec(gapped).items.map(({ label }) => label)).toEqual(["1", "2", "4", "5"]);
+  });
+
+  it("keeps an empty table cell as a gap instead of zero", () => {
+    const rows = [
+      ["1", "9", "5"],
+      ["2", "", "4"],
+      ["3", "7", "3"],
+      ["4", "6", "2"],
+    ];
+    expect(extractChartFromMatrix(["step", "a", "b"], rows)).toMatchObject({
+      series: [{ values: [9, null, 7, 6] }, { values: [5, 4, 3, 2] }],
+    });
   });
 });
 

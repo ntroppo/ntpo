@@ -237,6 +237,28 @@ it("marks readings from a server that stopped answering", async () => {
   await expect.element(screen.getByRole("button")).toMatchTextContent(/마지막 확인 값 · GPU 92%/);
 });
 
+it("shows a low disk only in the details once the server stopped answering", async () => {
+  const offline = { reachability: "unreachable", lastKnown: true } as const;
+  using _locale = setup([
+    [server, [{ ...withDisk([a100], 2), ...offline }]],
+    [desk, [{ ...withDisk(undefined, 2), ...offline }]],
+  ]);
+  {
+    await using screen = await render(monitorBar(server));
+    const bar = screen.getByRole("button", { name: /gpu-01/ });
+    await expect.element(bar).toMatchTextContent(/마지막 확인 값 · GPU 92%/);
+    await expect.element(screen.getByText(/디스크 거의 가득 참/)).not.toBeInTheDocument();
+    await bar.click();
+    await expect
+      .element(screen.getByRole("meter", { name: "gpu-01 디스크" }))
+      .toHaveAttribute("aria-valuetext", "남은 2.00 GB / 1.95 TB");
+  }
+  await using screen = await render(monitorBar(desk), {
+    router: false, // Nothing here links, and an empty container is the assertion.
+  });
+  expect(screen.container.childElementCount).toBe(0);
+});
+
 it.each([
   ["no machine has answered", server, []],
   ["only another machine has answered", server, [[desk, [hostEntry([a100])]]]],

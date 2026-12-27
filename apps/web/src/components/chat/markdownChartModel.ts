@@ -22,7 +22,8 @@ export interface BarChartSpec {
 
 export interface LineChartSeries {
   readonly name: string;
-  readonly values: ReadonlyArray<number>;
+  /** One per label. Null is a missing measurement, which breaks the line. */
+  readonly values: ReadonlyArray<number | null>;
 }
 
 export interface LineChartSpec {
@@ -231,14 +232,15 @@ function parseLineSpec(obj: Record<string, unknown>): LineChartSpec | null {
     if (!row || !Array.isArray(row.values) || row.values.length !== labels.length) return null;
     const name = asTrimmedString(row.name ?? row.label);
     if (!name) return null;
-    const values: number[] = [];
+    const values: Array<number | null> = [];
     for (const rawValue of row.values) {
-      const value = asFiniteNumber(rawValue);
+      const value = rawValue === null ? null : asFiniteNumber(rawValue);
       if (value === undefined) return null;
       values.push(value);
     }
     series.push({ name, values });
   }
+  if (series.every(({ values }) => values.every((value) => value === null))) return null;
 
   return {
     kind: "line",
@@ -538,7 +540,7 @@ export function extractChartFromMatrix(
 
   const series: LineChartSeries[] = numericColumns.map((col) => ({
     name: col.name,
-    values: col.values.map((v) => v ?? 0),
+    values: col.values,
   }));
 
   return {
@@ -558,10 +560,10 @@ export function extractChartFromTable(table: HTMLTableElement): InlineChartSpec 
 export function lineSpecToBarSpec(spec: LineChartSpec, seriesIndex = 0): BarChartSpec {
   const active = spec.series[seriesIndex] ?? spec.series[0];
   const items: BarChartItem[] = active
-    ? spec.labels.map((label, idx) => ({
-        label,
-        value: active.values[idx] ?? 0,
-      }))
+    ? spec.labels.flatMap((label, idx) => {
+        const value = active.values[idx] ?? null;
+        return value === null ? [] : [{ label, value }];
+      })
     : [];
   return {
     kind: "bar",
@@ -610,6 +612,32 @@ function renderSvgHeader(width: number, height: number, title?: string, subtitle
     );
   }
   return parts.join("");
+}
+
+/** The value axis of a line chart, with a little room past both ends. */
+export function lineValueAxis(series: ReadonlyArray<LineChartSeries>): {
+  readonly min: number;
+  readonly range: number;
+} {
+  const values = series.flatMap((s) => s.values.filter((value) => value !== null));
+  const lowest = Math.min(...values);
+  const span = Math.max(...values) - lowest || 1;
+  return { min: lowest - span * 0.08, range: span * 1.16 };
+}
+
+/** Path data that starts over after a gap, so no line crosses a missing value. */
+export function linePathData(
+  values: ReadonlyArray<number | null>,
+  xFor: (index: number) => number,
+  yFor: (value: number) => number,
+): string {
+  return values
+    .flatMap((value, idx) => {
+      if (value === null) return [];
+      const command = (values[idx - 1] ?? null) === null ? "M" : "L";
+      return [`${command} ${xFor(idx).toFixed(1)},${yFor(value).toFixed(1)}`];
+    })
+    .join(" ");
 }
 
 /** Polyline points for `values` across a box, lowest value at the bottom. */
@@ -738,14 +766,10 @@ export function buildChartSvgMarkup(spec: InlineChartSpec): string {
     const plotHeight = 200;
     const plotBottom = plotTop + plotHeight;
     const height = plotBottom + 56;
-    const allValues = spec.series.flatMap((s) => s.values);
-    const rawMin = Math.min(...allValues);
-    const rawMax = Math.max(...allValues);
-    const span = rawMax - rawMin || 1;
-    const min = rawMin - span * 0.08;
-    const max = rawMax + span * 0.08;
-    const range = max - min || 1;
+    const { min, range } = lineValueAxis(spec.series);
     const xStep = spec.labels.length > 1 ? plotWidth / (spec.labels.length - 1) : 0;
+    const xFor = (idx: number) => plotLeft + idx * xStep;
+    const yFor = (value: number) => plotBottom - ((value - min) / range) * plotHeight;
 
     const grid = [0, 0.25, 0.5, 0.75, 1]
       .map((ratio) => {
@@ -761,14 +785,17 @@ export function buildChartSvgMarkup(spec: InlineChartSpec): string {
     const lines = spec.series
       .map((s, sIdx) => {
         const color = SVG_PALETTE[sIdx % SVG_PALETTE.length] ?? SVG_PALETTE[0];
-        const pts = s.values
-          .map((v, idx) => {
-            const x = plotLeft + idx * xStep;
-            const y = plotBottom - ((v - min) / range) * plotHeight;
-            return `${x.toFixed(1)},${y.toFixed(1)}`;
-          })
-          .join(" ");
-        return `<polyline fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts}"/>`;
+        // A value between two gaps has no line to show it.
+        const alone = s.values
+          .map((value, idx) =>
+            value !== null &&
+            (s.values[idx - 1] ?? null) === null &&
+            (s.values[idx + 1] ?? null) === null
+              ? `<circle cx="${xFor(idx).toFixed(1)}" cy="${yFor(value).toFixed(1)}" r="2.5" fill="${color}"/>`
+              : "",
+          )
+          .join("");
+        return `<path fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" d="${linePathData(s.values, xFor, yFor)}"/>${alone}`;
       })
       .join("");
 
@@ -782,8 +809,7 @@ export function buildChartSvgMarkup(spec: InlineChartSpec): string {
         ) {
           return "";
         }
-        const x = plotLeft + idx * xStep;
-        return `<text x="${x.toFixed(1)}" y="${plotBottom + 18}" text-anchor="middle" font-size="11" fill="#666662">${escapeXml(label.slice(0, 12))}</text>`;
+        return `<text x="${xFor(idx).toFixed(1)}" y="${plotBottom + 18}" text-anchor="middle" font-size="11" fill="#666662">${escapeXml(label.slice(0, 12))}</text>`;
       })
       .join("");
 

@@ -1,8 +1,8 @@
+import { commonUnit, convertUnit, parseMeasuredCell } from "./csvUnits";
 import {
   type BarChartItem,
   computeBarDeltaPercent,
   type InlineChartSpec,
-  parseNumericCell,
 } from "./markdownChartModel";
 import type { DelimitedResultPreview } from "./remoteResultFilesModel";
 
@@ -12,7 +12,26 @@ export const CSV_CHART_MAX_SERIES = 3;
 /** `parseChartSpec` rejects more points, so a larger chart could not be pinned. */
 export const CSV_CHART_MAX_POINTS = 50;
 const MAX_LABEL_LENGTH = 80;
+/** Leaves room in a label for a repeat's number and a unit. */
+const MAX_COLUMN_NAME_LENGTH = 64;
+/** `parseChartSpec` cuts a longer one. */
+const MAX_SUBTITLE_LENGTH = 140;
 
+export interface CsvColumn {
+  /** The header, numbered when it repeats: `loss`, `loss (2)`. Unique within the table. */
+  readonly key: string;
+  readonly index: number;
+  /** The key, or empty for a column without a header. */
+  readonly label: string;
+  /** Cells that hold a number. */
+  readonly count: number;
+  /** What `values` are in: empty for plain numbers, null when the cells cannot be compared. */
+  readonly unit: string | null;
+  /** One per row, null where a cell has no number and throughout a column without one unit. */
+  readonly values: ReadonlyArray<number | null>;
+}
+
+/** Columns are named by `CsvColumn.key`. */
 export interface CsvExplorerColumns {
   readonly xCandidates: ReadonlyArray<string>;
   readonly yCandidates: ReadonlyArray<string>;
@@ -20,56 +39,96 @@ export interface CsvExplorerColumns {
   readonly defaultY: ReadonlyArray<string>;
 }
 
-export interface CsvSeriesStat {
-  readonly column: string;
-  readonly count: number;
-  readonly min: number;
-  readonly max: number;
-  readonly first: number;
-  readonly last: number;
-  readonly deltaPct: number | null;
-}
+export type CsvSeriesStat = { readonly column: string; readonly count: number } & (
+  | {
+      readonly mixedUnits?: undefined;
+      readonly unit?: string;
+      readonly min: number;
+      readonly max: number;
+      readonly first: number;
+      readonly last: number;
+      readonly deltaPct: number | null;
+    }
+  | { readonly mixedUnits: true; readonly deltaPct: null }
+);
 
 const X_HEADER =
   /^(?:step|epoch|iter|iteration|round|run|name|model|experiment|id|time|date|timestamp)$/i;
 const TIME_HEADER = /time|date/i;
-const PLAIN_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
 
-function parseCell(raw: string | undefined): { value: number; unit?: string } | null {
-  const cleaned = (raw ?? "").trim().replaceAll(",", "");
-  if (!PLAIN_NUMBER.test(cleaned)) return parseNumericCell(cleaned);
-  const value = Number(cleaned);
-  return Number.isFinite(value) ? { value } : null;
+function readColumns(table: DelimitedResultPreview): ReadonlyMap<string, CsvColumn> {
+  const names = table.headers.map((header) => header.trim().slice(0, MAX_COLUMN_NAME_LENGTH));
+  const headerNames = new Set(names);
+  const repeats = new Map<string, number>();
+  const columns = new Map<string, CsvColumn>();
+  for (const [index, name] of names.entries()) {
+    const base = name || `#${index + 1}`;
+    let key = base;
+    let repeat = repeats.get(base) ?? 1;
+    // A file can also have a real header called "loss (2)".
+    while (columns.has(key) || (key !== base && headerNames.has(key))) {
+      repeat += 1;
+      key = `${base} (${repeat})`;
+    }
+    repeats.set(base, repeat);
+    const cells = table.rows.map((row) => parseMeasuredCell(row[index] ?? ""));
+    const units = cells.flatMap((cell) => (cell ? [cell.unit] : []));
+    const unit = commonUnit(units);
+    columns.set(key, {
+      key,
+      index,
+      label: name && key,
+      count: units.length,
+      unit,
+      values: cells.map((cell) =>
+        cell === null || unit === null ? null : convertUnit(cell.value, cell.unit, unit),
+      ),
+    });
+  }
+  return columns;
 }
 
-const columnCells = (table: DelimitedResultPreview, column: string) => {
-  const index = table.headers.indexOf(column);
-  return table.rows.map((row) => (index < 0 ? null : parseCell(row[index])));
-};
+const columnsByTable = new WeakMap<DelimitedResultPreview, ReadonlyMap<string, CsvColumn>>();
+
+/** Every column by key, parsed once per table. */
+export function csvColumns(table: DelimitedResultPreview): ReadonlyMap<string, CsvColumn> {
+  const known = columnsByTable.get(table);
+  if (known) return known;
+  const columns = readColumns(table);
+  columnsByTable.set(table, columns);
+  return columns;
+}
+
+const pickColumns = (table: DelimitedResultPreview, keys: ReadonlyArray<string>) =>
+  Array.from(new Set(keys)).flatMap((key) => {
+    const column = csvColumns(table).get(key);
+    return column && column.count > 0 ? [column] : [];
+  });
 
 export function detectCsvExplorerColumns(table: DelimitedResultPreview): CsvExplorerColumns {
-  const xCandidates = Array.from(new Set(table.headers));
+  const columns = Array.from(csvColumns(table).values());
   const required = table.rows.length === 1 ? 1 : 2;
-  const yCandidates = xCandidates.filter(
-    (column) =>
-      column.trim() !== "" &&
-      columnCells(table, column).filter((cell) => cell !== null).length >= required,
-  );
-  const defaultX =
-    xCandidates.find((column) => X_HEADER.test(column.trim())) ??
-    xCandidates.find((column) => !yCandidates.includes(column)) ??
-    xCandidates[0] ??
-    null;
-  const [first = yCandidates[0], second] = yCandidates.filter((column) => column !== defaultX);
-  if (first === undefined) return { xCandidates, yCandidates, defaultX, defaultY: [] };
+  const isNumeric = (column: CsvColumn) => column.label !== "" && column.count >= required;
+  const numeric = columns.filter(isNumeric);
+  const xColumn =
+    columns.find((column) => X_HEADER.test(column.label)) ??
+    columns.find((column) => !isNumeric(column)) ??
+    columns[0];
+  const others = numeric.filter((column) => column !== xColumn);
+  const [comparable, second] = others.filter((column) => column.unit !== null);
+  const first = comparable ?? others[0] ?? numeric[0];
   // Some loggers write training and validation metrics on separate rows, which no line can join.
-  const pairs = second === undefined ? [] : plotRows(table, null, [first, second]);
-  const shared = pairs.filter(({ values }) => !values.includes(null)).length;
+  const pairs =
+    first !== undefined &&
+    second !== undefined &&
+    commonUnit([first.unit ?? "", second.unit ?? ""]) !== null &&
+    first.values.filter((value, row) => value !== null && second.values[row] !== null).length >=
+      required;
   return {
-    xCandidates,
-    yCandidates,
-    defaultX,
-    defaultY: second !== undefined && shared >= required ? [first, second] : [first],
+    xCandidates: columns.map(({ key }) => key),
+    yCandidates: numeric.map(({ key }) => key),
+    defaultX: xColumn?.key ?? null,
+    defaultY: first === undefined ? [] : pairs ? [first.key, second.key] : [first.key],
   };
 }
 
@@ -85,19 +144,6 @@ export function defaultExplorerChartKind(
 interface PlotRow {
   readonly label: string;
   readonly values: ReadonlyArray<number | null>;
-}
-
-function plotRows(
-  table: DelimitedResultPreview,
-  xColumn: string | null,
-  yColumns: ReadonlyArray<string>,
-): ReadonlyArray<PlotRow> {
-  const xIndex = xColumn === null ? -1 : table.headers.indexOf(xColumn);
-  const cells = yColumns.map((column) => columnCells(table, column));
-  return table.rows.map((row, index) => ({
-    label: (row[xIndex] ?? "").trim().slice(0, MAX_LABEL_LENGTH) || `#${index + 1}`,
-    values: cells.map((column) => column[index]?.value ?? null),
-  }));
 }
 
 /** Evenly spaced rows, plus both ends and each column's extremes, so no peak disappears. */
@@ -122,19 +168,39 @@ function sampleRows(rows: ReadonlyArray<PlotRow>, limit: number): ReadonlyArray<
   return rows.filter((_, index) => kept.has(index));
 }
 
-function sharedUnit(table: DelimitedResultPreview, yColumns: ReadonlyArray<string>) {
-  const units = new Set(
-    yColumns.flatMap((column) =>
-      columnCells(table, column).flatMap((cell) => (cell ? [cell.unit ?? ""] : [])),
-    ),
-  );
-  const [unit] = units;
-  return units.size === 1 && unit ? { unit } : {};
+/** What part of the file the chart covers. Empty when it draws everything. */
+function scopeText(input: {
+  readonly table: DelimitedResultPreview;
+  readonly partial: boolean;
+  readonly drawn: number;
+  readonly total: number;
+  readonly ko: boolean;
+}): string {
+  const { table, partial, ko } = input;
+  const rows = table.rows.length.toLocaleString("en-US");
+  const drawn = input.drawn.toLocaleString("en-US");
+  const total = input.total.toLocaleString("en-US");
+  return [
+    table.truncated || partial ? (ko ? `처음 ${rows}행 기준` : `First ${rows} rows only`) : "",
+    table.columnsTruncated
+      ? ko
+        ? `${table.totalColumns}열 중 ${table.headers.length}열 기준`
+        : `First ${table.headers.length} of ${table.totalColumns} columns`
+      : "",
+    input.drawn < input.total
+      ? ko
+        ? `값 ${total}개 중 ${drawn}개 표시`
+        : `Showing ${drawn} of ${total} values`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /**
- * Lines only use rows where every selected column has a value, because a gap would have to be
- * drawn as an invented number. Bars skip just the missing value.
+ * Lines keep every row with a value in any chosen column, and leave the others null there.
+ * A column whose own cells cannot be compared is not drawn. The subtitle carries the chart's
+ * scope, so a pinned copy states it too.
  */
 export function buildCsvExplorerChartSpec(input: {
   readonly table: DelimitedResultPreview;
@@ -142,42 +208,77 @@ export function buildCsvExplorerChartSpec(input: {
   readonly yColumns: ReadonlyArray<string>;
   readonly chartType: ExplorerChartKind;
   readonly title: string;
+  /** The file continues past the text `table` was read from. */
+  readonly partial?: boolean | undefined;
+  readonly ko: boolean;
 }): InlineChartSpec | null {
-  const { table, xColumn, chartType, title } = input;
-  const columns = Array.from(new Set(input.yColumns))
-    .filter((column) => table.headers.includes(column))
-    .slice(0, CSV_CHART_MAX_SERIES);
-  if (columns.length === 0) return null;
-  const all = plotRows(table, xColumn, columns);
-  const names = columns.map((column) => column.trim().slice(0, MAX_LABEL_LENGTH));
-  const base = { title, ...sharedUnit(table, columns) };
+  const { table, chartType, title, partial = false, ko } = input;
+  const chosen = pickColumns(table, input.yColumns).slice(0, CSV_CHART_MAX_SERIES);
+  const drawable = chosen.flatMap(({ unit, ...column }) =>
+    unit === null ? [] : [{ ...column, unit }],
+  );
+  const shared = commonUnit(drawable.map(({ unit }) => unit));
+  const series = drawable.map(({ key, unit, values }) => ({
+    name: shared === null && unit ? `${key} (${unit})` : key,
+    values:
+      shared === null
+        ? values
+        : values.map((value) => (value === null ? null : convertUnit(value, unit, shared))),
+  }));
+  const xIndex = csvColumns(table).get(input.xColumn)?.index ?? -1;
+  const filled = table.rows
+    .map((row, index): PlotRow => ({
+      label: (row[xIndex] ?? "").trim().slice(0, MAX_LABEL_LENGTH) || `#${index + 1}`,
+      values: series.map(({ values }) => values[index] ?? null),
+    }))
+    .filter(({ values }) => values.some((value) => value !== null));
+  if (filled.length === 0) return null;
 
-  if (chartType === "line") {
-    const complete = all.filter(({ values }) => !values.includes(null));
-    if (complete.length === 0) return null;
-    const rows = sampleRows(complete, CSV_CHART_MAX_POINTS);
+  const isLine = chartType === "line";
+  const rows = sampleRows(
+    filled,
+    isLine ? CSV_CHART_MAX_POINTS : Math.floor(CSV_CHART_MAX_POINTS / series.length),
+  );
+  const subtitle = [
+    scopeText({
+      table,
+      partial,
+      drawn: rows.flatMap(({ values }) => values.filter((value) => value !== null)).length,
+      total: chosen.reduce((sum, { count }) => sum + count, 0),
+      ko,
+    }),
+    shared === null || drawable.length < chosen.length
+      ? ko
+        ? "단위가 다른 열은 각각 확인해 주세요"
+        : "Mixed units across columns"
+      : "",
+    isLine ? "" : series.map(({ name }) => name).join(" · "),
+  ]
+    .filter(Boolean)
+    .join(" · ")
+    .slice(0, MAX_SUBTITLE_LENGTH)
+    .trim();
+  const base = { title, ...(subtitle ? { subtitle } : {}), ...(shared ? { unit: shared } : {}) };
+
+  if (isLine) {
     return {
       kind: "line",
       ...base,
       labels: rows.map(({ label }) => label),
-      series: names.map((name, column) => ({
+      series: series.map(({ name }, column) => ({
         name,
-        values: rows.map(({ values }) => values[column] ?? 0),
+        values: rows.map(({ values }) => values[column] ?? null),
       })),
     };
   }
-
-  const filled = all.filter(({ values }) => values.some((value) => value !== null));
-  const rows = sampleRows(filled, Math.floor(CSV_CHART_MAX_POINTS / columns.length));
   const items = rows.flatMap(({ label, values }) =>
     values.flatMap((value, column): BarChartItem[] =>
       value === null
         ? []
-        : [{ label: columns.length > 1 ? `${label} · ${names[column]}` : label, value }],
+        : [{ label: series.length > 1 ? `${label} · ${series[column]?.name}` : label, value }],
     ),
   );
-  if (items.length === 0) return null;
-  return { kind: "bar", ...base, subtitle: names.join(" · "), items };
+  return { kind: "bar", ...base, items };
 }
 
 /** Skips a column without numbers. */
@@ -185,17 +286,20 @@ export function computeCsvSeriesStats(
   table: DelimitedResultPreview,
   yColumns: ReadonlyArray<string>,
 ): ReadonlyArray<CsvSeriesStat> {
-  return yColumns.flatMap((column) => {
-    const values = columnCells(table, column).flatMap((cell) => (cell ? [cell.value] : []));
-    const first = values[0];
-    const last = values.at(-1);
+  return pickColumns(table, yColumns).flatMap((picked): ReadonlyArray<CsvSeriesStat> => {
+    const { key: column, count, unit, values } = picked;
+    if (unit === null) return [{ column, count, mixedUnits: true, deltaPct: null }];
+    const numbers = values.filter((value) => value !== null);
+    const first = numbers[0];
+    const last = numbers.at(-1);
     if (first === undefined || last === undefined) return [];
     return [
       {
         column,
-        count: values.length,
-        min: Math.min(...values),
-        max: Math.max(...values),
+        count,
+        ...(unit ? { unit } : {}),
+        min: Math.min(...numbers),
+        max: Math.max(...numbers),
         first,
         last,
         deltaPct: computeBarDeltaPercent(last, first),
@@ -214,13 +318,17 @@ function formatStatNumber(value: number): string {
 }
 
 export function formatCsvStatLine(stat: CsvSeriesStat, ko: boolean): string {
+  if (stat.mixedUnits) return `${stat.column}: ${ko ? "단위 혼재" : "mixed units"}`;
+  const { unit = "" } = stat;
+  const measured = (value: number) =>
+    unit === "$" ? `$${formatStatNumber(value)}` : `${formatStatNumber(value)}${unit}`;
   const parts = [
-    `${ko ? "최소" : "min"} ${formatStatNumber(stat.min)}`,
-    `${ko ? "최대" : "max"} ${formatStatNumber(stat.max)}`,
+    `${ko ? "최소" : "min"} ${measured(stat.min)}`,
+    `${ko ? "최대" : "max"} ${measured(stat.max)}`,
   ];
   if (stat.deltaPct !== null) {
     const delta = stat.deltaPct.toFixed(1).replace(/^-0\.0$/, "0.0");
     parts.push(`${ko ? "변화" : "Δ"} ${Number(delta) > 0 ? "+" : ""}${delta}%`);
   }
-  return `${stat.column.trim()}: ${parts.join(" · ")}`;
+  return `${stat.column}: ${parts.join(" · ")}`;
 }

@@ -9,7 +9,7 @@ import { formatBytes } from "~/lib/formatBytes";
 const BYTES_PER_GIB = 1024 ** 3;
 
 const DISK_SPACE_ERROR_PATTERN =
-  /\b(?:enospc|disk_space)\b|no space left on device|disk quota exceeded|not enough free disk space|out of disk space|quota exceeded/iu;
+  /\b(?:enospc|edquot|disk_space)\b|no space left on device|disk quota|(?:filesystem|storage) quota exceeded|not enough free disk space|out of disk space/iu;
 
 export function isDiskSpaceError(message: string | null | undefined): boolean {
   return message != null && DISK_SPACE_ERROR_PATTERN.test(message);
@@ -51,6 +51,13 @@ export function evaluateDiskUsage(
     freePercent,
     path,
   };
+}
+
+const USUAL_DISK_PATH = /^(?:\/$|~|\/root(?:\/|$)|\/(?:home|Users)\/|[a-z]:[\\/]Users[\\/])/iu;
+
+/** The measured path when it names a volume, null for the root or a home folder. */
+export function notableDiskPath(path: string | undefined): string | null {
+  return path === undefined || USUAL_DISK_PATH.test(path) ? null : path;
 }
 
 export function formatDiskFreeSummary(

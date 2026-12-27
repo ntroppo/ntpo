@@ -7,6 +7,7 @@ import {
   parseLogTailPreview,
   RESULT_LOG_MAX_LINES,
   RESULT_TABLE_MAX_BYTES,
+  RESULT_TABLE_MAX_COLS,
   RESULT_TABLE_MAX_ROWS,
 } from "./remoteResultFilesModel";
 
@@ -157,7 +158,24 @@ describe("table preview", () => {
       ],
       totalParsedRows: 2,
       truncated: false,
+      totalColumns: 2,
+      columnsTruncated: false,
       chartSpec: null,
+    });
+  });
+
+  it("keeps the first columns of a wide table and reports how many there were", () => {
+    const line = (prefix: string) =>
+      Array.from({ length: 75 }, (_, index) => `${prefix}${index}`).join(",");
+    const text = `${line("c")}\n${line("")}\n`;
+    const preview = parseDelimitedResultPreview(text, ",");
+    expect(preview).toMatchObject({ totalColumns: 75, columnsTruncated: true, truncated: false });
+    expect(preview.headers).toHaveLength(RESULT_TABLE_MAX_COLS);
+    expect(preview.headers.at(-1)).toBe("c59");
+    expect(preview.rows[0]).toHaveLength(RESULT_TABLE_MAX_COLS);
+    expect(parseDelimitedResultPreview(text, ",", { maxColumns: 75 })).toMatchObject({
+      totalColumns: 75,
+      columnsTruncated: false,
     });
   });
 
@@ -209,6 +227,8 @@ describe("table preview", () => {
       rows: [],
       totalParsedRows: 0,
       truncated: false,
+      totalColumns: 0,
+      columnsTruncated: false,
       chartSpec: null,
     });
   });

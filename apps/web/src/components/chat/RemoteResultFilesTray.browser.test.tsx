@@ -7,6 +7,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { researchLocaleScope } from "~/research/harness.testkit";
+import { usePinnedVisualsStore } from "~/research/study/pinnedVisualsStore";
+import { captureBoard } from "~/research/shell/researchBoard.testkit";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { render, stubGlobal } from "../../../test/render";
 import { ToastProvider } from "../ui/toast";
@@ -167,7 +169,7 @@ it("explores a CSV by its columns and chart type", async () => {
   await expect.element(stats.getByText(/^lr: 최소 1e-4 · 최대 3e-4/)).toBeVisible();
   await chip("f1").click();
   await expect.element(chip("accuracy")).toBeDisabled();
-  expect(screen.container.querySelectorAll("polyline")).toHaveLength(3);
+  expect(screen.container.querySelectorAll("[data-chart-kind] path")).toHaveLength(3);
 
   expect(kind()).toBe("line");
   await chip("막대").click();
@@ -193,6 +195,55 @@ it("offers a chart for a long CSV and says how much of it is drawn", async () =>
   await chip("eval_metrics.csv").click();
   await chip("차트").click();
   await expect.element(page.getByText("처음 200행 기준 · 값 200개 중 50개 표시")).toBeVisible();
+});
+
+it("charts repeated columns apart, breaks a line at a missing value and pins the scope", async () => {
+  const rows = Array.from(
+    { length: 250 },
+    (_, row) => `${row},1,${row > 0 && row <= 20 ? "" : 2}`,
+  ).join("\n");
+  using _state = setup({
+    "runs/eval_metrics.csv": file(`step,loss,loss\n${rows}\n`),
+    "runs/units.csv": file("step,mixed\n1,5%\n2,7ms\n"),
+  });
+  await using screen = await render(
+    tray({ messageText: "`runs/eval_metrics.csv`와 `runs/units.csv`를 만들었어요." }),
+  );
+  await chip("eval_metrics.csv").click();
+  await chip("차트").click();
+  await expect.element(chip("loss (2)")).toHaveAttribute("aria-pressed", "true");
+  const scope = "처음 200행 기준 · 값 380개 중 95개 표시";
+  await expect.element(page.getByText(scope)).toBeVisible();
+  const hoverZones = screen.container.querySelectorAll("[data-chart-kind] rect");
+  const second = hoverZones[1];
+  if (!second) throw new Error("The chart has hover zones");
+  await userEvent.hover(second);
+  await expect.element(page.getByText("–", { exact: true })).toBeVisible();
+  await captureBoard("csv-explorer-gap");
+  const lines = Array.from(
+    screen.container.querySelectorAll("[data-chart-kind] path"),
+    (path) => path.getAttribute("d")?.match(/M/g)?.length,
+  );
+  expect(lines).toEqual([1, 2]);
+
+  await chip("보고서에 고정").click();
+  await expect.element(chip("고정됨")).toBeVisible();
+  expect(usePinnedVisualsStore.getState().items[0]?.code).toContain(scope);
+  await chip("고정됨").click();
+
+  await chip("units.csv").click();
+  await chip("차트").click();
+  await expect.element(page.getByText("mixed: 단위 혼재")).toBeVisible();
+  await expect.element(page.getByText(/차트로 비교할 수 없어요/)).toBeVisible();
+});
+
+it("counts the columns a wide table leaves out", async () => {
+  const cells = Array.from({ length: 75 }, (_, index) => `c${index}`).join(",");
+  using _state = setup({ "runs/eval_metrics.csv": file(`${cells}\n${cells}\n`) });
+  await using _screen = await render(tray());
+  await chip("eval_metrics.csv").click();
+  await expect.element(page.getByText("60 / 75열 표시")).toBeVisible();
+  await expect.element(page.getByRole("columnheader")).toHaveLength(60);
 });
 
 it("counts the rows a long table leaves out", async () => {

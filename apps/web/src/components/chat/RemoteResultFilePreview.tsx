@@ -216,7 +216,13 @@ function PreviewPanel({
     if (table === null)
       return <ResultLog name={file.name} text={loaded.text} partial={loaded.truncated} ko={ko} />;
     return showChart && canChart ? (
-      <CsvExplorerChart name={file.name} table={table} threadRef={threadRef} ko={ko} />
+      <CsvExplorerChart
+        name={file.name}
+        table={table}
+        partial={loaded.truncated}
+        threadRef={threadRef}
+        ko={ko}
+      />
     ) : (
       <ResultTable
         name={file.name}

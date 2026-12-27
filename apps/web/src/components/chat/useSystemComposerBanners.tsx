@@ -46,10 +46,10 @@ import { runtimeDrainAtom } from "../../state/server";
 import { useCopyConnectionDiagnostic } from "../../hooks/useCopyConnectionDiagnostic";
 import { reconcileSshConnectionPresentation } from "@ntpo/client-runtime/connection";
 import { OpenServerTerminalButton } from "./OpenServerTerminalButton";
-import { formatDiskFreeSummary, isDiskSpaceError } from "./remoteDiskGuard";
+import { formatDiskFreeSummary, isDiskSpaceError, notableDiskPath } from "./remoteDiskGuard";
 import {
   NO_THREAD_HOST_VALUE_ATOM,
-  reportedDiskWarningAtom,
+  reportedDiskStateAtom,
   sshAliasAtom,
   telemetryDiskWarningAtom,
 } from "./threadHost";
@@ -184,9 +184,9 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     serverUpdateState === dismissedServerUpdateState ||
     isServerUpdateFailureDismissed(serverUpdateState);
   const supportsStorageUsage = serverConfig?.environment.capabilities.storageUsage === true;
-  const reportedDiskWarning = useAtomValue(
+  const reportedDiskState = useAtomValue(
     activeThreadEnvironmentId !== null && supportsStorageUsage
-      ? reportedDiskWarningAtom(activeThreadEnvironmentId)
+      ? reportedDiskStateAtom(activeThreadEnvironmentId)
       : NO_THREAD_HOST_VALUE_ATOM,
   );
   const telemetryDiskWarning = useAtomValue(
@@ -194,7 +194,13 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
       ? telemetryDiskWarningAtom(activeThreadEnvironmentId)
       : NO_THREAD_HOST_VALUE_ATOM,
   );
-  const diskWarning = reportedDiskWarning ?? telemetryDiskWarning;
+  // Telemetry is judged by default limits, so it never overrules what the server itself reports.
+  const diskWarning =
+    reportedDiskState === null || reportedDiskState.kind === "unavailable"
+      ? telemetryDiskWarning
+      : reportedDiskState.kind === "warning"
+        ? reportedDiskState.warning
+        : null;
   const [dismissedDiskWarningKey, setDismissedDiskWarningKey] = useState<string | null>(null);
   const targetId =
     activeEnvironmentUnavailableState?.environmentId ??
@@ -332,7 +338,9 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
       });
     }
     const diskWarningKey =
-      diskWarning !== null ? `${activeThreadEnvironmentId}:${diskWarning.level}` : null;
+      diskWarning !== null
+        ? `${activeThreadEnvironmentId}:${diskWarning.level}:${diskWarning.path ?? ""}:${diskWarning.since ?? ""}`
+        : null;
     if (
       !activeEnvironmentUnavailableState &&
       activeThreadEnvironmentId !== null &&
@@ -342,7 +350,9 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
       const critical = diskWarning.level === "critical";
       const label =
         activeEnvironment?.label ?? serverConfig?.environment.label ?? activeThreadEnvironmentId;
-      const summary = formatDiskFreeSummary(diskWarning, ko);
+      const summary = [notableDiskPath(diskWarning.path), formatDiskFreeSummary(diskWarning, ko)]
+        .filter(Boolean)
+        .join(" · ");
       const headline = critical
         ? ko
           ? "디스크가 거의 가득 찼어요"

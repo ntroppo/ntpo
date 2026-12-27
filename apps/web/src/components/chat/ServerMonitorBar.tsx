@@ -210,7 +210,9 @@ export function ServerMonitorBar({ environmentId }: { readonly environmentId: En
   const { label, metrics, gpus, live, remote, sshAlias } = telemetry;
   const readings = gpus.length > 0 ? gpuReadings(gpus, ko) : remote ? hostReadings(metrics) : [];
   const diskInfo = evaluateDiskUsage(metrics.disk);
-  const diskAlert = diskInfo !== null && diskInfo.level !== "ok";
+  const diskLow = diskInfo !== null && diskInfo.level !== "ok";
+  // A last known value may have been fixed since, so only the details show it.
+  const diskAlert = live && diskLow;
   if (readings.length === 0 && !diskAlert) return null;
 
   const cpu = cpuPercent(metrics);
@@ -238,7 +240,7 @@ export function ServerMonitorBar({ environmentId }: { readonly environmentId: En
         />
         <span className="max-w-2/5 shrink-0 truncate font-medium text-foreground">{label}</span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{line.join(" · ")}</span>
-        {diskInfo !== null && diskInfo.level !== "ok" ? (
+        {live && diskInfo !== null && diskInfo.level !== "ok" ? (
           <span
             className={cn(
               "min-w-0 truncate rounded-full px-1.5",
@@ -284,11 +286,11 @@ export function ServerMonitorBar({ environmentId }: { readonly environmentId: En
                 label={ko ? "디스크" : "Disk"}
                 percent={diskInfo.usedPercent}
                 detail={formatDiskFreeSummary(diskInfo, ko)}
-                hot={diskAlert}
+                hot={diskLow}
                 // A large disk is fine at 90% used, so only the disk's own level marks it.
                 highPercent={Infinity}
               />
-              {diskAlert ? <OpenServerTerminalButton sshAlias={sshAlias} label={label} /> : null}
+              {diskLow ? <OpenServerTerminalButton sshAlias={sshAlias} label={label} /> : null}
             </div>
           ) : null}
         </div>

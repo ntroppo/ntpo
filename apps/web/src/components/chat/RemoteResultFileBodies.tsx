@@ -113,6 +113,18 @@ export function ResultTable({
   const shown = rows.length.toLocaleString();
   const countIsFloor = partial || new Blob([text]).size > RESULT_TABLE_MAX_BYTES;
   const total = `${table.totalParsedRows.toLocaleString()}${countIsFloor ? "+" : ""}`;
+  const notices = [
+    table.truncated || partial
+      ? ko
+        ? `${shown} / ${total}행 표시`
+        : `Showing ${shown} of ${total} rows`
+      : "",
+    table.columnsTruncated
+      ? ko
+        ? `${headers.length} / ${table.totalColumns}열 표시`
+        : `Showing ${headers.length} of ${table.totalColumns} columns`
+      : "",
+  ].filter(Boolean);
   return (
     <>
       <div
@@ -144,9 +156,9 @@ export function ResultTable({
           </tbody>
         </table>
       </div>
-      {table.truncated || partial ? (
+      {notices.length > 0 ? (
         <p className="border-t border-border/60 px-3 py-1.5 text-meta text-muted-foreground tabular-nums">
-          {ko ? `${shown} / ${total}행 표시` : `Showing ${shown} of ${total} rows`}
+          {notices.join(" · ")}
         </p>
       ) : null}
     </>

@@ -37,7 +37,16 @@ export function environmentHostEntry(input: {
 
 export interface DiskWarning extends Pick<HostDiskUsage, "availableBytes" | "totalBytes"> {
   readonly level: Exclude<HostPressureLevel, "ok">;
+  readonly path?: string | undefined;
+  /** When the disk entered this level, from a machine that keeps track. */
+  readonly since?: string | undefined;
 }
+
+/** `ok` is the machine's own verdict; `unavailable` means it has given none. */
+export type ReportedDiskState =
+  | { readonly kind: "ok" }
+  | { readonly kind: "warning"; readonly warning: DiskWarning }
+  | { readonly kind: "unavailable" };
 
 // The whole chat view reads these warnings, so a reading that would show the same text is no change.
 const sameWarning = (left: DiskWarning | null, right: DiskWarning | null) =>
@@ -45,15 +54,29 @@ const sameWarning = (left: DiskWarning | null, right: DiskWarning | null) =>
   (left !== null &&
     right !== null &&
     left.level === right.level &&
+    left.path === right.path &&
+    left.since === right.since &&
     formatDiskFreeSummary(left, false) === formatDiskFreeSummary(right, false));
 
-type LeveledDisk = Pick<HostDiskUsage, "availableBytes" | "totalBytes"> & {
+const sameReportedState = (left: ReportedDiskState, right: ReportedDiskState) =>
+  left.kind === "warning" && right.kind === "warning"
+    ? sameWarning(left.warning, right.warning)
+    : left.kind === right.kind;
+
+type LeveledDisk = HostDiskUsage & {
   readonly level: HostPressureLevel;
+  readonly since?: string | undefined;
 };
 const toWarning = (disk: LeveledDisk | null): DiskWarning | null =>
   disk === null || disk.level === "ok"
     ? null
-    : { level: disk.level, availableBytes: disk.availableBytes, totalBytes: disk.totalBytes };
+    : {
+        level: disk.level,
+        availableBytes: disk.availableBytes,
+        totalBytes: disk.totalBytes,
+        path: disk.path,
+        since: disk.since,
+      };
 
 /** For a machine that has no such reading, so a hook can always read an atom. */
 export const NO_THREAD_HOST_VALUE_ATOM = Atom.make(null);
@@ -67,12 +90,14 @@ export const sshAliasAtom = Atom.family((environmentId: EnvironmentId) =>
   ),
 );
 
-/** Low disk by the machine's own limits. Only for one that reports `storageUsage`. */
-export const reportedDiskWarningAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make((get): DiskWarning | null => {
+/** The disk by the machine's own limits. Only for one that reports `storageUsage`. */
+export const reportedDiskStateAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get): ReportedDiskState => {
     const reading = get(serverEnvironment.diskPressure({ environmentId, input: {} }));
-    return AsyncResult.isSuccess(reading) ? toWarning(reading.value) : null;
-  }).pipe(Atom.withEquality(sameWarning)),
+    if (!AsyncResult.isSuccess(reading) || reading.value === null) return { kind: "unavailable" };
+    const warning = toWarning(reading.value);
+    return warning === null ? { kind: "ok" } : { kind: "warning", warning };
+  }).pipe(Atom.withEquality(sameReportedState)),
 );
 
 /** Low disk in the telemetry the fleet already reads; a last known value is no current warning. */

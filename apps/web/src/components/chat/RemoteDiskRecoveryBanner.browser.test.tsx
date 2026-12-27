@@ -116,11 +116,16 @@ const telemetry = (freeGiB: number, overrides: Partial<HostStatusEntry> = {}) =>
   ]),
 });
 
-const pressure = (level: HostPressureLevel, freeGiB: number) =>
+const pressure = (
+  level: HostPressureLevel,
+  freeGiB: number,
+  overrides: Partial<HostDiskPressure> = {},
+) =>
   AsyncResult.success({
     ...disk(freeGiB),
     level,
     since: "2026-12-01T00:00:00.000Z",
+    ...overrides,
   } satisfies HostDiskPressure);
 
 function setup(locale: ResearchLocale, bridge: object | null = { openDeviceTerminal: vi.fn() }) {
@@ -264,4 +269,38 @@ it.each([
   context.registry.set(fixture.telemetry, reading);
   await using screen = await render(context.ui({}));
   await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+});
+
+it("trusts a server that reports a healthy disk over the telemetry's default limits", async () => {
+  using context = setup("ko");
+  context.registry.set(fixture.telemetry, telemetry(40));
+  await using screen = await render(context.ui({ storageUsage: true }));
+  const low = screen.getByText("gpu-01 · 디스크 여유 공간이 부족해요");
+  // Until the server answers, telemetry is all there is.
+  await expect.element(low).toBeVisible();
+
+  await act(() => context.registry.set(fixture.pressure, pressure("ok", 40)));
+  await expect.element(low).not.toBeInTheDocument();
+  await act(() => context.registry.set(fixture.pressure, AsyncResult.success(null)));
+  await expect.element(low).toBeVisible();
+});
+
+it.each([
+  ["the disk recovers and fills again", { since: "2026-12-02T00:00:00.000Z" }, /^남은 40\.0 GB/],
+  ["another volume runs low", { path: "/scratch" }, /^\/scratch · 남은 40\.0 GB/],
+])("warns again after a dismissal when %s", async (_, change, description) => {
+  using context = setup("ko");
+  context.registry.set(fixture.pressure, pressure("elevated", 40));
+  await using screen = await render(context.ui({ storageUsage: true }));
+  const low = screen.getByText("gpu-01 · 디스크 여유 공간이 부족해요");
+  await screen.getByRole("button", { name: "디스크 경고 닫기" }).click();
+  await expect.element(low).not.toBeInTheDocument();
+  // More of the same incident stays dismissed.
+  await act(() => context.registry.set(fixture.pressure, pressure("elevated", 39)));
+  await expect.element(low).not.toBeInTheDocument();
+
+  await act(() => context.registry.set(fixture.pressure, pressure("elevated", 40, change)));
+  await expect.element(low).toBeVisible();
+  await expect.element(screen.getByText(description)).toBeVisible();
+  await captureBoard(`disk-again-${Object.keys(change).join()}`);
 });

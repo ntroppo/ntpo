@@ -10,7 +10,9 @@ import {
   computeBarDeltaPercent,
   formatCompactNumber,
   leadingBarIndex,
+  linePathData,
   lineSpecToBarSpec,
+  lineValueAxis,
   lossRangeText,
   sparklinePoints,
   type BarChartSpec,
@@ -148,13 +150,7 @@ function LineChartCanvas({ spec, ko }: { readonly spec: LineChartSpec; readonly 
   const plotHeight = svgHeight - padTop - padBottom;
   const plotBottom = padTop + plotHeight;
 
-  const allValues = spec.series.flatMap((s) => s.values);
-  const rawMin = Math.min(...allValues);
-  const rawMax = Math.max(...allValues);
-  const span = rawMax - rawMin || 1;
-  const min = rawMin - span * 0.08;
-  const max = rawMax + span * 0.08;
-  const range = max - min || 1;
+  const { min, range } = lineValueAxis(spec.series);
   const xStep = spec.labels.length > 1 ? plotWidth / (spec.labels.length - 1) : 0;
   const yFor = (val: number) => plotBottom - ((val - min) / range) * plotHeight;
   const xFor = (idx: number) => padLeft + idx * xStep;
@@ -214,20 +210,18 @@ function LineChartCanvas({ spec, ko }: { readonly spec: LineChartSpec; readonly 
             const strokeClass = SERIES_STROKES[sIdx % SERIES_STROKES.length] ?? SERIES_STROKES[0];
             const dotClass =
               SERIES_DOT_FILLS[sIdx % SERIES_DOT_FILLS.length] ?? SERIES_DOT_FILLS[0];
-            const pts = s.values
-              .map((v, idx) => `${xFor(idx).toFixed(1)},${yFor(v).toFixed(1)}`)
-              .join(" ");
             return (
               <g key={s.name}>
-                <polyline
+                <path
                   fill="none"
                   className={strokeClass}
                   strokeWidth={2}
                   strokeLinejoin="round"
                   strokeLinecap="round"
-                  points={pts}
+                  d={linePathData(s.values, xFor, yFor)}
                 />
                 {s.values.map((v, idx) => {
+                  if (v === null) return null;
                   const isActive = activeIdx === idx;
                   return (
                     <circle
@@ -284,7 +278,7 @@ function LineChartCanvas({ spec, ko }: { readonly spec: LineChartSpec; readonly 
                 <span className="font-medium text-foreground/90">{s.name}</span>
                 {hoveredVal !== undefined ? (
                   <span className="tabular-nums text-foreground">
-                    {formatCompactNumber(hoveredVal, spec.unit)}
+                    {hoveredVal === null ? "–" : formatCompactNumber(hoveredVal, spec.unit)}
                   </span>
                 ) : null}
               </span>

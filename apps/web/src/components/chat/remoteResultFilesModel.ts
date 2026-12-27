@@ -5,6 +5,7 @@ import { extractChartFromMatrix, type InlineChartSpec } from "./markdownChartMod
 export const RESULT_PREVIEW_MAX_BYTES = 10 * 1024 * 1024;
 export const RESULT_TABLE_MAX_BYTES = 512 * 1024;
 export const RESULT_TABLE_MAX_ROWS = 200;
+export const RESULT_TABLE_MAX_COLS = 60;
 export const RESULT_LOG_MAX_LINES = 200;
 
 const DEFAULT_MAX_FILES = 12;
@@ -188,6 +189,9 @@ export interface DelimitedResultPreview {
   /** Data rows within the byte limit, including those past the row limit. */
   readonly totalParsedRows: number;
   readonly truncated: boolean;
+  /** Header cells in the file, including those past the column limit. */
+  readonly totalColumns: number;
+  readonly columnsTruncated: boolean;
   readonly chartSpec: InlineChartSpec | null;
 }
 
@@ -196,9 +200,17 @@ const NO_CELL_LIMITS = { maxRows: Infinity, maxColumns: Infinity, maxCellLength:
 export function parseDelimitedResultPreview(
   rawText: string,
   delimiter: "," | "\t",
-  options: { readonly maxRows?: number | undefined; readonly maxBytes?: number | undefined } = {},
+  options: {
+    readonly maxRows?: number | undefined;
+    readonly maxColumns?: number | undefined;
+    readonly maxBytes?: number | undefined;
+  } = {},
 ): DelimitedResultPreview {
-  const { maxRows = RESULT_TABLE_MAX_ROWS, maxBytes = RESULT_TABLE_MAX_BYTES } = options;
+  const {
+    maxRows = RESULT_TABLE_MAX_ROWS,
+    maxColumns = RESULT_TABLE_MAX_COLS,
+    maxBytes = RESULT_TABLE_MAX_BYTES,
+  } = options;
   // encodeInto stops before a character that does not fit, so none is cut in half.
   const { read } = new TextEncoder().encodeInto(rawText, new Uint8Array(maxBytes));
   const overBytes = read < rawText.length;
@@ -207,13 +219,17 @@ export function parseDelimitedResultPreview(
   const endsOnRow =
     !parsed.truncated && /[\r\n]/.test(rawText.slice(Math.max(0, read - 1), read + 1));
   const complete = overBytes && !endsOnRow ? parsed.rows.slice(0, -1) : parsed.rows;
-  const [headers = [], ...body] = complete.filter((row) => row.length > 1 || row[0] !== "");
-  const rows = body.slice(0, maxRows);
+  const [allHeaders = [], ...body] = complete.filter((row) => row.length > 1 || row[0] !== "");
+  const totalColumns = allHeaders.length;
+  const headers = allHeaders.slice(0, maxColumns);
+  const rows = body.slice(0, maxRows).map((row) => row.slice(0, maxColumns));
   return {
     headers,
     rows,
     totalParsedRows: body.length,
     truncated: overBytes || body.length > rows.length,
+    totalColumns,
+    columnsTruncated: totalColumns > headers.length,
     chartSpec: headers.length === 0 ? null : extractChartFromMatrix(headers, rows),
   };
 }

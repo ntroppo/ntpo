@@ -8,15 +8,15 @@ import {
   buildCsvExplorerChartSpec,
   computeCsvSeriesStats,
   CSV_CHART_MAX_SERIES,
+  csvColumns,
   type CsvExplorerColumns,
-  type CsvSeriesStat,
   defaultExplorerChartKind,
   detectCsvExplorerColumns,
   type ExplorerChartKind,
   formatCsvStatLine,
 } from "./csvExplorerModel";
 import { InlineChartView } from "./InlineChartView";
-import { type InlineChartSpec, parseChartSpec } from "./markdownChartModel";
+import { parseChartSpec } from "./markdownChartModel";
 import type { DelimitedResultPreview } from "./remoteResultFilesModel";
 
 /** The X column is only offered as Y when the table has no other numbers. */
@@ -25,40 +25,17 @@ function yOptionsFor({ yCandidates }: CsvExplorerColumns, xColumn: string) {
   return others.length > 0 ? others : yCandidates;
 }
 
-function coverageText(
-  table: DelimitedResultPreview,
-  spec: InlineChartSpec,
-  stats: ReadonlyArray<CsvSeriesStat>,
-  ko: boolean,
-): string {
-  const drawn =
-    spec.kind === "line"
-      ? spec.labels.length * spec.series.length
-      : spec.kind === "bar"
-        ? spec.items.length
-        : 0;
-  const total = stats.reduce((sum, { count }) => sum + count, 0);
-  const rows = table.rows.length.toLocaleString();
-  return [
-    table.truncated ? (ko ? `처음 ${rows}행 기준` : `First ${rows} rows only`) : "",
-    drawn < total
-      ? ko
-        ? `값 ${total.toLocaleString()}개 중 ${drawn.toLocaleString()}개 표시`
-        : `Showing ${drawn.toLocaleString()} of ${total.toLocaleString()} values`
-      : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
-
 export function CsvExplorerChart({
   name,
   table,
+  partial,
   threadRef,
   ko,
 }: {
   readonly name: string;
   readonly table: DelimitedResultPreview;
+  /** The file continues past the loaded text. */
+  readonly partial: boolean;
   readonly threadRef: ScopedThreadRef;
   readonly ko: boolean;
 }) {
@@ -83,9 +60,16 @@ export function CsvExplorerChart({
   };
 
   const stats = computeCsvSeriesStats(table, yColumns);
-  const spec = buildCsvExplorerChartSpec({ table, xColumn, yColumns, chartType, title: name });
+  const spec = buildCsvExplorerChartSpec({
+    table,
+    xColumn,
+    yColumns,
+    chartType,
+    title: name,
+    partial,
+    ko,
+  });
   const code = spec ? JSON.stringify(spec) : "";
-  const coverage = spec ? coverageText(table, spec, stats, ko) : "";
 
   return (
     <>
@@ -99,13 +83,9 @@ export function CsvExplorerChart({
             aria-label={ko ? "X축 열" : "X axis column"}
             value={xColumn}
             onValueChange={chooseX}
-            options={columns.xCandidates.map((column) => ({
-              value: column,
-              label:
-                column.trim() ||
-                (ko
-                  ? `${table.headers.indexOf(column) + 1}번째 열`
-                  : `Column ${table.headers.indexOf(column) + 1}`),
+            options={Array.from(csvColumns(table).values(), ({ key, index, label }) => ({
+              value: key,
+              label: label || (ko ? `${index + 1}번째 열` : `Column ${index + 1}`),
             }))}
           />
         </div>
@@ -144,7 +124,7 @@ export function CsvExplorerChart({
                 {active ? (
                   <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-info" />
                 ) : null}
-                <span className="min-w-0 truncate">{column.trim()}</span>
+                <span className="min-w-0 truncate">{column}</span>
               </button>
             );
           })}
@@ -195,15 +175,10 @@ export function CsvExplorerChart({
               ? "차트로 볼 Y축 열을 골라 주세요."
               : "Choose a Y axis column to draw."
             : ko
-              ? "고른 열에 값이 함께 있는 행이 없어요. 열을 하나만 고르거나 막대로 바꿔 보세요."
-              : "No row has a value in every chosen column. Choose one column or switch to bars."}
+              ? "한 열에 서로 다른 단위가 섞여 있어 차트로 비교할 수 없어요. 다른 열을 골라 주세요."
+              : "This column mixes units that cannot be compared. Choose another column."}
         </p>
       )}
-      {coverage ? (
-        <p className="border-t border-border/60 px-3 py-1.5 text-meta text-muted-foreground tabular-nums">
-          {coverage}
-        </p>
-      ) : null}
     </>
   );
 }

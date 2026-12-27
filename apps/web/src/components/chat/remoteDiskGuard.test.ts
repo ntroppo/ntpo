@@ -5,6 +5,7 @@ import {
   formatDiskFreeSummary,
   formatDiskWarningPill,
   isDiskSpaceError,
+  notableDiskPath,
 } from "./remoteDiskGuard";
 
 const GIB = 1024 ** 3;
@@ -19,6 +20,9 @@ describe("isDiskSpaceError", () => {
     "ENOSPC: no space left on device, write",
     "tar: write error: No space left on device",
     "mkdir: Disk quota exceeded",
+    "EDQUOT",
+    "write failed: filesystem quota exceeded",
+    "Storage quota exceeded",
     "launch failed (disk_space)",
     "There is not enough free disk space on the environment server.",
     "Out of disk space",
@@ -32,6 +36,8 @@ describe("isDiskSpaceError", () => {
     "",
     "Permission denied (publickey)",
     "XENOSPCX",
+    "API quota exceeded",
+    "429: quota exceeded for this model",
     "Connection timed out",
   ])("leaves %j alone", (message) => {
     expect(isDiskSpaceError(message)).toBe(false);
@@ -83,4 +89,17 @@ it("names each warning level in Korean and English", () => {
   expect(formatDiskWarningPill("critical", 2 * GIB, false)).toBe("Disk almost full · 2.00 GB free");
   expect(formatDiskWarningPill("elevated", 40 * GIB, true)).toBe("디스크 부족 · 남은 40.0 GB");
   expect(formatDiskWarningPill("elevated", 40 * GIB, false)).toBe("Low disk · 40.0 GB free");
+});
+
+it.each([
+  ["/scratch", "/scratch"],
+  ["/rootfs/data", "/rootfs/data"],
+  ["D:\\ntpo", "D:\\ntpo"],
+  ["/", null],
+  ["/root/.ntpo", null],
+  ["/home/user/.ntpo", null],
+  ["C:\\Users\\user\\.ntpo", null],
+  [undefined, null],
+])("names the volume at %j as %j", (path, notable) => {
+  expect(notableDiskPath(path)).toBe(notable);
 });
