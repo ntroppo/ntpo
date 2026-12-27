@@ -248,10 +248,61 @@ describe("work items", () => {
     ["an idle shell", { command: "zsh", agentState: "idle" }],
     ["a shell with no reading", { command: "bash" }],
     ["an exited program", { command: "python", dead: true }],
+    ["an unread gpu wrapper shell", { command: "gpu" }],
+    ["an idle gpu wrapper shell", { command: "coss_agpu", agentState: "idle" }],
     ["a program that is neither agent nor experiment", { command: "vim", agentState: "running" }],
     ["a failed job", { command: "", jobState: "failed" }],
   ] as const)("leaves out %s", (_, overrides) => {
     expect(lab([pane("one", overrides)])).toMatchObject({ workItems: [], isIdle: true });
+  });
+
+  it("ignores a running GPU shell wrapper when reported GPU utilization is idle", () => {
+    const idleGpu = buildFleetTopology({
+      hosts: [
+        host("gpu-box", {
+          aliases: new Set(["gpu-box"]),
+          localAliases: new Set(["gpu-box"]),
+        }),
+      ],
+      deviceSnapshots: new Map([
+        ["gpu-box", list(pane("gpu", { command: "gpu", agentState: "running" }))],
+      ]),
+      connections: new Map(),
+      hostMetricsByMachineId: new Map([
+        [
+          "gpu-box",
+          {
+            gpus: [{ index: 0, utilizationPct: 0, memoryUsedBytes: 0, memoryTotalBytes: 1000 }],
+          } as never,
+        ],
+      ]),
+      currentMachineId: null,
+    })[0]!;
+    expect(idleGpu.workItems).toEqual([]);
+    expect(idleGpu.isIdle).toBe(true);
+
+    const busyGpu = buildFleetTopology({
+      hosts: [
+        host("gpu-box", {
+          aliases: new Set(["gpu-box"]),
+          localAliases: new Set(["gpu-box"]),
+        }),
+      ],
+      deviceSnapshots: new Map([
+        ["gpu-box", list(pane("gpu", { command: "gpu", agentState: "running" }))],
+      ]),
+      connections: new Map(),
+      hostMetricsByMachineId: new Map([
+        [
+          "gpu-box",
+          {
+            gpus: [{ index: 0, utilizationPct: 45, memoryUsedBytes: 500, memoryTotalBytes: 1000 }],
+          } as never,
+        ],
+      ]),
+      currentMachineId: null,
+    })[0]!;
+    expect(busyGpu.workItems).toMatchObject([{ phase: "experiment" }]);
   });
 
   it("names the program without its path, arguments or screen text", () => {

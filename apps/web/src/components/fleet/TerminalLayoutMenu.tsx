@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { cn } from "../../lib/utils";
+import { ChevronDownIcon } from "../solar";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import {
@@ -16,20 +17,34 @@ export function LayoutGlyph({
   readonly preset: TerminalLayoutPreset;
   readonly className?: string;
 }) {
+  const single = preset.rects.length === 1;
   return (
     <svg viewBox="0 0 100 100" aria-hidden className={cn("size-7 shrink-0", className)} fill="none">
       {preset.rects.map((rect) => (
         <rect
           key={`${rect.x}-${rect.y}-${rect.w}-${rect.h}`}
-          x={rect.x + 2}
-          y={rect.y + 2}
-          width={Math.max(4, rect.w - 4)}
-          height={Math.max(4, rect.h - 4)}
-          rx={6}
+          x={rect.x + 5}
+          y={rect.y + 5}
+          width={Math.max(6, rect.w - 10)}
+          height={Math.max(6, rect.h - 10)}
+          rx={14}
+          fill="currentColor"
+          fillOpacity={0.14}
           stroke="currentColor"
-          strokeWidth={5}
+          strokeWidth={7}
         />
       ))}
+      {single && (
+        <line
+          x1={14}
+          y1={30}
+          x2={86}
+          y2={30}
+          stroke="currentColor"
+          strokeWidth={6}
+          strokeOpacity={0.55}
+        />
+      )}
     </svg>
   );
 }
@@ -61,13 +76,14 @@ export function TerminalLayoutMenu({
           <Button
             type="button"
             variant="ghost-muted"
-            size="compact"
+            size="micro"
             aria-label={ko ? "창 분할 레이아웃" : "Split layout"}
           />
         }
       >
-        <LayoutGlyph preset={current} className="size-4" />
+        <LayoutGlyph preset={current} className="size-3.5" />
         <span className="hidden sm:inline">{ko ? current.koLabel : current.label}</span>
+        <ChevronDownIcon aria-hidden />
       </PopoverTrigger>
       <PopoverPopup align="end" className="w-68">
         <div className="flex flex-col gap-0.5 border-b border-border/70 pb-2">

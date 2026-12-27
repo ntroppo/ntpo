@@ -127,8 +127,9 @@ export function parseGpuIndicesHint(text: string): ReadonlyArray<number> {
 const AGENT_COMMAND =
   /^(?:claude|codex|opencode|gemini|grok|agy|pi|cursor|aider|goose|amp|copilot|node)$/iu;
 const SCHEDULER_COMMAND = /^(?:qsub|sbatch)$/iu;
+const GPU_SHELL_WRAPPER = /^(?:singularity|apptainer|[\w-]*gpu)$/iu;
 const EXPERIMENT_COMMAND =
-  /^(?:python[\d.]*|torchrun|accelerate|deepspeed|singularity|[\w-]*gpu)$/iu;
+  /^(?:python[\d.]*|torchrun|accelerate|deepspeed|singularity|apptainer|[\w-]*gpu)$/iu;
 
 /** The program alone, so arguments and paths stay out of the graph. */
 export const programOf = (command: string) =>
@@ -139,7 +140,10 @@ export const isComputeProgram = (program: string) =>
   SCHEDULER_COMMAND.test(program) || EXPERIMENT_COMMAND.test(program);
 
 /** Null when a pane is idle, over, or runs neither an agent nor an experiment. */
-export function paneWorkPhase(pane: DesktopTmuxPane): FleetWorkPhase | null {
+export function paneWorkPhase(
+  pane: DesktopTmuxPane,
+  options?: { readonly hasGpuMetrics?: boolean; readonly hasActiveGpu?: boolean },
+): FleetWorkPhase | null {
   switch (paneStatus(pane)) {
     case "needs_approval":
     case "waiting_input":
@@ -149,7 +153,19 @@ export function paneWorkPhase(pane: DesktopTmuxPane): FleetWorkPhase | null {
     case "running": {
       if (pane.jobState !== undefined) return "experiment";
       const program = programOf(pane.command);
-      if (isComputeProgram(program)) return "experiment";
+      if (isComputeProgram(program)) {
+        if (GPU_SHELL_WRAPPER.test(program)) {
+          if (pane.agentState === undefined) return null;
+          if (
+            pane.agentState === "running" &&
+            options?.hasGpuMetrics === true &&
+            options.hasActiveGpu === false
+          ) {
+            return null;
+          }
+        }
+        return "experiment";
+      }
       return AGENT_COMMAND.test(program) ? "iterating" : null;
     }
     case "done":
@@ -161,9 +177,12 @@ export function paneWorkPhase(pane: DesktopTmuxPane): FleetWorkPhase | null {
   }
 }
 
-function paneItem(pane: DesktopTmuxPane): FleetTopologyWorkItem | null {
+function paneItem(
+  pane: DesktopTmuxPane,
+  options?: { readonly hasGpuMetrics?: boolean; readonly hasActiveGpu?: boolean },
+): FleetTopologyWorkItem | null {
   const program = programOf(pane.command);
-  const phase = paneWorkPhase(pane);
+  const phase = paneWorkPhase(pane, options);
   if (phase === null) return null;
   const agent = AGENT_COMMAND.test(program);
   const scheduler = SCHEDULER_COMMAND.test(program);
@@ -333,10 +352,11 @@ export function buildFleetTopology(input: {
         gpu.utilizationPct >= ACTIVE_GPU_PERCENT ? [gpu.index ?? position] : [],
       ),
     );
+    const gpuOptions = { hasGpuMetrics: gpus.length > 0, hasActiveGpu: activeGpus.size > 0 };
     const items = [
       ...host.experiments.map(experimentItem),
       ...host.threads.map(threadItem),
-      ...panes.map(paneItem),
+      ...panes.map((pane) => paneItem(pane, gpuOptions)),
     ].filter((item) => item !== null);
     const phaseCounts = { waiting: 0, experiment: 0, iterating: 0, reporting: 0 };
     for (const item of items) phaseCounts[item.phase] += 1;

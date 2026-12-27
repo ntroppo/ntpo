@@ -18,10 +18,15 @@ import type {
   FleetAttentionTone,
   PendingDecision,
 } from "./fleetServerList";
-import { fleetWorkPhaseLabel } from "./fleetTopologyModel";
+import { fleetWorkPhaseLabel, programOf } from "./fleetTopologyModel";
 import { shownRunStatus, type FleetExperiment } from "./groupFleetExperiments";
 import { tmuxPaneTitle } from "./terminalWorkspacesStore";
-import { tmuxAgentDriver, tmuxContinueLabel } from "./tmuxChatTakeover";
+import {
+  tmuxAgentDriver,
+  tmuxContinueDescription,
+  tmuxContinueLabel,
+  tmuxCwdLabel,
+} from "./tmuxChatTakeover";
 import { TmuxTakeoverChoice } from "./TmuxTakeoverChoice";
 import { useResumeTmuxInChat } from "./useResumeTmuxInChat";
 
@@ -214,6 +219,18 @@ function PaneRow({
   const resuming = takeover.resumingKey !== null;
   const continues = tmuxAgentDriver(pane) !== null && takeover.canContinue;
   const continueLabel = tmuxContinueLabel(takeover.continueMode, ko);
+  const continueDescription = tmuxContinueDescription(
+    takeover.continueMode,
+    programOf(pane.command),
+    ko,
+  );
+  const program = programOf(pane.command);
+  const sourceLabel = pane.jobState
+    ? ""
+    : program && program !== pane.name
+      ? `tmux · ${program}`
+      : "tmux";
+  const folderLabel = pane.jobState ? null : tmuxCwdLabel(pane.cwd, pane.name);
   // A background job has a log in its server's list but no live window to attach to.
   const attach =
     tabs && alias !== undefined && window.desktopBridge?.openDeviceTerminal && !pane.jobState
@@ -235,27 +252,34 @@ function PaneRow({
           ? paneLabels[status][ko ? 0 : 1]
           : studyRunStatus.unknown
       }
-      details={[label, pane.jobState || pane.command === pane.name ? "" : pane.command]}
+      details={[label, sourceLabel, folderLabel ?? ""]}
       action={
         <>
           {continues ? (
-            <Button
-              size="compact"
-              variant="outline"
-              disabled={resuming}
-              aria-busy={resuming}
-              aria-label={
-                ko
-                  ? `${pane.name} ${continueLabel}`
-                  : takeover.continueMode === "ssh"
-                    ? `${continueLabel} for ${pane.name}`
-                    : `Continue ${pane.name} in chat`
-              }
-              onClick={() => void takeover.resumePane(pane)}
-            >
-              <MessageSquareIcon aria-hidden className="size-3.5" />
-              {continueLabel}
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size="compact"
+                    variant="outline"
+                    disabled={resuming}
+                    aria-busy={resuming}
+                    aria-label={
+                      ko
+                        ? `${pane.name} ${continueLabel}`
+                        : takeover.continueMode === "ssh"
+                          ? `${continueLabel} for ${pane.name}`
+                          : `Continue ${pane.name} in chat`
+                    }
+                    onClick={() => void takeover.resumePane(pane)}
+                  >
+                    <MessageSquareIcon aria-hidden className="size-3.5" />
+                    {continueLabel}
+                  </Button>
+                }
+              />
+              <TooltipPopup>{continueDescription}</TooltipPopup>
+            </Tooltip>
           ) : null}
           {attach === null ? null : continues ? (
             <Tooltip>
@@ -293,6 +317,9 @@ function PaneRow({
         </>
       }
     >
+      {!pane.jobState && pane.preview ? (
+        <p className="mt-1 truncate font-mono text-meta text-muted-foreground">{pane.preview}</p>
+      ) : null}
       {takeover.error !== null ? (
         <p role="alert" className="mt-1.5 text-sm text-destructive-foreground">
           {takeover.error}

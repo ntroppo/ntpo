@@ -4,11 +4,13 @@ import type { DesktopTmuxPane, ScopedThreadRef } from "@ntpo/contracts";
 import { AGENT_OPTIONS } from "../quickChatAgents";
 import { FlaskConicalIcon, MessageSquareIcon, TerminalIcon } from "../solar";
 import { Button } from "../ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { readablePanes, useDeviceTasks } from "./deviceTasks";
 import { fleetView } from "./fleetDevices";
 import { serverStateText } from "./FleetTopologyNodes";
 import {
   fleetPhaseSummary,
+  programOf,
   type FleetTopologyServer,
   type FleetTopologyWorkItem,
 } from "./fleetTopologyModel";
@@ -16,7 +18,7 @@ import {
   canOpenTerminalWorkspaces,
   useTerminalWorkspaceLauncher,
 } from "./terminalWorkspaceRequest";
-import { tmuxAgentDriver, tmuxContinueLabel } from "./tmuxChatTakeover";
+import { tmuxAgentDriver, tmuxContinueDescription, tmuxContinueLabel } from "./tmuxChatTakeover";
 import { tmuxPaneTitle } from "./terminalWorkspacesStore";
 import { TmuxTakeoverChoice } from "./TmuxTakeoverChoice";
 import { useFleetServerChat } from "./useFleetServerChat";
@@ -148,15 +150,24 @@ export function FleetTopologySelection({
           </Button>
         ) : null}
         {primary === "continue" && attachable !== undefined ? (
-          <Button
-            size="compact"
-            disabled={takeover.resumingKey !== null}
-            aria-busy={takeover.resumingKey === attachable.key}
-            onClick={() => void takeover.resumePane(attachable)}
-          >
-            <MessageSquareIcon aria-hidden className="size-3.5" />
-            {tmuxContinueLabel(takeover.continueMode, ko)}
-          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="compact"
+                  disabled={takeover.resumingKey !== null}
+                  aria-busy={takeover.resumingKey === attachable.key}
+                  onClick={() => void takeover.resumePane(attachable)}
+                >
+                  <MessageSquareIcon aria-hidden className="size-3.5" />
+                  {tmuxContinueLabel(takeover.continueMode, ko)}
+                </Button>
+              }
+            />
+            <TooltipPopup>
+              {tmuxContinueDescription(takeover.continueMode, programOf(attachable.command), ko)}
+            </TooltipPopup>
+          </Tooltip>
         ) : null}
         {primary === "attach" ? terminalButton : null}
         {available

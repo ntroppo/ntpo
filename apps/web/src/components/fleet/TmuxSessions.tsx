@@ -25,6 +25,7 @@ import {
 } from "./fleetTopologyModel";
 import {
   tmuxAgentDriver,
+  tmuxContinueDescription,
   tmuxContinueLabel,
   tmuxCwdLabel,
   type TmuxContinueMode,
@@ -185,23 +186,32 @@ export function TmuxSessions({
           <div className="flex min-w-40 flex-1 items-center gap-2.5">{info}</div>
           <div className="ml-auto flex shrink-0 items-center gap-1.5">
             <PaneState pane={p} ko={ko} />
-            <Button
-              size="compact"
-              variant="outline"
-              disabled={busy || (resumingKey !== null && resumingKey !== undefined)}
-              aria-busy={resuming}
-              aria-label={
-                ko
-                  ? `${p.name} ${continueLabel}`
-                  : overSsh
-                    ? `${continueLabel} for ${p.name}`
-                    : `Continue ${p.name} in chat`
-              }
-              onClick={() => onContinueInChat(p)}
-            >
-              <MessageSquareIcon aria-hidden className="size-3.5" />
-              {resuming ? resumingLabel : continueLabel}
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size="compact"
+                    variant="outline"
+                    disabled={busy || (resumingKey !== null && resumingKey !== undefined)}
+                    aria-busy={resuming}
+                    aria-label={
+                      ko
+                        ? `${p.name} ${continueLabel}`
+                        : overSsh
+                          ? `${continueLabel} for ${p.name}`
+                          : `Continue ${p.name} in chat`
+                    }
+                    onClick={() => onContinueInChat(p)}
+                  >
+                    <MessageSquareIcon aria-hidden className="size-3.5" />
+                    {resuming ? resumingLabel : continueLabel}
+                  </Button>
+                }
+              />
+              <TooltipPopup>
+                {tmuxContinueDescription(continueMode, programOf(p.command), ko)}
+              </TooltipPopup>
+            </Tooltip>
             {attach ? (
               <Tooltip>
                 <TooltipTrigger

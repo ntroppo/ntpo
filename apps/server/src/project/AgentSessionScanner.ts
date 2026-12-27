@@ -44,7 +44,6 @@ import {
 } from "./AgentSessionTranscriptChunks.ts";
 import type { TranscriptCandidate } from "./AgentSessionTranscriptDiscovery.ts";
 import * as NodeOS from "node:os";
-
 import {
   AgentSessionScanError,
   DEFAULT_AGENT_SESSION_WINDOW_DAYS,
@@ -83,7 +82,7 @@ import { createTranscriptJsonReader, TranscriptJsonLimitError } from "./AgentSes
 import {
   isNtpoManagedWorktree,
   makeCwdScanner,
-  makeExcludedProjectPath,
+  makeExcludedProjectPaths,
   extractCwd,
 } from "./AgentSessionTranscriptCwd.ts";
 import {
@@ -162,16 +161,17 @@ export const make = Effect.gen(function* () {
   const foldWorktreeCase = isWindows;
   const hostEnvironment = yield* HostProcess.Environment;
   const homeDir = yield* HostProcess.HomeDirectory;
-  const isExcludedProjectPath = makeExcludedProjectPath(
-    path,
-    homeDir,
-    NodeOS.tmpdir(),
-    baseDir,
-    realBaseDir,
-    worktreesDir,
-    realWorktreesDir,
-    foldWorktreeCase,
-  );
+  const { isExcludedProjectPath: isExcluded, isExplicitImportExcludedPath: isImportExcluded } =
+    makeExcludedProjectPaths(
+      path,
+      homeDir,
+      NodeOS.tmpdir(),
+      baseDir,
+      realBaseDir,
+      worktreesDir,
+      realWorktreesDir,
+      foldWorktreeCase,
+    );
 
   const statOption = (target: string) =>
     fileSystem.stat(target).pipe(Effect.asSome, Effect.orElseSucceed(Option.none));
@@ -194,13 +194,13 @@ export const make = Effect.gen(function* () {
   const projectDirectoryStats = Effect.fn("AgentSessionScanner.projectDirectoryStats")(function* (
     directory: string,
   ) {
-    if (isExcludedProjectPath(directory)) return Option.none<FileSystem.File.Info>();
+    if (isExcluded(directory)) return Option.none<FileSystem.File.Info>();
     const stats = yield* statOption(directory);
     if (Option.isNone(stats) || stats.value.type !== "Directory") return Option.none();
     const realPath = yield* fileSystem
       .realPath(directory)
       .pipe(Effect.orElseSucceed(() => directory));
-    return isExcludedProjectPath(realPath) ? Option.none() : stats;
+    return isExcluded(realPath) ? Option.none() : stats;
   });
 
   const { readGitFiles, readGitIdentities } = makeGitIdentityReader({
@@ -519,7 +519,7 @@ export const make = Effect.gen(function* () {
         .realPath(resolvedCwd)
         .pipe(Effect.orElseSucceed(() => resolvedCwd));
       const cwd =
-        isExcludedProjectPath(realCwd) &&
+        isExcluded(realCwd) &&
         (realCwd.startsWith(realBaseDir + path.sep) ||
           isNtpoManagedWorktree(realCwd, realWorktreesDir, foldWorktreeCase))
           ? metadataCwd
@@ -668,7 +668,7 @@ export const make = Effect.gen(function* () {
       const codexState =
         source === "codex"
           ? yield* readCodexProjectState(stateHomes, (cwd) =>
-              isExcludedProjectPath(path.resolve(expandHomePath(cwd.trim(), homeDir))),
+              isImportExcluded(path.resolve(expandHomePath(cwd.trim(), homeDir))),
             )
           : null;
       truncated ||= codexState?.complete === false;
@@ -859,7 +859,7 @@ export const make = Effect.gen(function* () {
   ) {
     const root = path.resolve(expandHomePath(workspaceRoot, homeDir));
     const realRoot = yield* fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => root));
-    if (isExcludedProjectPath(root) || isExcludedProjectPath(realRoot)) return Stream.empty;
+    if (isImportExcluded(root) || isImportExcluded(realRoot)) return Stream.empty;
     const rootIdentity = yield* directoryIdentity(root);
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     const windowDays = input.windowDays ?? DEFAULT_AGENT_SESSION_WINDOW_DAYS;

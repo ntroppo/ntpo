@@ -31,6 +31,23 @@ export function tmuxContinueLabel(mode: TmuxContinueMode, ko: boolean): string {
   return ko ? "채팅으로 이어받기" : "Continue in chat";
 }
 
+export function tmuxContinueDescription(
+  mode: TmuxContinueMode,
+  command: string,
+  ko: boolean,
+): string {
+  if (mode === "ssh") {
+    return ko
+      ? "이 서버에 SSH로 접속해 tmux 작업을 이어갈 채팅 요청을 작성해요."
+      : "Draft a chat request that connects over SSH to continue this tmux session.";
+  }
+  const program = programOf(command).toLowerCase();
+  const target = program || (ko ? "에이전트" : "agent");
+  return ko
+    ? `이 서버의 tmux ${target} 세션을 NTPO 채팅으로 가져와 이어서 대화해요.`
+    : `Import this server's tmux ${target} session into an NTPO chat thread.`;
+}
+
 export function tmuxCwdLabel(cwd: string | undefined, paneName: string): string | null {
   const label = cwd?.replace(/\/+$/u, "").split("/").at(-1) ?? "";
   return label === "" || label.toLowerCase() === paneName.toLowerCase() ? null : label;

@@ -242,6 +242,21 @@ it("treats a quiet Grok Build pane as an agent waiting for the person", () => {
   expect(classifyPaneTail("grok", ["Done. Two files changed."]).agentState).toBe("waiting_input");
 });
 
+it.each([
+  ["gpu", ["(base) rintern01@gpu01:~$"]],
+  ["coss_agpu", ["[user@node01 ~]$"]],
+  ["singularity", ["Singularity>"]],
+  ["apptainer", ["Apptainer>"]],
+  ["python3", ["Python 3.12.3", ">>>"]],
+  ["python", ["In [1]:"]],
+])("treats %s sitting at an idle prompt as idle", (command, lines) => {
+  expect(classifyPaneTail(command, lines).agentState).toBe("idle");
+});
+
+it("keeps a GPU wrapper running while real job output is shown", () => {
+  expect(classifyPaneTail("coss_agpu", ["epoch 3/10 loss=0.412"]).agentState).toBe("running");
+});
+
 it("reports a running Codex as working when a draft and its footer sit below the status line", () => {
   expect(
     classifyPaneTail("codex", [

@@ -43,6 +43,7 @@ const TAIL_START_PREFIX = "ntpo-pane-tail|";
 const TAIL_END_MARKER = "ntpo-pane-end";
 const MAX_PREVIEW_PANES = 24;
 const SHELL_COMMAND_PATTERN = /^(?:(?:ba|da|k|z)?sh|fish|nu|pwsh)$/iu;
+const SCHEDULER_COMMAND_PATTERN = /^(?:qsub|sbatch)$/iu;
 const AGENT_COMMAND_PATTERN =
   /^(?:claude|codex|opencode|gemini|grok|agy|pi|cursor|aider|goose|amp|copilot|node)$/iu;
 const APPROVAL_PATTERN =
@@ -63,6 +64,8 @@ const TERMINAL_REPLY_PATTERN =
   /(?<![\w;.])(?:(?:\^\[)?\[?(?:[?>=]\d{1,4}(?:;\d{1,4})+c|(?:1|6\d?);\d{1,4}c|\d{1,4}(?:;\d{1,4}){2,}c|\d{1,4};\d{1,4}R))+(?!\w)/gu;
 // "Singularity>", "(base) $" or "bash-5.1$". A prompt with a host and folder still says where it is.
 const BARE_PROMPT_PATTERN = /^(?:\([\w.-]+\)\s*)?[\w.+-]*\s?[>$#]$/u;
+const IDLE_PROMPT_PATTERN =
+  /^(?:(?:\([^)]+\)\s*)?(?:\[[^\]]+\]|[\w.-]+@[\w.-]+:[^$#%]*)[$#%]\s*|(?:Singularity|Apptainer)>\s*|>>>\s*|In \[\d+\]:\s*)$/u;
 const saysNothing = (line: string) => line.length <= 2 || BARE_PROMPT_PATTERN.test(line);
 
 export function classifyPaneTail(
@@ -77,7 +80,10 @@ export function classifyPaneTail(
   const tailText = tail.join("\n");
   const recentText = recent.join("\n");
   const isShell = SHELL_COMMAND_PATTERN.test(command);
+  const isScheduler = SCHEDULER_COMMAND_PATTERN.test(command);
   const isAgent = AGENT_COMMAND_PATTERN.test(command);
+  const lastLine = cleaned.at(-1) ?? "";
+  const lastTwoText = cleaned.slice(-2).join("\n");
 
   const previewLine = [...cleaned]
     .reverse()
@@ -95,6 +101,14 @@ export function classifyPaneTail(
   } else if (TURN_ACTIVE_PATTERN.test(tailText) || WORKING_PATTERN.test(recentText)) {
     agentState = "working";
   } else if (isShell) {
+    agentState = "idle";
+  } else if (
+    !isAgent &&
+    !isScheduler &&
+    cleaned.length > 0 &&
+    !WORKING_PATTERN.test(lastTwoText) &&
+    (BARE_PROMPT_PATTERN.test(lastLine) || IDLE_PROMPT_PATTERN.test(lastLine))
+  ) {
     agentState = "idle";
   } else if (INPUT_PROMPT_PATTERN.test(tailText)) {
     agentState = "waiting_input";

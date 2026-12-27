@@ -31,15 +31,16 @@ export function makeExcludedProjectPath(
   worktrees: string,
   realWorktrees: string,
   fold: boolean,
+  options?: { readonly excludeHome?: boolean },
 ) {
+  const excludeHome = options?.excludeHome ?? true;
   const roots = new Set(
-    [home, tmp, "/tmp", "/private/tmp"].map((p) =>
+    [...(excludeHome ? [home] : []), tmp, "/tmp", "/private/tmp"].map((p) =>
       normalizeProjectPathForComparison(path.resolve(p)),
     ),
   );
   const ancestors = [
-    path.join(home, "Downloads"),
-    path.join(home, "Documents", "Codex"),
+    ...(excludeHome ? [path.join(home, "Downloads"), path.join(home, "Documents", "Codex")] : []),
     base,
     realBase,
   ];
@@ -50,6 +51,41 @@ export function makeExcludedProjectPath(
     ) ||
     isNtpoManagedWorktree(candidate, worktrees, fold) ||
     isNtpoManagedWorktree(candidate, realWorktrees, fold);
+}
+
+export function makeExcludedProjectPaths(
+  path: Path.Path,
+  home: string,
+  tmp: string,
+  base: string,
+  realBase: string,
+  worktrees: string,
+  realWorktrees: string,
+  fold: boolean,
+) {
+  return {
+    isExcludedProjectPath: makeExcludedProjectPath(
+      path,
+      home,
+      tmp,
+      base,
+      realBase,
+      worktrees,
+      realWorktrees,
+      fold,
+    ),
+    isExplicitImportExcludedPath: makeExcludedProjectPath(
+      path,
+      home,
+      tmp,
+      base,
+      realBase,
+      worktrees,
+      realWorktrees,
+      fold,
+      { excludeHome: false },
+    ),
+  };
 }
 
 const selectCwdPath = createTranscriptJsonSelector(
