@@ -68,7 +68,10 @@ export function AboutVersionTitle({ version }: { version?: string | undefined })
                     <span className="[overflow-wrap:anywhere]">{version}</span>
                     {isCopied ? (
                       <>
-                        <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success-foreground" />
+                        <CheckIcon
+                          aria-hidden
+                          className="size-3.5 shrink-0 text-success-foreground"
+                        />
                         <span className="font-sans text-2xs font-medium text-success-foreground">
                           {gt("Copied")}
                         </span>

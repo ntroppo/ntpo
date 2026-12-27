@@ -157,3 +157,21 @@ jobs:
             --title "Linux QA $PREVIEW_VERSION" \
             --notes "$notes" \
             --prerelease
+      - name: Prune old Linux QA prereleases
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The release is already out, so a cleanup error only warns.
+          # Excluding drafts protects a release another run is still uploading.
+          if ! old=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 100 \
+            --json tagName,isPrerelease,publishedAt |
+            jq -r 'map(select(.isPrerelease == true and (.tagName | startswith("linux-qa-"))))
+              | sort_by(.publishedAt) | reverse | .[5:] | .[].tagName'); then
+            echo "::warning::Could not list old Linux QA prereleases"
+            exit 0
+          fi
+          for tag in $old; do
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          done

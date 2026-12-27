@@ -1,4 +1,10 @@
-import { EnvironmentId, ProjectId, ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@ntpo/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+} from "@ntpo/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   resolvePreferredProjectForServer,
@@ -35,7 +41,14 @@ describe("resolveServerChatModelSelection", () => {
           instanceId: ProviderInstanceId.make("claude-live"),
           enabled: true,
           status: "ready",
-          models: [{ slug: "claude-opus-4-6", name: "Claude Opus 4.6", isCustom: false, capabilities: null }],
+          models: [
+            {
+              slug: "claude-opus-4-6",
+              name: "Claude Opus 4.6",
+              isCustom: false,
+              capabilities: null,
+            },
+          ],
         }),
       ],
       "claudeAgent",
@@ -65,8 +78,18 @@ describe("resolvePreferredProjectForServer", () => {
     const picked = resolvePreferredProjectForServer(
       [
         { environmentId: desk, id: ProjectId.make("p-desk"), updatedAt: "2026-12-01T00:00:00Z" },
-        { environmentId: gpu, id: ProjectId.make("p-scratch"), isScratch: true, updatedAt: "2026-12-10T00:00:00Z" },
-        { environmentId: gpu, id: ProjectId.make("p-archived"), archivedAt: "2026-12-09T00:00:00Z", updatedAt: "2026-12-11T00:00:00Z" },
+        {
+          environmentId: gpu,
+          id: ProjectId.make("p-scratch"),
+          isScratch: true,
+          updatedAt: "2026-12-10T00:00:00Z",
+        },
+        {
+          environmentId: gpu,
+          id: ProjectId.make("p-archived"),
+          archivedAt: "2026-12-09T00:00:00Z",
+          updatedAt: "2026-12-11T00:00:00Z",
+        },
         { environmentId: gpu, id: ProjectId.make("p-old"), updatedAt: "2026-11-01T00:00:00Z" },
         { environmentId: gpu, id: ProjectId.make("p-new"), updatedAt: "2026-12-05T00:00:00Z" },
       ],
@@ -79,7 +102,11 @@ describe("resolvePreferredProjectForServer", () => {
     const picked = resolvePreferredProjectForServer(
       [
         { environmentId: gpu, id: ProjectId.make("p-scratch"), isScratch: true },
-        { environmentId: gpu, id: ProjectId.make("p-archived"), archivedAt: "2026-12-01T00:00:00Z" },
+        {
+          environmentId: gpu,
+          id: ProjectId.make("p-archived"),
+          archivedAt: "2026-12-01T00:00:00Z",
+        },
       ],
       gpu,
     );

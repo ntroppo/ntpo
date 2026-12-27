@@ -48,11 +48,15 @@ describe("parseAndSanitizeSvg", () => {
   });
 
   it("derives viewBox from numeric width/height and rejects non-SVG or oversized input", () => {
-    const derived = parseAndSanitizeSvg(`<svg width="240" height="80"><rect width="20" height="20"/></svg>`);
+    const derived = parseAndSanitizeSvg(
+      `<svg width="240" height="80"><rect width="20" height="20"/></svg>`,
+    );
     expect(derived?.attrs.viewBox).toBe("0 0 240 80");
 
     expect(parseAndSanitizeSvg(`<div>not svg</div>`)).toBeNull();
     expect(parseAndSanitizeSvg(`<svg><rect width="10" height="10"/></svg>`)).toBeNull();
-    expect(parseAndSanitizeSvg(`<svg viewBox="0 0 10 10">${"<rect/>".repeat(401)}</svg>`)).toBeNull();
+    expect(
+      parseAndSanitizeSvg(`<svg viewBox="0 0 10 10">${"<rect/>".repeat(401)}</svg>`),
+    ).toBeNull();
   });
 });

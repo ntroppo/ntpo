@@ -231,7 +231,8 @@ export function parseAndSanitizeSvg(raw: string): SafeSvgElementNode | null {
     .replaceAll(/<!DOCTYPE[\s\S]*?>/gi, "")
     .replaceAll(/<!--[\s\S]*?-->/g, "");
 
-  const tokenPattern = /<\/([A-Za-z_:][A-Za-z0-9_.:-]*)\s*>|<([A-Za-z_:][A-Za-z0-9_.:-]*)([\s\S]*?)(\/?)>/g;
+  const tokenPattern =
+    /<\/([A-Za-z_:][A-Za-z0-9_.:-]*)\s*>|<([A-Za-z_:][A-Za-z0-9_.:-]*)([\s\S]*?)(\/?)>/g;
 
   let cursor = 0;
   let nodeCount = 0;
@@ -242,7 +243,12 @@ export function parseAndSanitizeSvg(raw: string): SafeSvgElementNode | null {
     if (text.length === 0) return;
     const parent = stack[stack.length - 1];
     if (!parent || parent.dropSubtree || !parent.node) return;
-    if (parent.node.tag !== "text" && parent.node.tag !== "tspan" && parent.node.tag !== "title" && parent.node.tag !== "desc") {
+    if (
+      parent.node.tag !== "text" &&
+      parent.node.tag !== "tspan" &&
+      parent.node.tag !== "title" &&
+      parent.node.tag !== "desc"
+    ) {
       return;
     }
     const decoded = decodeXmlEntities(text);
@@ -359,9 +365,7 @@ export function serializeSafeSvg(node: SafeSvgNode): string {
     return escapeXml(node.value);
   }
   const attrsObj =
-    node.tag === "svg"
-      ? { xmlns: "http://www.w3.org/2000/svg", ...node.attrs }
-      : node.attrs;
+    node.tag === "svg" ? { xmlns: "http://www.w3.org/2000/svg", ...node.attrs } : node.attrs;
   const attrs = Object.entries(attrsObj)
     .map(([key, val]) => ` ${key}="${escapeXml(val)}"`)
     .join("");

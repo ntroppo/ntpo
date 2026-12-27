@@ -43,8 +43,6 @@ it("shows connecting status and disables picker while connecting an SSH host", a
       onConnectSsh={vi.fn()}
     />,
   );
-  await expect
-    .element(screen.getByRole("status"))
-    .toHaveTextContent("gpu-lab-01에 연결하는 중…");
+  await expect.element(screen.getByRole("status")).toHaveTextContent("gpu-lab-01에 연결하는 중…");
   await expect.element(screen.getByRole("combobox", { name: "컴퓨터" })).toBeDisabled();
 });

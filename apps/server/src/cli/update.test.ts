@@ -798,7 +798,7 @@ it.layer(NodeServices.layer)("ntpo update with release updates enabled", (it) =>
           result.failure.message,
           `Release asset ${archiveName} points outside the update channel (mirror.example.test), so it was not downloaded. The installed version is unchanged.`,
         );
-      assert.deepEqual(requests, [`${api}/repos/${repository}/releases?per_page=30`]);
+      assert.deepEqual(requests, [`${api}/repos/${repository}/releases?per_page=100`]);
     }).pipe(Effect.scoped),
   );
 

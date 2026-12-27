@@ -426,7 +426,7 @@ it.layer(NodeServices.layer)("ReleaseUpdate", (it) => {
           updates.check(target(baseDir, { repository: flag })),
         ).pipe(asInstalledRuntime(running.entryPath, running.entryPath, environment));
         assert.deepStrictEqual(result, { current, latest: next, available: true });
-        assert.deepStrictEqual(requests, [`${api}/repos/${expected}/releases?per_page=30`]);
+        assert.deepStrictEqual(requests, [`${api}/repos/${expected}/releases?per_page=100`]);
       }),
   );
 

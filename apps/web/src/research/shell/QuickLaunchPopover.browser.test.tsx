@@ -37,10 +37,18 @@ async function mountPopover() {
   const root = createRootRoute();
   const router = createRouter({
     routeTree: root.addChildren([
-      createRoute({ getParentRoute: () => root, path: "/", component: () => <QuickLaunchPopover /> }),
+      createRoute({
+        getParentRoute: () => root,
+        path: "/",
+        component: () => <QuickLaunchPopover />,
+      }),
       createRoute({ getParentRoute: () => root, path: "/fleet", component: () => null }),
       createRoute({ getParentRoute: () => root, path: "/review", component: () => null }),
-      createRoute({ getParentRoute: () => root, path: "/settings/connections", component: () => null }),
+      createRoute({
+        getParentRoute: () => root,
+        path: "/settings/connections",
+        component: () => null,
+      }),
     ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });

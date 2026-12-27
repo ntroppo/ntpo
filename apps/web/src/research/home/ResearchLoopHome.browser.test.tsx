@@ -372,5 +372,7 @@ it("keeps the Home composer interactive while study reads are pending and lets u
   expect(home.getByText("연구를 불러오는 중").query()).toBeNull();
   await expect.element(home.getByRole("textbox")).toBeVisible();
   await home.getByRole("button", { name: "연구 설계", exact: true }).click();
-  await expect.element(home.getByRole("button", { name: "보고서 열기", exact: true })).toBeVisible();
+  await expect
+    .element(home.getByRole("button", { name: "보고서 열기", exact: true }))
+    .toBeVisible();
 });

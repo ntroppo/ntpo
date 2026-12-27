@@ -1,12 +1,7 @@
 import type { ResearchStudyState, StudyView } from "@ntpo/contracts";
 import { computeWelchComparison, formatWelchP } from "@ntpo/shared/studyInference";
 import { comparablePair, resultConditionLabel, resultMetricLabel } from "../board/BoardResult";
-import {
-  formatNum,
-  measureStats,
-  secondaryMetricsOf,
-  trendOf,
-} from "./studyStats";
+import { formatNum, measureStats, secondaryMetricsOf, trendOf } from "./studyStats";
 
 export interface ResultExplanation {
   readonly headline: string;
@@ -39,8 +34,11 @@ function findDecisionLink(
   if (latestRun) {
     const triggerQuestion = state.questions.find((q) => q.id === latestRun.questionId);
     if (triggerQuestion) {
-      const chosen = triggerQuestion.options.find((opt) => opt.id === triggerQuestion.chosenOptionId);
-      const text = triggerQuestion.freeTextAnswer?.trim() || chosen?.label || triggerQuestion.question;
+      const chosen = triggerQuestion.options.find(
+        (opt) => opt.id === triggerQuestion.chosenOptionId,
+      );
+      const text =
+        triggerQuestion.freeTextAnswer?.trim() || chosen?.label || triggerQuestion.question;
       return {
         decisionText: text,
         conditionLabel: latestRun.conditionLabel || null,

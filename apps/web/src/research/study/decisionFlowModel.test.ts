@@ -2,7 +2,9 @@ import type { ResearchStudyRun, ResearchStudyState } from "@ntpo/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { buildDecisionFlow, causalChainIds } from "./decisionFlowModel";
 
-function runFixture(overrides: Partial<ResearchStudyRun> & { runId: string; startedAt: number }): ResearchStudyRun {
+function runFixture(
+  overrides: Partial<ResearchStudyRun> & { runId: string; startedAt: number },
+): ResearchStudyRun {
   return {
     studyId: "s1",
     questionId: "q1",
@@ -82,7 +84,14 @@ describe("buildDecisionFlow", () => {
         },
       ],
       runs: [
-        runFixture({ runId: "r1", questionId: "q1", conditionLabel: "max=4", baselineValue: 100, conditionValue: 80, startedAt: 300 }),
+        runFixture({
+          runId: "r1",
+          questionId: "q1",
+          conditionLabel: "max=4",
+          baselineValue: 100,
+          conditionValue: 80,
+          startedAt: 300,
+        }),
         runFixture({
           runId: "r2",
           questionId: "q2",
@@ -136,7 +145,15 @@ describe("buildDecisionFlow", () => {
     expect(byId.has("e:pin1")).toBe(false);
 
     const chain = causalChainIds(graph, "r:r1");
-    expect([...chain].sort()).toEqual(["e:e1", "e:e2", "hypothesis", "q:q1", "q:q2", "r:r1", "r:r2"]);
+    expect([...chain].sort()).toEqual([
+      "e:e1",
+      "e:e2",
+      "hypothesis",
+      "q:q1",
+      "q:q2",
+      "r:r1",
+      "r:r2",
+    ]);
   });
 
   it("hides delta and marks failed check runs as destructive", () => {

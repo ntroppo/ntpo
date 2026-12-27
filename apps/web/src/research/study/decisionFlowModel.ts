@@ -304,8 +304,14 @@ export function buildDecisionFlow(state: ResearchStudyState, ko: boolean): Decis
 
     const parentId = questionIds.has(run.questionId)
       ? `q:${run.questionId}`
-      : (latestBefore([...questionNodesMeta, ...entryNodesMeta, ...runNodesMeta.filter((m) => m.id !== `r:${run.runId}`)], run.startedAt) ??
-        "hypothesis");
+      : (latestBefore(
+          [
+            ...questionNodesMeta,
+            ...entryNodesMeta,
+            ...runNodesMeta.filter((m) => m.id !== `r:${run.runId}`),
+          ],
+          run.startedAt,
+        ) ?? "hypothesis");
 
     const passedChecks = checks.filter((c) => c.status === "passed").length;
     const checkSummary =
@@ -337,23 +343,27 @@ export function buildDecisionFlow(state: ResearchStudyState, ko: boolean): Decis
     const parentId =
       entry.runId && runIds.has(entry.runId)
         ? `r:${entry.runId}`
-        : (latestBefore([...runNodesMeta, ...questionNodesMeta, ...entryNodesMeta.filter((m) => m.id !== `e:${entry.entryId}`)], entry.createdAt) ??
-          "hypothesis");
+        : (latestBefore(
+            [
+              ...runNodesMeta,
+              ...questionNodesMeta,
+              ...entryNodesMeta.filter((m) => m.id !== `e:${entry.entryId}`),
+            ],
+            entry.createdAt,
+          ) ?? "hypothesis");
     const edgeLabel =
-      entry.kind === "branch"
-        ? ko
-          ? "가설 분기"
-          : "Branch"
-        : ko
-          ? "결과 판단"
-          : "Judgment";
+      entry.kind === "branch" ? (ko ? "가설 분기" : "Branch") : ko ? "결과 판단" : "Judgment";
     rawNodes.push({
       id: `e:${entry.entryId}`,
       kind: "judgment",
       timestamp: entry.createdAt,
       badge,
       title: entry.text,
-      subtitle: entry.source ?? (entry.runId && runIds.has(entry.runId) ? (runs.find((r) => r.runId === entry.runId)?.conditionLabel ?? undefined) : undefined),
+      subtitle:
+        entry.source ??
+        (entry.runId && runIds.has(entry.runId)
+          ? (runs.find((r) => r.runId === entry.runId)?.conditionLabel ?? undefined)
+          : undefined),
       detail: entry.text,
       tone: entryTone(entry.kind),
       entry,

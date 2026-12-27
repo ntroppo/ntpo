@@ -81,11 +81,7 @@ export function ResearchLoopHome({
             >
               {loading ? (ko ? "확인 중…" : "Checking…") : ko ? "다시 시도" : "Retry"}
             </Button>
-            <Button
-              size="compact"
-              variant="ghost-muted"
-              onClick={() => setDismissedError(error)}
-            >
+            <Button size="compact" variant="ghost-muted" onClick={() => setDismissedError(error)}>
               {ko ? "닫기" : "Dismiss"}
             </Button>
           </div>

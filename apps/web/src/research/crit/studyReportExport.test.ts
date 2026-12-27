@@ -492,9 +492,36 @@ describe("studyReportExport", () => {
     expect(html).toContain("총 시도 2건 · 개선 1건 · 실패 기록 1건 · 보류 0건");
     expect(html).toMatch(/#1 <strong>Cache &amp; reuse<[\s\S]*#2 <strong>&lt;img src=x/u);
     expect(html).toContain("실패 기록 · 재시도 금지");
-    expect(html).toContain("&lt;script&gt;alert(2)&lt;/script&gt; → out of &lt;b&gt;memory");
+    expect(html).toMatch(
+      /&lt;script&gt;alert\(2\)&lt;\/script&gt;<\/span> → <span class="outcome">.*out of &lt;b&gt;memory/u,
+    );
     expect(html).not.toMatch(/<(?:script|img|b)[ >]/u);
     expect(html).not.toContain("gpu-private");
     for (const empty of [report([]), report()]) expect(empty).not.toContain("결정 흐름");
+  });
+
+  it("states a recorded action and outcome once, and marks an action still awaiting its result", () => {
+    const report = (result?: string) =>
+      buildStandaloneHtmlReport({
+        view,
+        runs: [],
+        decisionEntries: [
+          {
+            id: "a",
+            projectKey: "mine",
+            doNotRetry: false,
+            verdict: "hold",
+            title: "Batch size",
+            change: "raise batch to 64",
+            ...(result ? { result } : {}),
+            createdAt: "2026-12-20T00:00:00.000Z",
+          },
+        ],
+        ko: false,
+      });
+    const finished = report("throughput doubled");
+    expect(finished.split("raise batch to 64")).toHaveLength(2);
+    expect(finished.split("throughput doubled")).toHaveLength(2);
+    expect(report()).toContain('<p class="meta">raise batch to 64 (awaiting result)</p>');
   });
 });

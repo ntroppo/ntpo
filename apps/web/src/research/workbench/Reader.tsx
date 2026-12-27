@@ -52,6 +52,7 @@ import { useResumeSave } from "./useResumeSave";
 import type { Input as Payload, Run } from "./client";
 import { CsvSelection } from "./CsvSelection";
 import { Inspector } from "./Inspector";
+import { opensReview, versionLabel } from "./readerModel";
 import { ReviewDialog } from "./ReviewDialog";
 import { buildVersionDiff, VersionDiffDialog, type VersionDiffResult } from "./VersionDiff";
 
@@ -77,12 +78,6 @@ export type Writer = (
   input: Payload,
   success?: (value: string) => void,
 ) => void | Promise<void>;
-function opensReview(link: Link) {
-  return (
-    ["compare", "decisions", "replies"].includes(link.panel) ||
-    (link.panel === "read" && !!link.claimId)
-  );
-}
 
 export function Reader(props: Props) {
   const { state, run, task, refresh, notify, flush } = props;
@@ -981,7 +976,11 @@ export function Reader(props: Props) {
                 close={() => {
                   toggle(false);
                   const back = focus.current;
-                  requestAnimationFrame(() => (back?.getClientRects().length ? back : menuButton.current)?.focus({ preventScroll: true }));
+                  requestAnimationFrame(() =>
+                    (back?.getClientRects().length ? back : menuButton.current)?.focus({
+                      preventScroll: true,
+                    }),
+                  );
                 }}
                 source={!masked && linkTarget === claim.id ? source : null}
                 resume={resume}
@@ -995,5 +994,3 @@ export function Reader(props: Props) {
     </>
   );
 }
-const versionLabel = (v: Version, newest: boolean) =>
-  [tr("버전") + " " + v.seq, v.created.slice(5, 10).replace("-", "/"), newest ? tr("최신") : ""].filter(Boolean).join(" · ");

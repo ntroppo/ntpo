@@ -1,4 +1,9 @@
-import type { ProjectId, ResearchStudyEntry, ResearchStudyRun, ResearchStudyState } from "@ntpo/contracts";
+import type {
+  ProjectId,
+  ResearchStudyEntry,
+  ResearchStudyRun,
+  ResearchStudyState,
+} from "@ntpo/contracts";
 import { useState } from "react";
 import {
   ArrowRightIcon,
@@ -80,23 +85,15 @@ const RECORD_OPTIONS: ReadonlyArray<{
     kind: "defer",
     ko: "보류",
     en: "Defer",
-    startersKo: [
-      "아직 근거가 부족해 결론을 미루고 다른 실험부터 진행해요.",
-    ],
-    startersEn: [
-      "Evidence is still inconclusive; deferring this choice for now.",
-    ],
+    startersKo: ["아직 근거가 부족해 결론을 미루고 다른 실험부터 진행해요."],
+    startersEn: ["Evidence is still inconclusive; deferring this choice for now."],
   },
   {
     kind: "finish",
     ko: "마무리",
     en: "Finish",
-    startersKo: [
-      "가설 검증이 충분히 끝나 이 연구를 마무리해요.",
-    ],
-    startersEn: [
-      "The hypothesis is sufficiently answered; wrapping up this study.",
-    ],
+    startersKo: ["가설 검증이 충분히 끝나 이 연구를 마무리해요."],
+    startersEn: ["The hypothesis is sufficiently answered; wrapping up this study."],
   },
 ];
 
@@ -287,10 +284,7 @@ export function DecisionFlowGraph({
             <div key={colIndex} className="flex min-w-0 shrink-0 items-center gap-1.5">
               {idx > 0 && (
                 <div className="flex shrink-0 flex-col items-center gap-0.5 px-0.5 text-center">
-                  <ArrowRightIcon
-                    aria-hidden
-                    className="size-3.5 text-muted-foreground/70"
-                  />
+                  <ArrowRightIcon aria-hidden className="size-3.5 text-muted-foreground/70" />
                   {edgeLabel && (
                     <span className="max-w-14 text-2xs leading-tight text-muted-foreground">
                       {edgeLabel}
@@ -344,10 +338,7 @@ export function DecisionFlowGraph({
       </div>
 
       {selectedNode && (
-        <div
-          data-flow-inspector
-          className="space-y-2.5 border-t border-info/35 pt-3 text-detail"
-        >
+        <div data-flow-inspector className="space-y-2.5 border-t border-info/35 pt-3 text-detail">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -545,11 +536,7 @@ export function DecisionFlowGraph({
                 >
                   {ko ? "취소" : "Cancel"}
                 </Button>
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={!draftText.trim() || action.pending}
-                >
+                <Button type="submit" size="sm" disabled={!draftText.trim() || action.pending}>
                   {ko ? "결정 저장" : "Save decision"}
                 </Button>
               </div>

@@ -37,7 +37,7 @@ import {
 const GITHUB_API_BASE_URL = "https://api.github.com";
 const GITHUB_API_VERSION = "2022-11-28";
 const REQUEST_STALL_TIMEOUT = Duration.minutes(1);
-const RELEASES_PAGE_SIZE = "30";
+const RELEASES_PAGE_SIZE = "100";
 const REPOSITORY_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/(?!\.\.?$)[A-Za-z0-9._-]{1,100}$/;
 
 export interface ReleaseChannelInput {

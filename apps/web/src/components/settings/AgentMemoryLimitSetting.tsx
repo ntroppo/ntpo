@@ -23,7 +23,9 @@ export type AgentMemoryPlatformMode =
 export function resolveAgentMemoryPlatformMode(
   platforms: ReadonlyArray<string>,
 ): AgentMemoryPlatformMode {
-  const known = new Set(platforms.filter((os) => os === "darwin" || os === "linux" || os === "win32"));
+  const known = new Set(
+    platforms.filter((os) => os === "darwin" || os === "linux" || os === "win32"),
+  );
   if (known.size === 0) return "macos";
   const hasMac = known.has("darwin");
   const hasLinux = known.has("linux");

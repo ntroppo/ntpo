@@ -116,7 +116,9 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
             size="xs"
             onClick={() => setShowChart((prev) => !prev)}
             aria-pressed={showChart}
-            aria-label={showChart ? (ko ? "표 보기" : "Show table") : ko ? "차트로 보기" : "View as chart"}
+            aria-label={
+              showChart ? (ko ? "표 보기" : "Show table") : ko ? "차트로 보기" : "View as chart"
+            }
           >
             {showChart ? (
               <TableIcon aria-hidden className="size-3" />

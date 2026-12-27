@@ -145,3 +145,32 @@ jobs:
             --notes $notes `
             --prerelease
           if ($LASTEXITCODE) { throw "gh release create failed with $LASTEXITCODE" }
+      - name: Prune old Windows QA prereleases
+        if: github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The release is already out, so a cleanup error only warns.
+          try {
+            # Excluding drafts protects a release another run is still uploading.
+            $json = gh release list --repo "$env:GITHUB_REPOSITORY" --exclude-drafts --limit 100 --json tagName,isPrerelease,publishedAt
+            if ($LASTEXITCODE) { throw "gh release list failed with $LASTEXITCODE" }
+            $old = $json | ConvertFrom-Json |
+              Where-Object { $_.isPrerelease -eq $true -and $_.tagName -cmatch '^windows-qa-' } |
+              Sort-Object publishedAt -Descending |
+              Select-Object -Skip 5
+            foreach ($release in $old) {
+              $tag = $release.tagName
+              try {
+                gh release delete $tag --repo "$env:GITHUB_REPOSITORY" --yes --cleanup-tag
+                if ($LASTEXITCODE) { throw "exit code $LASTEXITCODE" }
+              } catch {
+                Write-Host "::warning::Could not delete ${tag}: $_"
+              }
+            }
+          } catch {
+            Write-Host "::warning::Could not prune old Windows QA prereleases: $_"
+          }
+          # The runner otherwise exits with the last gh exit code.
+          exit 0

@@ -43,10 +43,7 @@ vi.mock(import("./settingsLayout"), async (original) => ({
   SettingResetButton: () => <></>,
 }));
 
-import {
-  AgentMemoryLimitSetting,
-  resolveAgentMemoryPlatformMode,
-} from "./AgentMemoryLimitSetting";
+import { AgentMemoryLimitSetting, resolveAgentMemoryPlatformMode } from "./AgentMemoryLimitSetting";
 
 describe("resolveAgentMemoryPlatformMode", () => {
   it("classifies single and mixed OS scopes accurately", () => {
@@ -108,14 +105,18 @@ describe("agent memory limit", () => {
   it("hides the numeric control on Windows and explains lack of support", async () => {
     state.platforms = ["win32"];
     await using screen = await render(<AgentMemoryLimitSetting />);
-    expect(screen.getByRole("spinbutton", { name: "Agent memory limit in GiB" }).query()).toBeNull();
+    expect(
+      screen.getByRole("spinbutton", { name: "Agent memory limit in GiB" }).query(),
+    ).toBeNull();
     await expect.element(screen.getByText("Not supported on Windows")).toBeVisible();
   });
 
   it("hides the numeric control on Linux and notes automatic systemd protection", async () => {
     state.platforms = ["linux"];
     await using screen = await render(<AgentMemoryLimitSetting />);
-    expect(screen.getByRole("spinbutton", { name: "Agent memory limit in GiB" }).query()).toBeNull();
+    expect(
+      screen.getByRole("spinbutton", { name: "Agent memory limit in GiB" }).query(),
+    ).toBeNull();
     await expect.element(screen.getByText("Managed by systemd")).toBeVisible();
   });
 

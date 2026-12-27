@@ -33,7 +33,9 @@ export function resolveServerChatModelSelection(
 ): ModelSelection {
   const list = providers ?? [];
   const match =
-    list.find((provider) => provider.driver === driver && provider.enabled && provider.status === "ready") ??
+    list.find(
+      (provider) => provider.driver === driver && provider.enabled && provider.status === "ready",
+    ) ??
     list.find((provider) => provider.driver === driver && provider.enabled) ??
     list.find((provider) => provider.driver === driver);
   const defaultSlug =
@@ -41,8 +43,7 @@ export function resolveServerChatModelSelection(
     (driver === "claudeAgent" ? "claude-opus-5-5" : "gpt-5.4");
   const model = match?.models[0]?.slug ?? defaultSlug;
   const instanceId =
-    match?.instanceId ??
-    ProviderInstanceId.make(driver === "claudeAgent" ? "claude" : "codex");
+    match?.instanceId ?? ProviderInstanceId.make(driver === "claudeAgent" ? "claude" : "codex");
   return { instanceId, model };
 }
 

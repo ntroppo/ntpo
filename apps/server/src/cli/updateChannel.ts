@@ -74,7 +74,7 @@ import {
 
 const UNPACK_TIMEOUT = Duration.minutes(10);
 const REQUEST_STALL_TIMEOUT = Duration.minutes(1);
-const RELEASES_PAGE_SIZE = "30";
+const RELEASES_PAGE_SIZE = "100";
 const GITHUB_API_VERSION = "2022-11-28";
 const GH_CREDENTIAL_TIMEOUT_MS = 15_000;
 const GH_CREDENTIAL_MAX_OUTPUT_BYTES = 64 * 1024;

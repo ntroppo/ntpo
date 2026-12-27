@@ -167,7 +167,9 @@ export function decisionFlowHtml(
         `<p>#${node.step} <strong>${escapeHtml(node.title)}</strong> <span class="verdict">${verdict}</span>`,
         date ? ` <time class="meta">${escapeHtml(date)}</time></p>` : "</p>",
         `<p>${chain}</p>`,
-        node.action ? `<p class="meta">${escapeHtml(describeDecisionOutcome(node, ko))}</p>` : "",
+        node.action && !node.outcome
+          ? `<p class="meta">${escapeHtml(describeDecisionOutcome(node, ko))}</p>`
+          : "",
         node.outcome
           ? segment(ko ? "메모" : "Note", node.note)
               .map((n) => `<p>${n}</p>`)

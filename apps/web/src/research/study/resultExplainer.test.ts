@@ -2,7 +2,9 @@ import type { ResearchStudyState, StudyView } from "@ntpo/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { explainStudyResult } from "./resultExplainer";
 
-function makeView(overrides: Partial<StudyView["material"]> & { comparable?: boolean } = {}): StudyView {
+function makeView(
+  overrides: Partial<StudyView["material"]> & { comparable?: boolean } = {},
+): StudyView {
   return {
     digest: "d",
     comparable: overrides.comparable ?? true,

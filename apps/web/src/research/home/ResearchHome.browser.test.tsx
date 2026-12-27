@@ -38,9 +38,15 @@ vi.mock("~/state/entities", async (original) => ({
   ...(await original<typeof import("~/state/entities")>()),
   useProjects: () => state.projects,
   useQuietThreadShells: () => state.threads(),
-  useQuietThreadShell: (ref: unknown) =>
+  useQuietThreadShell: (ref?: { threadId?: string } | null) =>
     ref
-      ? { title: typeof ref === "object" && "threadId" in ref && ref.threadId === "next" ? "다음 대화" : "지난 대화", environmentId: "local", projectId: "p0", archivedAt: null, deletedAt: null }
+      ? {
+          title: ref.threadId === "next" ? "다음 대화" : "지난 대화",
+          environmentId: "local",
+          projectId: "p0",
+          archivedAt: null,
+          deletedAt: null,
+        }
       : null,
   useAllEnvironmentProjectSnapshotsReady: () => true,
   useAllEnvironmentShellsBootstrapped: () => true,
@@ -404,9 +410,8 @@ it("fits two workspaces without clipping either tab beside a compact review pane
     expect(current.getBoundingClientRect().width).toBeCloseTo(expectedWidth, 0);
     const offset = current.getBoundingClientRect().left - rail.getBoundingClientRect().left;
     // Either position is valid as long as two whole tabs fit.
-    expect(Math.min(Math.abs(offset), Math.abs(offset - (expectedWidth + gap)))).toBeLessThanOrEqual(
-      1,
-    );
+    const distance = Math.min(Math.abs(offset), Math.abs(offset - (expectedWidth + gap)));
+    expect(distance).toBeLessThanOrEqual(1);
   });
 });
 

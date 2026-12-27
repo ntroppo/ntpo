@@ -1,6 +1,6 @@
 # Install ntpo
 
-v0.1.4 ships as a Linux ARM64 CLI archive (with bundled web client) and source builds for Linux, macOS, and Windows. An unsigned Windows x64 preview of the desktop app is published separately and [updates itself](./updating.md#windows-preview-builds). Signed desktop installers, automatic updates for other desktop builds, managed ntpo Connect, and native mobile apps are not included in this release.
+v0.1.4 ships as a Linux ARM64 CLI archive (with bundled web client) and source builds for Linux, macOS, and Windows. Unsigned previews of the desktop app for [Windows x64](#windows-preview) and [Linux x64](#linux) are published separately as `windows-qa-…` and `linux-qa-…` prereleases. Only the Windows preview [updates itself](./updating.md#windows-preview-builds). Signed desktop installers, automatic updates for other desktop builds, managed ntpo Connect, and native mobile apps are not included in this release.
 
 ## Requirements
 
@@ -59,7 +59,7 @@ Each link works once and expires after five minutes.
 
 ## Desktop app
 
-Apart from the Windows preview below, the desktop app is built from source. From an installed source checkout, run `pnpm run dev:desktop` for development or `pnpm run build:desktop` to build locally.
+Apart from the Windows and Linux previews below, the desktop app is built from source. From an installed source checkout, run `pnpm run dev:desktop` for development or `pnpm run build:desktop` to build locally.
 
 ### Windows preview
 
@@ -67,16 +67,35 @@ Unsigned Windows x64 preview installers (`NTPO-<version>-x64.exe`) are published
 
 ### Linux
 
-Linux builds produce an AppImage and a `.deb` for x86_64 and ARM64.
+Unsigned Linux x64 preview packages are published as `linux-qa-…` prereleases on
+[GitHub Releases](https://github.com/ntroppo/ntpo/releases):
 
-On Debian and Ubuntu, install the `.deb` with `sudo apt install ./<file>.deb`.
-For an AppImage, open a terminal in the build output folder and replace the
-filename below with the one you built:
+- `NTPO-<version>-amd64.deb` for Debian and Ubuntu
+- `NTPO-<version>-x86_64.AppImage` for other distributions
+
+Download one package and `SHA256SUMS` from the same prerelease into an empty
+directory, then verify the package there. Continue only if it reports `OK`:
 
 ```bash
-chmod +x ./NTPO.AppImage
-./NTPO.AppImage
+sha256sum -c --ignore-missing SHA256SUMS
 ```
+
+Install the `.deb`:
+
+```bash
+sudo apt install ./NTPO-*-amd64.deb
+```
+
+Or run the AppImage without installing it:
+
+```bash
+chmod +x ./NTPO-*-x86_64.AppImage
+./NTPO-*-x86_64.AppImage
+```
+
+The Linux preview does not update itself. To update, download and verify a newer
+prerelease, then install the `.deb` again or replace the AppImage. For ARM64,
+build the desktop app from source.
 
 ### The `ntpo` command
 

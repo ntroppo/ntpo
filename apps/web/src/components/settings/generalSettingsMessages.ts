@@ -26,8 +26,12 @@ export const CHAT_VISUALIZATION_MODE_LABELS: Record<ChatVisualizationMode, strin
 
 export const CHAT_VISUALIZATION_MODE_DESCRIPTIONS: Record<ChatVisualizationMode, string> = {
   off: msg("Reply with text and tables only; use the table chart toggle when needed."),
-  smart: msg("Add KPI strips, charts, Before/After cards, Mermaid, or SVG diagrams when they clarify comparisons or flows."),
-  report: msg("Structure experiments, benchmarks, and analyses as compact visual reports with charts and diagrams."),
+  smart: msg(
+    "Add KPI strips, charts, Before/After cards, Mermaid, or SVG diagrams when they clarify comparisons or flows.",
+  ),
+  report: msg(
+    "Structure experiments, benchmarks, and analyses as compact visual reports with charts and diagrams.",
+  ),
 };
 
 export const SIDEBAR_PROJECT_SORT_ORDER_LABELS: Record<SidebarProjectSortOrder, string> = {
