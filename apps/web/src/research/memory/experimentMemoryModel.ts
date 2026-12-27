@@ -78,10 +78,43 @@ function markdownEntry(entry: ExperimentMemoryEntry): string {
   ].join("\n");
 }
 
+interface ExperimentMemoryMarker {
+  readonly projectId: string;
+  readonly sha256: string;
+}
+
+export async function computeExperimentMemoryContentHash(body: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function appendExperimentMemoryMarker(body: string, marker: ExperimentMemoryMarker): string {
+  if (!marker.projectId.trim() || !/^[\da-f]{64}$/i.test(marker.sha256)) {
+    throw new Error("Invalid experiment log marker.");
+  }
+  const project = encodeURIComponent(marker.projectId).replaceAll("--", "%2D%2D");
+  return `${body}<!-- ntpo-experiment-log project=${project} sha256=${marker.sha256} -->\n`;
+}
+
+export function parseExperimentMemoryMarker(markdown: string): ExperimentMemoryMarker | null {
+  const match =
+    /(?:^|\n)<!-- ntpo-experiment-log project=([\w.!~*'()%-]+) sha256=([a-fA-F0-9]{64}) -->\n?$/.exec(
+      markdown,
+    );
+  if (!match?.[1] || !match[2]) return null;
+  try {
+    const projectId = decodeURIComponent(match[1]);
+    return projectId.trim() ? { projectId, sha256: match[2].toLowerCase() } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Renders every entry given, so pass one project's entries. */
 export function formatExperimentMemoryMarkdown(
   entries: ReadonlyArray<ExperimentMemoryEntry>,
   projectName?: string,
+  marker?: ExperimentMemoryMarker,
 ): string {
   const name = oneLine(projectName ?? "");
   const sorted = newestFirst(entries);
@@ -94,7 +127,8 @@ export function formatExperimentMemoryMarkdown(
     "ntpo에 저장한 실험 기록으로 만든 파일이에요. 직접 고친 내용은 다음에 저장할 때 덮어써요.",
     ...(sections.length === 0 ? ["아직 저장한 실험이 없어요."] : sections),
   ];
-  return `${blocks.join("\n\n")}\n`;
+  const body = `${blocks.join("\n\n")}\n`;
+  return marker ? appendExperimentMemoryMarker(body, marker) : body;
 }
 
 const VERDICT_LABELS = {

@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  computeExperimentMemoryContentHash,
   type ExperimentMemoryEntry,
   extractMemoryDraftFromMessage,
   formatExperimentMemoryMarkdown,
   formatExperimentMemoryPromptBlock,
+  parseExperimentMemoryMarker,
   selectContextLessons,
 } from "./experimentMemoryModel";
 
@@ -66,6 +68,34 @@ ntpo에 저장한 실험 기록으로 만든 파일이에요. 직접 고친 내�
 - **hold**
   - 시각: 2026-01-01 09:30 UTC
 `);
+  });
+
+  it("hashes the exact UTF-8 body and keeps the marker outside that hash", async () => {
+    expect(await computeExperimentMemoryContentHash("abc")).toBe(
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
+    const body = formatExperimentMemoryMarkdown(entries);
+    const sha256 = await computeExperimentMemoryContentHash(body);
+    expect(await computeExperimentMemoryContentHash(body.trimEnd())).not.toBe(sha256);
+    const marker = { projectId: "demo-1", sha256 };
+    const markdown = formatExperimentMemoryMarkdown(entries, undefined, marker);
+    expect(markdown).toBe(`${body}<!-- ntpo-experiment-log project=demo-1 sha256=${sha256} -->\n`);
+    expect(parseExperimentMemoryMarker(markdown)).toEqual(marker);
+    expect(parseExperimentMemoryMarker(body)).toBeNull();
+    expect(parseExperimentMemoryMarker(markdown + "my notes")).toBeNull();
+  });
+
+  it("round trips unsafe project names inside one comment and rejects malformed markers", () => {
+    const marker = { projectId: "실험 -->\n<script>% /", sha256: "a".repeat(64) };
+    const markdown = formatExperimentMemoryMarkdown([], "demo", marker);
+    expect(markdown.match(/-->/g)).toHaveLength(1);
+    expect(markdown).not.toContain("<script>");
+    expect(parseExperimentMemoryMarker(markdown)).toEqual(marker);
+    expect(parseExperimentMemoryMarker(markdown.replace(marker.sha256, "abc"))).toBeNull();
+    expect(parseExperimentMemoryMarker(markdown.replace(/project=\S+/, "project=%FF"))).toBeNull();
+    expect(() =>
+      formatExperimentMemoryMarkdown([], undefined, { ...marker, sha256: "-->" }),
+    ).toThrow();
   });
 
   it("does not depend on the order entries arrive in", () => {
