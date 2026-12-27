@@ -1,8 +1,9 @@
 import type { DesktopTmuxPane } from "@ntpo/contracts";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
+import type { QuickChatDriver } from "~/hooks/useOpenServerChat";
 import { AGENT_OPTIONS, serverChatLabel } from "../quickChatAgents";
-import { EllipsisIcon, TerminalIcon } from "../solar";
+import { ChevronDownIcon, EllipsisIcon, PlusIcon, TerminalIcon } from "../solar";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -32,6 +33,27 @@ const connectionNames: Record<FleetConnectionState, readonly [string, string]> =
   unknown: ["연결 확인", "Check connection"],
 };
 
+const QUICK_CHAT_STORAGE_KEY_PREFIX = "ntpo.fleet.lastQuickChatDriver.";
+
+function readLastQuickChatDriver(serverId: string): QuickChatDriver {
+  try {
+    const saved = window.localStorage.getItem(`${QUICK_CHAT_STORAGE_KEY_PREFIX}${serverId}`);
+    const match = AGENT_OPTIONS.find((option) => option.driver === saved);
+    if (match !== undefined) return match.driver;
+  } catch {
+    // Ignore storage access errors and fall back to the default agent.
+  }
+  return "antigravity";
+}
+
+function writeLastQuickChatDriver(serverId: string, driver: QuickChatDriver): void {
+  try {
+    window.localStorage.setItem(`${QUICK_CHAT_STORAGE_KEY_PREFIX}${serverId}`, driver);
+  } catch {
+    // Ignore storage access errors.
+  }
+}
+
 /** A header action named by its icon and tooltip, since every server repeats it. */
 function IconAction({
   label,
@@ -53,7 +75,7 @@ function IconAction({
         render={
           <Button
             size="icon-sm"
-            variant="outline"
+            variant="ghost-muted"
             aria-label={label}
             disabled={disabled}
             onClick={onClick}
@@ -102,6 +124,16 @@ export function FleetServerCard({
   const { label, environmentId } = host;
   const server = useFleetServerChat({ environmentId, sshAlias: alias ?? null, ko });
   const pin = useObservationPin(alias, ko);
+  const [selectedDriver, setSelectedDriver] = useState<QuickChatDriver>(() =>
+    readLastQuickChatDriver(host.id),
+  );
+  const selectedAgent =
+    AGENT_OPTIONS.find((option) => option.driver === selectedDriver) ?? AGENT_OPTIONS[0];
+  const chooseAgent = (driver: QuickChatDriver) => {
+    setSelectedDriver(driver);
+    writeLastQuickChatDriver(host.id, driver);
+    void server.chat(driver);
+  };
 
   const device = alias === undefined ? undefined : devices.get(alias);
   const panes = readablePanes(device);
@@ -150,19 +182,53 @@ export function FleetServerCard({
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {connected && server.available
-            ? AGENT_OPTIONS.map(({ driver, name, Icon }) => (
-                <IconAction
-                  key={driver}
-                  label={serverChatLabel(label, name, ko)}
-                  tip={ko ? `${name} 대화` : `${name} chat`}
-                  disabled={server.opening}
-                  onClick={() => void server.chat(driver)}
+          {connected && server.available && selectedAgent !== undefined ? (
+            <div className="inline-flex shrink-0 items-center overflow-hidden rounded-md bg-secondary">
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      size="compact"
+                      variant="secondary"
+                      aria-label={serverChatLabel(label, selectedAgent.name, ko)}
+                      disabled={server.opening}
+                      onClick={() => void server.chat(selectedAgent.driver)}
+                    >
+                      <PlusIcon aria-hidden className="size-3.5" />
+                      {ko ? "새 대화" : "New chat"}
+                    </Button>
+                  }
+                />
+                <TooltipPopup>
+                  {ko ? `${selectedAgent.name} 대화` : `${selectedAgent.name} chat`}
+                </TooltipPopup>
+              </Tooltip>
+              <span aria-hidden className="h-3.5 w-px bg-border/80" />
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button
+                      size="compact"
+                      variant="ghost-muted"
+                      aria-label={ko ? `${label} 에이전트 선택` : `Choose agent on ${label}`}
+                      disabled={server.opening}
+                    />
+                  }
                 >
-                  <Icon aria-hidden className="size-3.5" />
-                </IconAction>
-              ))
-            : null}
+                  <span className="hidden @md:inline">{selectedAgent.name}</span>
+                  <ChevronDownIcon aria-hidden className="size-3.5" />
+                </MenuTrigger>
+                <MenuPopup align="end">
+                  {AGENT_OPTIONS.map(({ driver, name, Icon }) => (
+                    <MenuItem key={driver} onClick={() => chooseAgent(driver)}>
+                      <Icon aria-hidden className="size-3.5" />
+                      {ko ? `${name} 대화` : `${name} chat`}
+                    </MenuItem>
+                  ))}
+                </MenuPopup>
+              </Menu>
+            </div>
+          ) : null}
           {connected && alias !== undefined && terminals ? (
             <IconAction
               label={ko ? `${label} 터미널 열기` : `Open terminal on ${label}`}

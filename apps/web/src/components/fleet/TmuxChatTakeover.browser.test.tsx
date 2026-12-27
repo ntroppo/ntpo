@@ -412,8 +412,8 @@ it("asks the same question below the fleet graph", async () => {
   );
   await screen.getByRole("button", { name: "작업 보기" }).click();
   const bar = screen.getByRole("group", { name: "선택한 서버" });
-  await expect.element(bar.getByRole("button").first()).toHaveTextContent("채팅으로 이어받기");
-  await expect.element(bar.getByRole("button", { name: "이 창 터미널" })).toBeVisible();
+  await expect.element(bar.getByRole("button").first()).toHaveTextContent("이 창 열기");
+  await expect.element(bar.getByRole("button", { name: "채팅으로 이어받기" })).toBeVisible();
   await expect
     .element(bar.getByRole("button", { name: "터미널", exact: true }))
     .not.toBeInTheDocument();

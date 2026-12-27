@@ -84,21 +84,12 @@ export function FleetTopologySelection({
       ? "thread"
       : studyId !== undefined && onOpenStudy !== undefined
         ? "study"
-        : attachable === undefined
-          ? null
-          : paneDriver !== null && takeover.canContinue
-            ? "continue"
-            : "attach";
+        : attachable !== undefined
+          ? "attach"
+          : null;
+  const canContinue = attachable !== undefined && paneDriver !== null && takeover.canContinue;
   const terminalLabel =
-    attachable === undefined
-      ? ko
-        ? "터미널"
-        : "Terminal"
-      : ko
-        ? primary === "attach"
-          ? "이 창 열기"
-          : "이 창 터미널"
-        : "Attach pane";
+    attachable === undefined ? (ko ? "터미널" : "Terminal") : ko ? "이 창 열기" : "Attach pane";
 
   const summary = fleetPhaseSummary(server.phaseCounts, ko);
   const detail = item
@@ -149,26 +140,6 @@ export function FleetTopologySelection({
             {ko ? "연구 열기" : "Open study"}
           </Button>
         ) : null}
-        {primary === "continue" && attachable !== undefined ? (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  size="compact"
-                  disabled={takeover.resumingKey !== null}
-                  aria-busy={takeover.resumingKey === attachable.key}
-                  onClick={() => void takeover.resumePane(attachable)}
-                >
-                  <MessageSquareIcon aria-hidden className="size-3.5" />
-                  {tmuxContinueLabel(takeover.continueMode, ko)}
-                </Button>
-              }
-            />
-            <TooltipPopup>
-              {tmuxContinueDescription(takeover.continueMode, programOf(attachable.command), ko)}
-            </TooltipPopup>
-          </Tooltip>
-        ) : null}
         {primary === "attach" ? terminalButton : null}
         {available
           ? AGENT_OPTIONS.map(({ driver, name, Icon }, index) => (
@@ -185,6 +156,27 @@ export function FleetTopologySelection({
             ))
           : null}
         {primary === "attach" ? null : terminalButton}
+        {canContinue && attachable !== undefined ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="compact"
+                  variant="ghost-muted"
+                  disabled={takeover.resumingKey !== null}
+                  aria-busy={takeover.resumingKey === attachable.key}
+                  onClick={() => void takeover.resumePane(attachable)}
+                >
+                  <MessageSquareIcon aria-hidden className="size-3.5" />
+                  {tmuxContinueLabel(takeover.continueMode, ko)}
+                </Button>
+              }
+            />
+            <TooltipPopup>
+              {tmuxContinueDescription(takeover.continueMode, programOf(attachable.command), ko)}
+            </TooltipPopup>
+          </Tooltip>
+        ) : null}
         <Button size="compact" variant="ghost-muted" onClick={onClear}>
           {ko ? "전체 보기" : "Show all"}
         </Button>

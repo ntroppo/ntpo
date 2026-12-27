@@ -186,12 +186,31 @@ export function TmuxSessions({
           <div className="flex min-w-40 flex-1 items-center gap-2.5">{info}</div>
           <div className="ml-auto flex shrink-0 items-center gap-1.5">
             <PaneState pane={p} ko={ko} />
+            {attach ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      size="compact"
+                      variant="outline"
+                      disabled={busy}
+                      aria-label={ko ? `${p.name} 터미널 열기` : `Open ${p.name} terminal`}
+                      onClick={() => attach(p)}
+                    >
+                      <TerminalIcon aria-hidden className="size-3.5" />
+                      {ko ? "터미널 열기" : "Open terminal"}
+                    </Button>
+                  }
+                />
+                <TooltipPopup>{ko ? "터미널로 열기" : "Open in terminal"}</TooltipPopup>
+              </Tooltip>
+            ) : null}
             <Tooltip>
               <TooltipTrigger
                 render={
                   <Button
                     size="compact"
-                    variant="outline"
+                    variant="ghost-muted"
                     disabled={busy || (resumingKey !== null && resumingKey !== undefined)}
                     aria-busy={resuming}
                     aria-label={
@@ -212,24 +231,6 @@ export function TmuxSessions({
                 {tmuxContinueDescription(continueMode, programOf(p.command), ko)}
               </TooltipPopup>
             </Tooltip>
-            {attach ? (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      size="icon-sm"
-                      variant="ghost-muted"
-                      disabled={busy}
-                      aria-label={ko ? `${p.name} 터미널 열기` : `Open ${p.name} terminal`}
-                      onClick={() => attach(p)}
-                    >
-                      <TerminalIcon aria-hidden className="size-3.5" />
-                    </Button>
-                  }
-                />
-                <TooltipPopup>{ko ? "터미널로 열기" : "Open in terminal"}</TooltipPopup>
-              </Tooltip>
-            ) : null}
           </div>
         </div>
       );

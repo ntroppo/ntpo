@@ -6,7 +6,7 @@ import type { HomeStudy } from "~/research/home/useHomeStudies";
 import { useResearchText } from "~/research/i18n";
 import { cn } from "../../lib/utils";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { ArrowRightIcon, MessageSquareIcon, TerminalIcon } from "../solar";
+import { ArrowRightIcon, MessageSquareIcon } from "../solar";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { paneStatus } from "./deviceTasks";
@@ -255,13 +255,19 @@ function PaneRow({
       details={[label, sourceLabel, folderLabel ?? ""]}
       action={
         <>
+          {attach !== null ? (
+            <Button size="compact" variant="ghost-muted" aria-label={openName} onClick={attach}>
+              {openLabel}
+              <ArrowRightIcon aria-hidden className="size-3.5" />
+            </Button>
+          ) : null}
           {continues ? (
             <Tooltip>
               <TooltipTrigger
                 render={
                   <Button
                     size="compact"
-                    variant="outline"
+                    variant="ghost-muted"
                     disabled={resuming}
                     aria-busy={resuming}
                     aria-label={
@@ -274,35 +280,17 @@ function PaneRow({
                     onClick={() => void takeover.resumePane(pane)}
                   >
                     <MessageSquareIcon aria-hidden className="size-3.5" />
-                    {continueLabel}
+                    {takeover.continueMode === "ssh"
+                      ? continueLabel
+                      : ko
+                        ? "이어받기"
+                        : "Take over"}
                   </Button>
                 }
               />
               <TooltipPopup>{continueDescription}</TooltipPopup>
             </Tooltip>
           ) : null}
-          {attach === null ? null : continues ? (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    size="icon-sm"
-                    variant="ghost-muted"
-                    aria-label={openName}
-                    onClick={attach}
-                  >
-                    <TerminalIcon aria-hidden className="size-3.5" />
-                  </Button>
-                }
-              />
-              <TooltipPopup>{openLabel}</TooltipPopup>
-            </Tooltip>
-          ) : (
-            <Button size="compact" variant="ghost-muted" aria-label={openName} onClick={attach}>
-              {openLabel}
-              <ArrowRightIcon aria-hidden className="size-3.5" />
-            </Button>
-          )}
           {!continues && attach === null ? (
             <Button
               size="compact"

@@ -89,13 +89,21 @@ it("starts a chat with the chosen provider on the connected server", async () =>
   using _locale = researchLocaleScope("en");
   state.openServerChat.mockClear();
   await using screen = await render(<RouterProvider router={launch()} />, { router: false });
+  await screen.getByRole("button", { name: "Start Antigravity chat on gpu-01" }).click();
+  expect(state.openServerChat).toHaveBeenLastCalledWith({
+    environmentId: "gpu-01",
+    driver: "antigravity",
+  });
   for (const [name, driver] of [
-    ["Antigravity", "antigravity"],
     ["Claude", "claudeAgent"],
     ["Codex", "codex"],
   ]) {
-    await screen.getByRole("button", { name: `Start ${name} chat on gpu-01` }).click();
+    await screen.getByRole("button", { name: "Choose agent on gpu-01" }).click();
+    await page.getByRole("menuitem", { name: `${name} chat` }).click();
     expect(state.openServerChat).toHaveBeenLastCalledWith({ environmentId: "gpu-01", driver });
+    await expect
+      .element(screen.getByRole("button", { name: `Start ${name} chat on gpu-01` }))
+      .toBeVisible();
   }
   expect(state.openServerChat).toHaveBeenCalledTimes(3);
 });

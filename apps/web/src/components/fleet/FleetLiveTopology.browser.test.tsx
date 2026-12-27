@@ -349,9 +349,10 @@ it("attaches the selected tmux pane, and opens a plain shell for a background jo
   });
 
   await screen.getByRole("button", { name: "review 답변 대기" }).click();
-  await expect.element(footer.getByRole("button").first()).toHaveTextContent("채팅으로 이어받기");
+  await expect.element(footer.getByRole("button").first()).toHaveTextContent("이 창 열기");
+  await expect.element(footer.getByRole("button", { name: "채팅으로 이어받기" })).toBeVisible();
   await expect.element(plain).not.toBeInTheDocument();
-  await footer.getByRole("button", { name: "이 창 터미널" }).click();
+  await footer.getByRole("button", { name: "이 창 열기" }).click();
   expect(state.openTerminal).toHaveBeenLastCalledWith({
     target: { alias: "gpu-01", mode: "attach", pane: "$2|1|2|%4" },
     title: "review · 0.0",
