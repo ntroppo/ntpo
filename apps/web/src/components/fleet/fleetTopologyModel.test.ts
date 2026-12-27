@@ -262,7 +262,8 @@ describe("work items", () => {
   });
 
   it("classifies threads and study runs, and counts them with panes", () => {
-    const ref = { environmentId: EnvironmentId.make("lab"), threadId: ThreadId.make("t1") };
+    // A second ntpo server on the same machine.
+    const ref = { environmentId: EnvironmentId.make("lab-2"), threadId: ThreadId.make("t1") };
     const [server] = buildFleetTopology({
       hosts: [
         host("lab", {
@@ -293,7 +294,7 @@ describe("work items", () => {
       ["python", "experiment"],
     ]);
     expect(server!.workItems[0]).toMatchObject({ title: "Batching helps", studyId: "study" });
-    expect(server!.workItems[5]).toMatchObject({ threadId: "t1", provider: "claude" });
+    expect(server!.workItems[5]).toMatchObject({ ...ref, provider: "claude" });
     expect(server!.phaseCounts).toEqual({
       waiting: 3,
       experiment: 2,

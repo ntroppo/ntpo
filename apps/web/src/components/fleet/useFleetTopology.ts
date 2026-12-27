@@ -20,7 +20,7 @@ const NO_PROJECTS: ReadonlyArray<EnvironmentProject> = [];
 
 /**
  * Threads, study runs and tmux panes merged per server. It reads studies while mounted, so only
- * the open graph uses it.
+ * the open graph uses it, and it hands those studies back so the graph can open one.
  */
 export function useFleetTopology({
   graph,
@@ -50,7 +50,7 @@ export function useFleetTopology({
     reports,
     primaryEnvironmentId: primary,
   });
-  return buildFleetTopology({
+  const servers = buildFleetTopology({
     hosts: groupFleetExperiments(
       graph,
       environments,
@@ -64,4 +64,5 @@ export function useFleetTopology({
     hostMetricsByMachineId: new Map([...entries].map(([id, entry]) => [id, entry.metrics])),
     currentMachineId,
   });
+  return { servers, studies: homeStudies.entries };
 }

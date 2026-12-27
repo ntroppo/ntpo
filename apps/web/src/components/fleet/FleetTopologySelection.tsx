@@ -1,7 +1,8 @@
 import { useAtomSet } from "@effect/atom-react";
+import type { DesktopTmuxPane, ScopedThreadRef } from "@ntpo/contracts";
 
 import { ClaudeAI, OpenAI } from "../Icons";
-import { MessageSquareIcon, TerminalIcon } from "../solar";
+import { FlaskConicalIcon, MessageSquareIcon, TerminalIcon } from "../solar";
 import { Button } from "../ui/button";
 import { readablePanes, useDeviceTasks } from "./deviceTasks";
 import { fleetView } from "./fleetDevices";
@@ -16,21 +17,26 @@ import {
   useTerminalWorkspaceLauncher,
 } from "./terminalWorkspaceRequest";
 import { tmuxAgentDriver, tmuxContinueLabel } from "./tmuxChatTakeover";
+import { tmuxPaneTitle } from "./terminalWorkspacesStore";
 import { TmuxTakeoverChoice } from "./TmuxTakeoverChoice";
 import { useFleetServerChat } from "./useFleetServerChat";
 import { useResumeTmuxInChat } from "./useResumeTmuxInChat";
 
-/** The selected server in one line, with what can be opened on it. */
+/** The selected server in one line, with what can be opened on it. Selected work comes first. */
 export function FleetTopologySelection({
   server,
   item,
   ko,
   onClear,
+  onOpenThread,
+  onOpenStudy,
 }: {
   readonly server: FleetTopologyServer;
   readonly item: FleetTopologyWorkItem | undefined;
   readonly ko: boolean;
   readonly onClear: () => void;
+  readonly onOpenThread?: ((ref: ScopedThreadRef) => void) | undefined;
+  readonly onOpenStudy?: ((studyId: string) => void) | undefined;
 }) {
   const { environmentId, sshAlias } = server;
   const { available, opening, chat, error } = useFleetServerChat({ environmentId, sshAlias, ko });
@@ -49,14 +55,48 @@ export function FleetTopologySelection({
   const launcher = useTerminalWorkspaceLauncher();
   const setView = useAtomSet(fleetView);
 
-  function terminal(alias: string) {
+  function terminal(alias: string, pane: DesktopTmuxPane | undefined) {
     if (canOpenTerminalWorkspaces())
-      launcher.openTerminal({
-        target: { alias, mode: "shell" },
-        title: `${server.label} · ${ko ? "터미널" : "Terminal"}`,
-      });
+      launcher.openTerminal(
+        pane === undefined
+          ? {
+              target: { alias, mode: "shell" },
+              title: `${server.label} · ${ko ? "터미널" : "Terminal"}`,
+            }
+          : { target: { alias, mode: "attach", pane: pane.key }, title: tmuxPaneTitle(pane) },
+      );
     else setView({ panel: "ssh", alias });
   }
+
+  // A background job or an exited program has a log but no live pane to attach to.
+  const attachable =
+    selectedPane && !selectedPane.dead && !selectedPane.jobState ? selectedPane : undefined;
+  const threadEnvironmentId = item?.environmentId ?? environmentId;
+  const threadRef =
+    item?.threadId !== undefined && threadEnvironmentId !== null
+      ? { environmentId: threadEnvironmentId, threadId: item.threadId }
+      : null;
+  const studyId = item?.studyId;
+  const primary =
+    threadRef !== null && onOpenThread !== undefined
+      ? "thread"
+      : studyId !== undefined && onOpenStudy !== undefined
+        ? "study"
+        : attachable === undefined
+          ? null
+          : paneDriver !== null && takeover.canContinue
+            ? "continue"
+            : "attach";
+  const terminalLabel =
+    attachable === undefined
+      ? ko
+        ? "터미널"
+        : "Terminal"
+      : ko
+        ? primary === "attach"
+          ? "이 창 열기"
+          : "이 창 터미널"
+        : "Attach pane";
 
   const summary = fleetPhaseSummary(server.phaseCounts, ko);
   const detail = item
@@ -64,6 +104,17 @@ export function FleetTopologySelection({
       [item.title, item.studyId === undefined ? undefined : item.detail]
     : [serverStateText(server, ko), summary];
   const chatDisabled = opening || server.connectionState === "offline";
+  const terminalButton =
+    sshAlias === null ? null : (
+      <Button
+        size="compact"
+        variant={primary === "attach" ? "default" : "outline"}
+        onClick={() => terminal(sshAlias, attachable)}
+      >
+        <TerminalIcon aria-hidden className="size-3.5" />
+        {terminalLabel}
+      </Button>
+    );
 
   return (
     <div
@@ -78,21 +129,44 @@ export function FleetTopologySelection({
         </span>
       </p>
       <div className="flex flex-wrap items-center gap-1.5">
-        {selectedPane && paneDriver !== null && takeover.canContinue ? (
+        {primary === "thread" && threadRef !== null ? (
+          <Button size="compact" onClick={() => onOpenThread?.(threadRef)}>
+            <MessageSquareIcon aria-hidden className="size-3.5" />
+            {item?.phase === "waiting"
+              ? ko
+                ? "답변 확인"
+                : "Review request"
+              : ko
+                ? "대화 열기"
+                : "Open chat"}
+          </Button>
+        ) : null}
+        {primary === "study" && studyId !== undefined ? (
+          <Button size="compact" onClick={() => onOpenStudy?.(studyId)}>
+            <FlaskConicalIcon aria-hidden className="size-3.5" />
+            {ko ? "연구 열기" : "Open study"}
+          </Button>
+        ) : null}
+        {primary === "continue" && attachable !== undefined ? (
           <Button
             size="compact"
-            variant="outline"
             disabled={takeover.resumingKey !== null}
-            aria-busy={takeover.resumingKey === selectedPane.key}
-            onClick={() => void takeover.resumePane(selectedPane)}
+            aria-busy={takeover.resumingKey === attachable.key}
+            onClick={() => void takeover.resumePane(attachable)}
           >
             <MessageSquareIcon aria-hidden className="size-3.5" />
             {tmuxContinueLabel(takeover.continueMode, ko)}
           </Button>
         ) : null}
+        {primary === "attach" ? terminalButton : null}
         {available ? (
           <>
-            <Button size="compact" disabled={chatDisabled} onClick={() => void chat("claudeAgent")}>
+            <Button
+              size="compact"
+              variant={primary === null ? "default" : "outline"}
+              disabled={chatDisabled}
+              onClick={() => void chat("claudeAgent")}
+            >
               <ClaudeAI aria-hidden className="size-3.5" />
               {ko ? "Claude 대화" : "Claude chat"}
             </Button>
@@ -107,12 +181,7 @@ export function FleetTopologySelection({
             </Button>
           </>
         ) : null}
-        {sshAlias !== null ? (
-          <Button size="compact" variant="outline" onClick={() => terminal(sshAlias)}>
-            <TerminalIcon aria-hidden className="size-3.5" />
-            {ko ? "터미널" : "Terminal"}
-          </Button>
-        ) : null}
+        {primary === "attach" ? null : terminalButton}
         <Button size="compact" variant="ghost-muted" onClick={onClear}>
           {ko ? "전체 보기" : "Show all"}
         </Button>

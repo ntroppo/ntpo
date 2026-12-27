@@ -1,3 +1,4 @@
+import type { ScopedThreadRef } from "@ntpo/contracts";
 import { useRef, useState } from "react";
 
 import { useResearchLocale } from "~/research/i18n";
@@ -94,12 +95,16 @@ export function FleetLiveTopology({
   selectedMachineId,
   onSelectMachine,
   loading = false,
+  onOpenThread,
+  onOpenStudy,
 }: {
   readonly servers: ReadonlyArray<FleetTopologyServer>;
   readonly selectedMachineId: string | null;
   /** Null clears the selection. */
   readonly onSelectMachine: (machineId: string | null) => void;
   readonly loading?: boolean;
+  readonly onOpenThread?: ((ref: ScopedThreadRef) => void) | undefined;
+  readonly onOpenStudy?: ((studyId: string) => void) | undefined;
 }) {
   const ko = useResearchLocale() === "ko";
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -243,6 +248,8 @@ export function FleetLiveTopology({
           item={selectedItem}
           ko={ko}
           onClear={clear}
+          onOpenThread={onOpenThread}
+          onOpenStudy={onOpenStudy}
         />
       ) : null}
     </section>

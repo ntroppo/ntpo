@@ -1,11 +1,16 @@
 import type { FleetSnapshot, FleetThread } from "@ntpo/client-runtime/state/fleet";
 import { fleetMachineSubtitle } from "@ntpo/client-runtime/state/fleet-machine-description";
-import type { DesktopDiscoveredSshHost } from "@ntpo/contracts";
+import type { DesktopDiscoveredSshHost, ScopedThreadRef } from "@ntpo/contracts";
+import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
+import { useState } from "react";
 
+import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { useOpenStudy } from "~/research/home/useOpenStudy";
 import { useResearchLocale } from "~/research/i18n";
 import { ListChecksIcon } from "~/components/solar";
 import { useFleetCloudAgents } from "~/state/fleet";
+import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { cn } from "../../lib/utils";
 import { isConfigHost } from "./configuredGraph";
@@ -57,7 +62,33 @@ export function FleetGraphPanel({
   const gt = useGT();
   const ko = useResearchLocale() === "ko";
   const cloudAgents = useFleetCloudAgents();
-  const topology = useFleetTopology({ graph, connections, currentMachineId, sshHosts, demo });
+  const { servers: topology, studies } = useFleetTopology({
+    graph,
+    connections,
+    currentMachineId,
+    sshHosts,
+    demo,
+  });
+  const navigate = useNavigate();
+  const openStudy = useOpenStudy(useNewThreadHandler());
+  const [studyFailed, setStudyFailed] = useState(false);
+
+  function visitThread(ref: ScopedThreadRef) {
+    void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
+  }
+  async function visitStudy(studyId: string) {
+    setStudyFailed(false);
+    const study = studies.find(({ state }) => state.study?.studyId === studyId);
+    if (study === undefined) {
+      setStudyFailed(true);
+      return;
+    }
+    try {
+      if (!(await openStudy(study))) setStudyFailed(true);
+    } catch {
+      setStudyFailed(true);
+    }
+  }
 
   const server = topology.find((candidate) => candidate.id === selected);
   const configured = server !== undefined && isConfigHost(server);
@@ -87,9 +118,21 @@ export function FleetGraphPanel({
       <FleetLiveTopology
         servers={topology}
         selectedMachineId={selected}
-        onSelectMachine={onSelect}
+        onSelectMachine={(machineId) => {
+          setStudyFailed(false);
+          onSelect(machineId);
+        }}
         loading={loading}
+        onOpenThread={visitThread}
+        onOpenStudy={(studyId) => void visitStudy(studyId)}
       />
+      {studyFailed ? (
+        <p role="alert" className="text-sm text-destructive">
+          {ko
+            ? "연구를 열지 못했어요. 프로젝트 연결을 확인해 주세요."
+            : "Could not open this study. Check the project connection."}
+        </p>
+      ) : null}
       <div className="flex flex-col gap-4">
         {server ? null : (
           <p

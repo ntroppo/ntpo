@@ -107,6 +107,20 @@ describe("context lessons", () => {
     }
   });
 
+  it("states the hypothesis before what was changed and measured", () => {
+    const tried = entry("warmup", 1, {
+      hypothesis: "처리량이\n늘어나요",
+      change: "batch 128",
+      result: "OOM",
+      lesson: "64 유지",
+    });
+    const bullet = (ko: boolean) => formatExperimentMemoryPromptBlock([tried], ko).split("\n")[1];
+    expect(bullet(true)).toBe(
+      "- [실패] warmup / 가설: 처리량이 늘어나요 / 변경: batch 128 / 결과: OOM / 메모: 64 유지",
+    );
+    expect(bullet(false)).toContain(" / Hypothesis: 처리량이 늘어나요 / Change: batch 128 / ");
+  });
+
   it("is empty without entries", () => {
     expect(formatExperimentMemoryPromptBlock([], true)).toBe("");
   });
@@ -157,6 +171,9 @@ describe("memory draft from a chat message", () => {
     ["오류율이 3% 감소했어요", "success"],
     ["Finished with 0 errors, best score so far", "success"],
     ["The error rate improved", "success"],
+    ["error 0.5 → 0.2 (-60.0%)", "hold"],
+    ["오류 12 → 3", "hold"],
+    ["Error 137", "failure"],
     ["속도가 개선되지 않았어요", "hold"],
     ["로그를 더 확인해 볼게요", "hold"],
     ["핸들러를 추가했어요\n```ts\ncatch (error) {}\n```", "hold"],

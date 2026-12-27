@@ -1,13 +1,15 @@
 import "~/index.css";
-import { EnvironmentId, type DesktopTmuxPane, type HostGpuMetric } from "@ntpo/contracts";
-import { useState } from "react";
+import { RegistryProvider } from "@effect/atom-react";
+import { EnvironmentId, ThreadId, type DesktopTmuxPane, type HostGpuMetric } from "@ntpo/contracts";
+import { type ComponentProps, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { researchLocaleScope } from "~/research/harness.testkit";
 import { captureBoard } from "~/research/shell/researchBoard.testkit";
-import { render } from "../../../test/render";
+import { render, stubGlobal } from "../../../test/render";
 import { configHostId } from "./configuredGraph";
+import { useDeviceActions } from "./deviceTasks";
 import { presentFleetConnection } from "./fleetConnection";
 import { FleetLiveTopology } from "./FleetLiveTopology";
 import { FleetServerWork } from "./FleetServerWork";
@@ -105,10 +107,11 @@ function topology(...machines: Machine[]): ReadonlyArray<FleetTopologyServer> {
 function Harness({
   servers,
   onSelect,
+  ...open
 }: {
   readonly servers: ReadonlyArray<FleetTopologyServer>;
   readonly onSelect?: (id: string | null) => void;
-}) {
+} & Pick<ComponentProps<typeof FleetLiveTopology>, "onOpenThread" | "onOpenStudy">) {
   const [selected, setSelected] = useState<string | null>(null);
   return (
     <FleetLiveTopology
@@ -118,6 +121,7 @@ function Harness({
         setSelected(id);
         onSelect?.(id);
       }}
+      {...open}
     />
   );
 }
@@ -176,7 +180,7 @@ it("labels each piece of mixed work with its phase and joins it to its server", 
     "eval_done 결과 보고",
   ])
     await expect.element(screen.getByRole("button", { name })).toBeVisible();
-  await expect.element(screen.getByText(/쉬는 기계/)).not.toBeInTheDocument();
+  await expect.element(screen.getByText(/쉬는/)).not.toBeInTheDocument();
   await vi.waitFor(() => expect(edges(screen.container)).toHaveLength(5));
 });
 
@@ -257,6 +261,115 @@ it("selects a server or its work, highlights the path and offers quick actions",
   await expect.element(footer).not.toBeInTheDocument();
 });
 
+it("opens the selected thread or study before offering a new chat", async () => {
+  using _locale = researchLocaleScope("ko");
+  await page.viewport(1200, 800);
+  const onOpenThread = vi.fn();
+  const onOpenStudy = vi.fn();
+  const threadId = ThreadId.make("thread-1");
+  const servers = topology({ id: "gpu-01" }).map((server): FleetTopologyServer =>
+    server.id !== "gpu-01"
+      ? server
+      : {
+          ...server,
+          isIdle: false,
+          workItems: [
+            { id: "t1", title: "ablation", phase: "waiting", kind: "agent", threadId },
+            {
+              id: "t2",
+              title: "refactor",
+              phase: "iterating",
+              kind: "agent",
+              threadId,
+              environmentId: EnvironmentId.make("gpu-01-second"),
+            },
+            { id: "r1", title: "warmup", phase: "experiment", kind: "experiment", studyId: "s1" },
+          ],
+        },
+  );
+  const chosen = { onOpenThread, onOpenStudy };
+  await using screen = await render(<Harness servers={servers} {...chosen} />);
+  const footer = screen.getByRole("group", { name: "선택한 서버" });
+  const firstAction = () => footer.getByRole("button").first();
+
+  await screen.getByRole("button", { name: "ablation 답변 대기" }).click();
+  await expect.element(firstAction()).toHaveTextContent("답변 확인");
+  await captureBoard("fleet-selection-thread");
+  await firstAction().click();
+  expect(onOpenThread).toHaveBeenLastCalledWith({ environmentId: "gpu-01", threadId });
+
+  await screen.getByRole("button", { name: "refactor 개선 중" }).click();
+  await expect.element(firstAction()).toHaveTextContent("대화 열기");
+  await firstAction().click();
+  expect(onOpenThread).toHaveBeenLastCalledWith({ environmentId: "gpu-01-second", threadId });
+
+  await screen.getByRole("button", { name: "warmup 실험 중" }).click();
+  await expect.element(firstAction()).toHaveTextContent("연구 열기");
+  await firstAction().click();
+  expect(onOpenStudy).toHaveBeenCalledExactlyOnceWith("s1");
+
+  await screen.rerender(<Harness servers={servers} />);
+  await expect.element(firstAction()).toHaveTextContent("Claude 대화");
+});
+
+function ReadDevice({ alias }: { readonly alias: string }) {
+  const { refresh } = useDeviceActions();
+  return (
+    <button type="button" onClick={() => void refresh(alias)}>
+      read
+    </button>
+  );
+}
+
+it("attaches the selected tmux pane, and opens a plain shell for a background job", async () => {
+  using _locale = researchLocaleScope("ko");
+  state.openTerminal.mockClear();
+  await page.viewport(1200, 800);
+  const panes = [
+    pane("train_lm", { key: "$1|1|2|%3", index: 1 }),
+    pane("review", { key: "$2|1|2|%4", command: "claude", agentState: "waiting_input" }),
+    pane("job", { key: "job-1", command: "", jobState: "running" }),
+  ];
+  using _bridge = stubGlobal("desktopBridge", { readTmux: async () => ({ kind: "list", panes }) });
+  await using screen = await render(
+    <RegistryProvider>
+      <ReadDevice alias="gpu-01" />
+      <Harness servers={topology({ id: "gpu-01", panes })} />
+    </RegistryProvider>,
+  );
+  await screen.getByRole("button", { name: "read" }).click();
+  const footer = screen.getByRole("group", { name: "선택한 서버" });
+  const plain = footer.getByRole("button", { name: "터미널", exact: true });
+
+  await screen.getByRole("button", { name: "train_lm 실험 중" }).click();
+  const attach = footer.getByRole("button", { name: "이 창 열기" });
+  await expect.element(attach).toBeVisible();
+  await expect.element(footer.getByRole("button").first()).toHaveTextContent("이 창 열기");
+  await expect.element(plain).not.toBeInTheDocument();
+  await captureBoard("fleet-selection-pane");
+  await attach.click();
+  expect(state.openTerminal).toHaveBeenLastCalledWith({
+    target: { alias: "gpu-01", mode: "attach", pane: "$1|1|2|%3" },
+    title: "train_lm · 0.1",
+  });
+
+  await screen.getByRole("button", { name: "review 답변 대기" }).click();
+  await expect.element(footer.getByRole("button").first()).toHaveTextContent("채팅으로 이어받기");
+  await expect.element(plain).not.toBeInTheDocument();
+  await footer.getByRole("button", { name: "이 창 터미널" }).click();
+  expect(state.openTerminal).toHaveBeenLastCalledWith({
+    target: { alias: "gpu-01", mode: "attach", pane: "$2|1|2|%4" },
+    title: "review · 0.0",
+  });
+
+  await screen.getByRole("button", { name: "job 실험 중" }).click();
+  await plain.click();
+  expect(state.openTerminal).toHaveBeenLastCalledWith({
+    target: { alias: "gpu-01", mode: "shell" },
+    title: "gpu-01 · 터미널",
+  });
+});
+
 it("shows an unchecked SSH config host by its full name, and drafts its chat on this device", async () => {
   using _locale = researchLocaleScope("ko");
   state.openServerChat.mockClear();
@@ -265,7 +378,7 @@ it("shows an unchecked SSH config host by its full name, and drafts its chat on 
   await using screen = await render(<Harness servers={topology({ id: label, ntpo: false })} />);
   const server = screen.getByRole("button", { name: `${label} 연결 확인`, exact: true });
   await expect.element(server).toBeVisible();
-  await expect.element(screen.getByText(/쉬는 기계/)).not.toBeInTheDocument();
+  await expect.element(screen.getByText(/쉬는/)).not.toBeInTheDocument();
   await vi.waitFor(() =>
     expect(edges(screen.container, "[stroke-dasharray]")).toEqual([
       `hub>in:${configHostId(label)}`,

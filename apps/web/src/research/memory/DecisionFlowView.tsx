@@ -41,12 +41,11 @@ function DecisionStep({
 }) {
   const tone = TONES[node.verdict];
   const date = decisionDateText(node.createdAt, ko);
-  const result = node.outcome ?? node.note;
   const useLabel = ko ? "채팅에 넣기" : "Use in chat";
   const segments = [
     { label: ko ? "결정" : "Decision", text: node.decision, tone: "" },
     { label: ko ? "실행" : "Action", text: node.action, tone: "" },
-    { label: ko ? "결과" : "Outcome", text: result, tone: tone.outcome },
+    { label: ko ? "결과" : "Outcome", text: node.outcome, tone: tone.outcome },
   ].filter((segment) => segment.text !== null);
 
   return (
@@ -96,7 +95,7 @@ function DecisionStep({
             {describeDecisionOutcome(node, ko)}
           </p>
         ) : null}
-        {node.outcome && node.note ? (
+        {node.note ? (
           <p className="text-sm wrap-anywhere">
             <span className="me-2 text-muted-foreground">{ko ? "메모" : "Note"}</span>
             <span>{node.note}</span>

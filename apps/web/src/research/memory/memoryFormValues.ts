@@ -13,7 +13,7 @@ export interface MemoryFormValues {
 }
 
 const EMPTY_FORM: MemoryFormValues = {
-  verdict: "success",
+  verdict: "hold",
   doNotRetry: false,
   title: "",
   hypothesis: "",

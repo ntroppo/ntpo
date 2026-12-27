@@ -133,6 +133,32 @@ it("adds a record, changes its retry rule and deletes it after confirming", asyn
   expect(useExperimentMemoryStore.getState().entries).toHaveLength(0);
 });
 
+it("counts a title-only record as on hold, not as an improvement", async () => {
+  using _memory = experimentMemoryScope();
+  await using screen = await render(<ExperimentMemoryTimeline projectKey="mine" />);
+  await screen.getByRole("button", { name: "기록 추가" }).click();
+  await screen.getByRole("textbox", { name: "제목" }).fill("라벨 스무딩");
+  await screen.getByRole("button", { name: "저장", exact: true }).click();
+  await screen.getByRole("button", { name: "결정 흐름" }).click();
+  await expect
+    .element(screen.getByText("총 시도 1건 · 개선 0건 · 실패 기록 0건 · 보류 1건"))
+    .toBeVisible();
+});
+
+it("keeps a note apart from the outcome while the result is still missing", async () => {
+  using _memory = experimentMemoryScope([
+    { title: "학습률 예열", verdict: "hold", change: "warmup 500", lesson: "로그 먼저 보기" },
+  ]);
+  await using screen = await render(<ExperimentMemoryTimeline projectKey="mine" />);
+  await screen.getByRole("button", { name: "결정 흐름" }).click();
+  const step = screen.getByRole("list", { name: "결정 흐름" }).getByRole("listitem");
+  await expect.element(step.getByText("warmup 500 (결과 기록 대기)")).toBeVisible();
+  await expect.element(step.getByText("로그 먼저 보기", { exact: true })).toBeVisible();
+  await expect.element(step.getByText("메모", { exact: true })).toBeVisible();
+  const terms = step.getByRole("term").elements();
+  expect(terms.map((term) => term.textContent)).toEqual(["결정", "→ 실행"]);
+});
+
 it("puts one memory after the chat draft and leaves its own open form alone", async () => {
   using _memory = experimentMemoryScope([failure]);
   await using screen = await render(
@@ -147,7 +173,7 @@ it("puts one memory after the chat draft and leaves its own open form alone", as
     .element(screen.getByRole("textbox", { name: "메시지" }))
     .toHaveValue(
       "작성 중\n이전 실험 기록이에요. 재시도 금지로 표시한 방법은 다시 제안하지 말아 주세요.\n" +
-        "- [실패 · 재시도 금지] 배치 크기 512 / 변경: batch 256 → 512 / 결과: 메모리 부족으로 중단 / 메모: 256을 넘기지 않기",
+        "- [실패 · 재시도 금지] 배치 크기 512 / 가설: 처리량이 두 배가 된다 / 변경: batch 256 → 512 / 결과: 메모리 부족으로 중단 / 메모: 256을 넘기지 않기",
     );
   await expect.element(screen.getByRole("textbox", { name: "가설" })).toHaveValue("");
 });

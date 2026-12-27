@@ -96,7 +96,7 @@ it("keeps the review open and says so when browser storage is full", async () =>
   expect(useExperimentMemoryStore.getState().entries).toEqual([]);
 });
 
-it("offers saving on a chat comparison and not on a plain chart or a running job", async () => {
+it("offers saving on a chart with measured values and not on headline numbers or a running job", async () => {
   using _memory = experimentMemoryScope();
   const chart = (spec: InlineChartSpec) => (
     <InlineChartView
@@ -110,7 +110,7 @@ it("offers saving on a chat comparison and not on a plain chart or a running job
   );
   const save = page.getByRole("button", { name: "실험 기록으로 저장" });
   await using screen = await render(
-    chart({ kind: "bar", items: [{ label: "기존", value: 1 }] } as InlineChartSpec),
+    chart({ kind: "kpi", items: [{ label: "정확도", value: "91%" }] }),
   );
   await expect.element(screen.getByRole("button", { name: "보고서에 고정" })).toBeVisible();
   await expect.element(save).not.toBeInTheDocument();

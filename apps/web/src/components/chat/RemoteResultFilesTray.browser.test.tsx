@@ -15,7 +15,7 @@ import { ToastProvider } from "../ui/toast";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { RemoteResultFilesTray } from "./RemoteResultFilesTray";
 
-const access = vi.hoisted(() => ({ canReadFiles: true }));
+const access = vi.hoisted(() => ({ canReadFiles: true, projectId: null as string | null }));
 
 const HOST = "https://environment.test";
 function assetUrl(resource: AssetResource | null) {
@@ -31,6 +31,16 @@ vi.mock(import("~/assets/assetUrls"), async (original) => ({
   },
   useAssetUrlRefresh: (_environmentId, resource) => async () => assetUrl(resource),
 }));
+vi.mock(import("~/state/entities"), async (original) => {
+  const real = await original();
+  return {
+    ...real,
+    useQuietThreadShell: ((ref) => {
+      const shell = real.useQuietThreadShell(ref);
+      return access.projectId === null ? shell : { ...shell, projectId: access.projectId };
+    }) as typeof real.useQuietThreadShell,
+  };
+});
 vi.mock(import("~/state/filesystem"), async (original) => ({
   ...(await original()),
   useFilesystemReadAccess: () => ({
@@ -59,6 +69,7 @@ function setup(replies: Record<string, Reply> = {}) {
   const cleanup = new DisposableStack();
   cleanup.use(researchLocaleScope("ko"));
   access.canReadFiles = true;
+  access.projectId = null;
   const fetched = vi.fn<(url: string) => void>();
   cleanup.use(
     stubGlobal("fetch", async (url: string, init?: RequestInit) => {
@@ -235,6 +246,26 @@ it("charts repeated columns apart, breaks a line at a missing value and pins the
   await chip("차트").click();
   await expect.element(page.getByText("mixed: 단위 혼재")).toBeVisible();
   await expect.element(page.getByText(/차트로 비교할 수 없어요/)).toBeVisible();
+});
+
+it("saves an explored CSV chart to the experiment log with the scope it covers", async () => {
+  const rows = Array.from({ length: 250 }, (_, row) => `${row},${row + 1}`).join("\n");
+  using _state = setup({ "runs/eval_metrics.csv": file(`step,loss\n${rows}\n`) });
+  access.projectId = "mine";
+  await using _screen = await render(tray());
+  await chip("eval_metrics.csv").click();
+  await chip("차트").click();
+  await chip("실험 기록으로 저장").click();
+  const dialog = page.getByRole("dialog");
+  await expect
+    .element(dialog.getByRole("textbox", { name: "제목" }))
+    .toHaveValue("eval_metrics.csv");
+  await expect
+    .element(dialog.getByRole("textbox", { name: "결과" }))
+    .toHaveValue("loss 1 → 200 (+19900.0%). 처음 200행 기준 · 값 200개 중 50개 표시");
+  await expect
+    .element(dialog.getByRole("button", { name: "보류", exact: true, pressed: true }))
+    .toBeVisible();
 });
 
 it("counts the columns a wide table leaves out", async () => {

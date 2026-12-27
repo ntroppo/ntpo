@@ -1,4 +1,4 @@
-import type { DesktopTmuxPane, EnvironmentId, HostStatusMetrics } from "@ntpo/contracts";
+import type { DesktopTmuxPane, EnvironmentId, HostStatusMetrics, ThreadId } from "@ntpo/contracts";
 import type { FleetThread } from "@ntpo/client-runtime/state/fleet";
 import { studyInfo } from "~/research/study/studyNavigation";
 import { isConfigHost } from "./configuredGraph";
@@ -57,7 +57,9 @@ export interface FleetTopologyWorkItem {
   readonly provider?: string | undefined;
   /** Set only when the work itself names its GPUs. */
   readonly gpuIndices?: ReadonlyArray<number> | undefined;
-  readonly threadId?: string | undefined;
+  readonly threadId?: ThreadId | undefined;
+  /** The ntpo server that holds the thread. One machine can run several. */
+  readonly environmentId?: EnvironmentId | undefined;
   readonly paneKey?: string | undefined;
   readonly studyId?: string | undefined;
   readonly detail?: string | undefined;
@@ -211,7 +213,9 @@ function threadItem(thread: FleetThread): FleetTopologyWorkItem {
     ...(driver === null
       ? {}
       : { provider: driver === "claudeAgent" ? "claude" : driver, detail: thread.agentLabel }),
-    ...(thread.ref === null ? {} : { threadId: thread.ref.threadId }),
+    ...(thread.ref === null
+      ? {}
+      : { threadId: thread.ref.threadId, environmentId: thread.ref.environmentId }),
   };
 }
 

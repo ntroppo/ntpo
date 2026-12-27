@@ -24,6 +24,9 @@ export type ExperimentMemoryDraft = Pick<
 
 export const EXPERIMENT_MEMORY_REPO_PATH = ".ntpo/experiment-memory.md";
 
+/** The longest result a draft keeps. */
+export const DRAFT_RESULT_MAX_CHARS = 240;
+
 const DEFAULT_MAX_ITEMS = 6;
 const DEFAULT_MAX_CHARS = 1200;
 
@@ -110,6 +113,7 @@ function promptBullet(entry: ExperimentMemoryEntry, ko: boolean): string {
         : " · do not retry"
       : "";
   const fields: ReadonlyArray<readonly [string, string | undefined]> = [
+    [ko ? "가설" : "Hypothesis", entry.hypothesis],
     [ko ? "변경" : "Change", entry.change],
     [ko ? "결과" : "Result", entry.result],
     [ko ? "메모" : "Note", entry.lesson],
@@ -165,12 +169,13 @@ export function formatExperimentMemoryPromptBlock(
   ].join("\n");
 }
 
-// "0 errors", "오류 없이" and "error rate" name a failure without reporting one.
+// "0 errors", "오류 없이", "error rate" and a metric such as "error 0.5 → 0.2" report no failure.
 const NOT_A_FAILURE = [
   /\b(?:no|without|zero|0)\s+(?:\w+\s+)?(?:errors?|failures?|crash(?:es)?|oom)\b/gi,
   /(?:오류|에러|실패|크래시|OOM)[가이는은도]?\s*(?:없|0\s*[건개회번])/gi,
   /(?:오류|에러|실패)\s?[율률]/g,
   /\b(?:error|failure)[ _-]rates?\b/gi,
+  /(?:\b(?:errors?|failures?)|오류|에러|실패)\s+[+-]?\$?(?:\d+\.\d|\S+\s+→)/gi,
   /\b(?:standard|squared|absolute|percentage|test|validation) errors?\b/gi,
 ];
 const NOT_A_SUCCESS = [
@@ -264,7 +269,7 @@ export function extractMemoryDraftFromMessage(markdownText: string): ExperimentM
     title: clip(title, 80),
     verdict,
     doNotRetry: verdict === "failure",
-    ...(result ? { result: clip(result, 240) } : {}),
+    ...(result ? { result: clip(result, DRAFT_RESULT_MAX_CHARS) } : {}),
     ...(lesson ? { lesson: clip(lesson, 240) } : {}),
   };
 }
