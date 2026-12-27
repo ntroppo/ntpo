@@ -45,6 +45,7 @@
         "prepare-server-compile-cache.cjs",
         "smoke-desktop-app.ts",
         "computer-use-linux-smoke.ts",
+        "verify-review-package.mjs",
         "verify-windows-desktop-artifact.ts",
         "computer-use-windows-capture-guard-smoke.ts",
       ],
@@ -94,8 +95,10 @@
       // The speech worker loads transcribe-cpp from generated source.
       "ignoreDependencies": [
         "@effect/platform-node-shared",
+        "@jitl/quickjs-wasmfile-release-sync",
         "@ntpo/web",
         "@napi-rs/keyring",
+        "quickjs-emscripten-core",
         "transcribe-cpp",
       ],
     },
@@ -108,6 +111,7 @@
         "src/snapShot/RegionSnapShotWorker.ts!",
         "src/snapShot/SnapShotAccessibilityWorker.ts!",
         "src/workbench/reviewWorker.ts!",
+        "scripts/windows-qa-upgrade.mjs",
         "scripts/workbench-smoke.mjs",
         "scripts/workbench-switch.mjs",
         "src/boot.ts!",
@@ -124,8 +128,17 @@
       ],
       // The injected runtime resolves Playwright by string; release tooling runs
       // electron-builder from this workspace, outside its package scripts.
-      // The desktop packaging list in scripts/lib/desktop-external-packages.ts includes keyring.
-      "ignoreDependencies": ["playwright-core", "electron-builder", "@napi-rs/keyring"],
+      // scripts/lib/desktop-external-packages.ts stages keyring and electron-webauthn.
+      "ignoreDependencies": [
+        "playwright-core",
+        "electron-builder",
+        "@napi-rs/keyring",
+        "electron-webauthn",
+        // These three dependencies remain in the desktop manifest and lockfile.
+        "react-grab",
+        "tldts",
+        "tailwindcss",
+      ],
     },
     "apps/web": {
       // Worktree setup (scripts/setup-worktree.ts) runs warm-dep-cache directly; maintainers run
@@ -223,6 +236,10 @@
       // graphqlgen reads its config; the generated operations export every selection's class.
       "entry": ["graphql.config.ts", "scripts/measure-pr-preview.ts"],
       "ignoreIssues": { "**/*.graphql.ts": ["exports", "types", "namespaceMembers"] },
+    },
+    "packages/ssh": {
+      "includeEntryExports": true,
+      "entry": ["src/hostInstall.smoke.ts"],
     },
   },
 }
