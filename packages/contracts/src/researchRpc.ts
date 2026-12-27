@@ -1,5 +1,17 @@
 import { MasterRoute, MasterRequest, MasterModelOutput } from "./masterReview.ts";
 import { StrictStudyInterviewOutput, StudyInterviewRequest } from "./studyInterview.ts";
+import {
+  ExperimentLogImportInput,
+  ExperimentLogImportResult,
+  ExperimentLogListInput,
+  ExperimentLogListResult,
+  ExperimentLogPutInput,
+  ExperimentLogPutResult,
+  ExperimentLogSetDeletedInput,
+  ExperimentLogSetDeletedResult,
+  ExperimentLogSettingsSetInput,
+  ExperimentLogSettingsSetResult,
+} from "./researchExperimentLog.ts";
 import { StudyRead, StudyKey } from "./researchStudy.ts";
 import {
   ResearchQuestionV2AnswerInput,
@@ -65,6 +77,14 @@ import {
   ResearchReportVersion,
   ResearchReview,
 } from "./researchReview.ts";
+
+export const EXPERIMENT_LOG_WS_METHODS = {
+  researchExperimentLogList: "research.experimentLogList",
+  researchExperimentLogPut: "research.experimentLogPut",
+  researchExperimentLogSetDeleted: "research.experimentLogSetDeleted",
+  researchExperimentLogSettingsSet: "research.experimentLogSettingsSet",
+  researchExperimentLogImport: "research.experimentLogImport",
+} as const;
 
 export const RESEARCH_WS_METHODS = {
   compassGet: "research.compassGet",
@@ -405,6 +425,34 @@ export const ResearchWorkspaceStateResult = Schema.Struct({
   updatedAt: Schema.NullOr(Schema.Int),
 });
 export type ResearchWorkspaceStateResult = typeof ResearchWorkspaceStateResult.Type;
+
+export const ExperimentLogRpcs = RpcGroup.make(
+  method(
+    EXPERIMENT_LOG_WS_METHODS.researchExperimentLogList,
+    ExperimentLogListInput,
+    ExperimentLogListResult,
+  ),
+  method(
+    EXPERIMENT_LOG_WS_METHODS.researchExperimentLogPut,
+    ExperimentLogPutInput,
+    ExperimentLogPutResult,
+  ),
+  method(
+    EXPERIMENT_LOG_WS_METHODS.researchExperimentLogSetDeleted,
+    ExperimentLogSetDeletedInput,
+    ExperimentLogSetDeletedResult,
+  ),
+  method(
+    EXPERIMENT_LOG_WS_METHODS.researchExperimentLogSettingsSet,
+    ExperimentLogSettingsSetInput,
+    ExperimentLogSettingsSetResult,
+  ),
+  method(
+    EXPERIMENT_LOG_WS_METHODS.researchExperimentLogImport,
+    ExperimentLogImportInput,
+    ExperimentLogImportResult,
+  ),
+);
 
 export const ResearchRpcs = RpcGroup.make(
   method(RESEARCH_WS_METHODS.compassGet, ResearchProjectInput, ResearchCompass),

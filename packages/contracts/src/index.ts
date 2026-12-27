@@ -182,6 +182,7 @@ export * from "./research.ts";
 export * from "./researchReview.ts";
 export * from "./researchStudy.ts";
 export * from "./researchStudyFlow.ts";
+export * from "./researchExperimentLog.ts";
 export * from "./researchGate.ts";
 export * from "./researchRpc.ts";
 export * from "./masterReview.ts";

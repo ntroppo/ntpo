@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 export const serverCapabilityFields = {
+  experimentLog: Schema.optionalKey(Schema.Boolean),
   threadFindProgressive: Schema.optionalKey(Schema.Boolean),
   threadFindLiteralQuery: Schema.optionalKey(Schema.Boolean),
   secretProviderSettings: Schema.optionalKey(Schema.Boolean),

@@ -4,7 +4,6 @@ import { randomUUID } from "~/lib/utils";
 import { type ExperimentMemoryEntry, newestFirst } from "./experimentMemoryModel";
 
 export const EXPERIMENT_MEMORY_STORAGE_KEY = "ntpo.experimentMemory.v1";
-export const MAX_EXPERIMENT_MEMORIES = 200;
 
 export type ExperimentMemoryInput = Omit<ExperimentMemoryEntry, "id" | "createdAt">;
 /** An empty string clears an optional field. */
@@ -74,10 +73,7 @@ function loadMemory(): SavedMemory {
     const { entries, autoInjectByProject } = (parsed ?? {}) as Record<string, unknown>;
     return {
       entries: Array.isArray(entries)
-        ? entries
-            .map(readEntry)
-            .filter((entry) => entry !== null)
-            .slice(0, MAX_EXPERIMENT_MEMORIES)
+        ? entries.map(readEntry).filter((entry) => entry !== null)
         : [],
       autoInjectByProject: Object.fromEntries(
         Object.entries(autoInjectByProject ?? {}).filter(
@@ -92,7 +88,7 @@ function loadMemory(): SavedMemory {
 
 function saveMemory(memory: SavedMemory): boolean {
   const storage = browserStorage();
-  if (!storage) return true;
+  if (!storage) return false;
   try {
     if (memory.entries.length === 0 && Object.keys(memory.autoInjectByProject).length === 0) {
       storage.removeItem(EXPERIMENT_MEMORY_STORAGE_KEY);
@@ -138,7 +134,7 @@ export const useExperimentMemoryStore = create<ExperimentMemoryState>((set, get)
         createdAt: new Date().toISOString(),
       });
       if (!entry) return null;
-      const entries = [entry, ...get().entries].slice(0, MAX_EXPERIMENT_MEMORIES);
+      const entries = [entry, ...get().entries];
       return commit({ entries }) ? entry : null;
     },
     updateEntry,

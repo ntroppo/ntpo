@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   EXPERIMENT_MEMORY_STORAGE_KEY,
   type ExperimentMemoryInput,
-  MAX_EXPERIMENT_MEMORIES,
   selectProjectExperimentMemories,
 } from "./experimentMemoryStore";
 
@@ -83,13 +82,29 @@ describe("experiment memory store", () => {
     expect(page.state().saveError).toBe(false);
   });
 
-  it("drops the oldest entry past the cap", async () => {
+  it("keeps earlier projects after 200 more entries and a reload", async () => {
     using page = await loadStore(null);
-    for (let index = 0; index <= MAX_EXPERIMENT_MEMORIES; index += 1) {
-      page.state().addEntry(failure(`run ${index}`));
+    const first = page.state().addEntry(failure("first", "a"));
+    for (let index = 0; index < 200; index += 1) {
+      page.state().addEntry(failure(`run ${index}`, "b"));
     }
-    expect(page.state().entries).toHaveLength(MAX_EXPERIMENT_MEMORIES);
-    expect(page.state().entries.at(-1)?.title).toBe("run 1");
+    expect(page.state().entries).toHaveLength(201);
+    expect(selectProjectExperimentMemories(page.state().entries, "a")).toEqual([first]);
+
+    using reloaded = await loadStore(page.saved());
+    expect(reloaded.state().entries).toEqual(page.state().entries);
+  });
+
+  it("reports blocked storage without applying the change", async () => {
+    using page = await loadStore(null);
+    const kept = page.state().addEntry(failure("kept"));
+    Object.defineProperty(window, "localStorage", {
+      get() {
+        throw new Error("SecurityError");
+      },
+    });
+    expect(page.state().addEntry(failure("lost"))).toBeNull();
+    expect(page.state()).toMatchObject({ entries: [kept], saveError: true });
   });
 
   it("reports a full browser without applying the change, until a save works", async () => {

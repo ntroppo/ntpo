@@ -19,6 +19,10 @@
       "types": "./src/researchGate.ts",
       "import": "./src/researchGate.ts"
     },
+    "./researchExperimentLog": {
+      "types": "./src/researchExperimentLog.ts",
+      "import": "./src/researchExperimentLog.ts"
+    },
     "./researchRpc": {
       "types": "./src/researchRpc.ts",
       "import": "./src/researchRpc.ts"
