@@ -20,7 +20,7 @@ const NO_PROJECTS: ReadonlyArray<EnvironmentProject> = [];
 
 /**
  * Threads, study runs and tmux panes merged per server. It reads studies while mounted, so only
- * the open graph uses it, and it hands those studies back so the graph can open one.
+ * the open Fleet page uses it, and it hands those studies back so the graph can open one.
  */
 export function useFleetTopology({
   graph,

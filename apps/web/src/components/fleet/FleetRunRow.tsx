@@ -5,9 +5,9 @@ import { ArrowRightIcon, CpuIcon } from "../solar";
 import { Button } from "../ui/button";
 import { FleetPhasePill, FleetStatusText } from "./FleetTopologyNodes";
 import { experimentWorkPhase } from "./fleetTopologyModel";
-import { isRunning, type FleetExperiment } from "./groupFleetExperiments";
+import { shownRunStatus, type FleetExperiment } from "./groupFleetExperiments";
 
-/** One study run in its server's card. */
+/** One study run in its server's section. */
 export function FleetRunRow({
   experiment,
   ko,
@@ -25,11 +25,10 @@ export function FleetRunRow({
   const { study, run } = experiment;
   const project = study.project.title;
   const phase = experimentWorkPhase(experiment);
-  const failed = run.status === "failed";
-  // A run whose machine went silent is not known to be running.
-  const lost = run.status === "unknown" || (run.status === "running" && !isRunning(experiment));
-  const status = studyRunStatus[lost ? "unknown" : run.status];
-  const explained = failed || lost || run.status === "never_started";
+  const shown = shownRunStatus(experiment);
+  const failed = shown === "failed";
+  const status = studyRunStatus[shown];
+  const explained = failed || shown === "unknown" || shown === "never_started";
   return (
     <div className="flex items-start gap-2.5 px-4 py-2.5">
       <CpuIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />

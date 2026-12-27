@@ -35,6 +35,11 @@ export function isRunning({ run }: FleetExperiment) {
   return run.execution === "running" && confirmedRunning(run);
 }
 
+/** The status to show. A run whose machine went silent is not known to be running. */
+export function shownRunStatus(exp: FleetExperiment): ResearchStudyRun["status"] {
+  return exp.run.status === "running" && !isRunning(exp) ? "unknown" : exp.run.status;
+}
+
 export function needsAttention(exp: FleetExperiment) {
   return (
     exp.review ||

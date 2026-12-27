@@ -1,6 +1,11 @@
-import { ProviderDriverKind, type DesktopTmuxPane } from "@ntpo/contracts";
+import { ProviderDriverKind } from "@ntpo/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { formatQuotaWindowLabel, summaryPaneCounts, summaryQuotas } from "./FleetSummaryBar";
+import {
+  formatQuotaWindowLabel,
+  quotaTicks,
+  summaryQuotas,
+  summaryWindows,
+} from "./FleetSummaryBar";
 import type { FleetQuotaRow } from "./fleetTelemetry";
 
 function row(key: string, driver: string, label: string, peak: number): FleetQuotaRow {
@@ -47,43 +52,22 @@ describe("summaryQuotas", () => {
   });
 });
 
-describe("summaryPaneCounts", () => {
-  const pane = (key: string, agentState: DesktopTmuxPane["agentState"]): DesktopTmuxPane => ({
-    key,
-    session: "$1",
-    name: key,
-    window: 0,
-    index: 0,
-    command: "claude",
-    attached: 0,
-    dead: false,
-    ...(agentState === undefined ? {} : { agentState }),
+describe("quota meter", () => {
+  const window = (label: string, usedPercent: number) => ({ id: label, label, usedPercent });
+
+  it("reads the weekly limit even when other limits are fuller", () => {
+    const labels = (...windows: ReturnType<typeof window>[]) =>
+      summaryWindows(windows).map(({ label }) => label);
+    expect(labels(window("Session", 97), window("Opus", 60), window("Weekly", 20))).toEqual([
+      "Weekly",
+      "Session",
+    ]);
+    expect(labels(window("Monthly", 30))).toEqual(["Monthly"]);
+    expect(labels()).toEqual([]);
   });
 
-  it("counts a pane once when two aliases reach the same server", () => {
-    const panes = [pane("a", "waiting_input"), pane("b", "working")];
-    expect(
-      summaryPaneCounts([
-        { kind: "list", panes },
-        { kind: "list", panes: [...panes, pane("c", "working")] },
-      ]),
-    ).toEqual({ attention: 1, working: 2 });
-  });
-
-  it("keeps the last counts while a device is read again", () => {
-    const panes = [pane("a", "waiting_input"), pane("b", "working")];
-    expect(
-      summaryPaneCounts([{ kind: "loading", refreshing: true, panes, failed: undefined }]),
-    ).toEqual({ attention: 1, working: 1 });
-  });
-
-  it("counts nothing for a device that failed or was never read", () => {
-    expect(
-      summaryPaneCounts([
-        { kind: "error", code: "timeout" },
-        { kind: "loading", refreshing: false, panes: [], failed: "timeout" },
-      ]),
-    ).toEqual({ attention: 0, working: 0 });
+  it("lights ticks for the used share, and at least one for any use", () => {
+    expect([0, 1, 18, 42, 74, 100, 130].map(quotaTicks)).toEqual([0, 1, 2, 4, 7, 10, 10]);
   });
 });
 

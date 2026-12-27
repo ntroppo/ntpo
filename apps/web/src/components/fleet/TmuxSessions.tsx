@@ -12,6 +12,7 @@ import {
 } from "../solar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { cn } from "../../lib/utils";
 import { ProviderLogo } from "../chat/ProviderLogo";
 import { panePriority, paneStatus, type PaneStatus } from "./deviceTasks";
@@ -80,7 +81,7 @@ export function TmuxSessions({
   continueMode = "server",
   resumingKey,
 }: {
-  /** Flat rows for a server card that already names the server, with idle shells folded. */
+  /** Flat rows for a server section that already names the server, with idle shells folded. */
   rows: boolean;
   /** Shows idle shells at once, for a search that asked for one. */
   expandIdle?: boolean;
@@ -255,7 +256,6 @@ export function TmuxSessions({
   };
   const idle = rows ? sortedPanes.filter((p) => paneStatus(p) === "idle") : [];
   const listed = sortedPanes.filter((p) => !idle.includes(p));
-  const idleVisible = expandIdle || idleShown;
   return (
     <div className={cn("@container/list min-w-0", !rows && "mt-1 grid gap-2")}>
       {!rows && sessions.size > 0 && (
@@ -269,31 +269,34 @@ export function TmuxSessions({
         </div>
       )}
       {rows ? (
-        <div className="min-w-0 divide-y divide-border/60">
+        <div className="min-w-0">
           {listed.map(row)}
+          {expandIdle ? idle.map(row) : null}
           {idle.length > 0 && !expandIdle ? (
-            <button
-              type="button"
-              aria-expanded={idleShown}
-              onClick={() => showIdle(!idleShown)}
-              className="flex min-h-9 w-full items-center gap-2.5 px-4 text-left text-meta text-muted-foreground outline-hidden hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            >
-              <ChevronDownIcon
-                aria-hidden
-                className={cn("size-4 shrink-0", idleShown && "rotate-180")}
-              />
-              {idleShown
-                ? ko
-                  ? "대기 세션 숨기기"
-                  : "Hide idle sessions"
-                : ko
-                  ? `대기 세션 ${idle.length}개 보기`
-                  : idle.length === 1
-                    ? "Show 1 idle session"
-                    : `Show ${idle.length} idle sessions`}
-            </button>
+            <Collapsible open={idleShown} onOpenChange={showIdle}>
+              <CollapsibleTrigger className="flex min-h-9 w-full items-center gap-2.5 px-4 text-left text-muted-foreground outline-hidden hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                <ChevronDownIcon
+                  aria-hidden
+                  className={cn(
+                    "size-4 shrink-0 motion-safe:transition-transform",
+                    idleShown && "rotate-180",
+                  )}
+                />
+                <span className="text-meta">
+                  {idleShown
+                    ? ko
+                      ? "대기 세션 숨기기"
+                      : "Hide idle sessions"
+                    : ko
+                      ? `대기 세션 ${idle.length}개 보기`
+                      : idle.length === 1
+                        ? "Show 1 idle session"
+                        : `Show ${idle.length} idle sessions`}
+                </span>
+              </CollapsibleTrigger>
+              <CollapsiblePanel>{idle.map(row)}</CollapsiblePanel>
+            </Collapsible>
           ) : null}
-          {idleVisible ? idle.map(row) : null}
         </div>
       ) : (
         <div className="grid max-h-104 min-w-0 grid-cols-1 gap-2 overflow-y-auto @lg/list:grid-cols-2">

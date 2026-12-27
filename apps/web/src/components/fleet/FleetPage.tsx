@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { fleetView } from "./fleetDevices";
 import { configuredGraph } from "./configuredGraph";
@@ -17,11 +17,11 @@ import { useFleetHostMetrics } from "../../state/fleetHostMetrics";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { OpenWorkspaces } from "../../research/shell/OpenWorkspaces";
-import { Button } from "../ui/button";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "../ui/tabs";
 import { SidebarInset } from "../ui/sidebar";
-import { GitForkIcon, ServerIcon, SettingsIcon } from "~/components/solar";
+import { GitForkIcon, ServerIcon } from "~/components/solar";
 import { ConnectionCatalogUnreadableAlert } from "../desktop/ConnectionCatalogUnreadableNotice";
+import { FleetConnectionMenu } from "./FleetConnectionMenu";
 import { FleetGraphPanel } from "./FleetGraphPanel";
 import { FleetSummaryBar } from "./FleetSummaryBar";
 import { fleetHeatDemo } from "./fleetHeatDemo";
@@ -77,7 +77,7 @@ export function FleetPage() {
                 setPanel(String(value));
               }}
             >
-              <div className="@container mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-3">
+              <div className="@container mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
                 <TabsList aria-label={gt("Fleet")} className="w-fit">
                   <TabsTab value="ssh">
                     <ServerIcon className="hidden size-4 shrink-0 @min-[20rem]:block" aria-hidden />
@@ -91,17 +91,18 @@ export function FleetPage() {
                     {gt("Fleet graph")}
                   </TabsTab>
                 </TabsList>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="text-xs text-muted-foreground"
-                  render={<Link to="/settings/connections" />}
-                >
-                  <SettingsIcon className="size-3.5" aria-hidden />
-                  {ko ? "연결 설정" : "Connection settings"}
-                </Button>
+                <div className="ml-auto flex min-w-0 items-start gap-1">
+                  <FleetSummaryBar
+                    snapshot={snapshot}
+                    graph={graph}
+                    connections={connections}
+                    currentMachineId={currentMachineId}
+                    sshHosts={ssh.data}
+                    demo={demo !== null}
+                  />
+                  <FleetConnectionMenu ko={ko} onManage={openConnections} onAddSsh={addSsh} />
+                </div>
               </div>
-              <FleetSummaryBar snapshot={snapshot} />
               <TabsPanel value="ssh">
                 {panel === "ssh" ? (
                   <FleetExperiments

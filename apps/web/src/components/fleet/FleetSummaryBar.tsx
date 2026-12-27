@@ -1,20 +1,21 @@
 import { useAtomValue } from "@effect/atom-react";
 import { fleetSshConfigScopes, type FleetSnapshot } from "@ntpo/client-runtime/state/fleet";
-import type { DesktopTmuxPane } from "@ntpo/contracts";
 import { useResearchLocale } from "~/research/i18n";
 import { fleetPageEnvironmentsAtom } from "~/state/fleet";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { cn } from "../../lib/utils";
 import { ClaudeAI, OpenAI } from "../Icons";
-import {
-  paneIsWorking,
-  paneNeedsAttention,
-  readablePanes,
-  useDeviceTasks,
-  type DeviceSnapshot,
-} from "./deviceTasks";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { fleetConsoleTelemetryAtom } from "./fleetConsoleTelemetry";
 import { fleetHostRows, quotaRows, type FleetQuotaRow } from "./fleetTelemetry";
+import {
+  fleetActivePhases,
+  fleetPhaseSummary,
+  fleetPhaseTotals,
+  type FleetTopologyServer,
+  type FleetWorkPhase,
+} from "./fleetTopologyModel";
+import { useFleetTopology } from "./useFleetTopology";
 
 export function summaryQuotas(
   rows: ReadonlyArray<FleetQuotaRow>,
@@ -32,19 +33,20 @@ export function summaryQuotas(
   return out;
 }
 
-/** Two aliases can reach the same server, so a pane counts once however many lists hold it. */
-export function summaryPaneCounts(devices: Iterable<DeviceSnapshot>) {
-  const panes = new Map<string, DesktopTmuxPane>();
-  for (const device of devices)
-    for (const pane of readablePanes(device) ?? [])
-      if (!panes.has(pane.key)) panes.set(pane.key, pane);
-  let attention = 0;
-  let working = 0;
-  for (const pane of panes.values()) {
-    if (paneNeedsAttention(pane)) attention++;
-    else if (paneIsWorking(pane)) working++;
-  }
-  return { attention, working };
+/** The weekly limit first, or the fullest one when the plan has none, then the fullest other. */
+export function summaryWindows(
+  windows: FleetQuotaRow["windows"],
+): ReadonlyArray<FleetQuotaRow["windows"][number]> {
+  const lead = windows.find(({ label }) => label === "Weekly") ?? windows[0];
+  if (lead === undefined) return [];
+  const other = windows.find((window) => window !== lead);
+  return other === undefined ? [lead] : [lead, other];
+}
+
+/** How many of the ten ticks are lit. Any use at all lights one. */
+export function quotaTicks(usedPercent: number): number {
+  const used = Math.min(100, Math.max(0, usedPercent));
+  return used === 0 ? 0 : Math.max(1, Math.round(used / 10));
 }
 
 export function formatQuotaWindowLabel(label: string, ko: boolean): string {
@@ -54,30 +56,117 @@ export function formatQuotaWindowLabel(label: string, ko: boolean): string {
   return label;
 }
 
-function quotaBarClass(peak: number): string {
-  if (peak >= 95) return "bg-heat-burning";
-  if (peak >= 80) return "bg-heat-hot";
-  if (peak >= 60) return "bg-heat-warm";
-  return "bg-muted-foreground/50";
+function quotaBarClass(percent: number): string {
+  if (percent >= 95) return "bg-heat-burning";
+  if (percent >= 80) return "bg-heat-hot";
+  if (percent >= 60) return "bg-heat-warm";
+  return "bg-muted-foreground";
 }
 
-function quotaToneClass(peak: number): string {
-  if (peak >= 95) return "text-heat-burning";
-  if (peak >= 80) return "text-heat-hot";
-  if (peak >= 60) return "text-heat-warm";
+function quotaToneClass(percent: number): string {
+  if (percent >= 95) return "text-heat-burning";
+  if (percent >= 80) return "text-heat-hot";
+  if (percent >= 60) return "text-heat-warm";
   return "text-muted-foreground";
 }
 
-export function FleetSummaryBar({ snapshot }: { readonly snapshot: FleetSnapshot }) {
+const TICKS = Array.from({ length: 10 }, (_, index) => index);
+
+function QuotaMeter({ quota, ko }: { readonly quota: FleetQuotaRow; readonly ko: boolean }) {
+  const Icon = quota.driver === "claudeAgent" ? ClaudeAI : OpenAI;
+  const windows = summaryWindows(quota.windows);
+  const lead = windows[0];
+  if (lead === undefined) return null;
+  const lit = quotaTicks(lead.usedPercent);
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+      <Icon className="size-3.5 shrink-0" aria-hidden />
+      <span className="font-medium text-foreground">{quota.label}</span>
+      <span aria-hidden className="hidden gap-0.5 @xs:inline-flex">
+        {TICKS.map((tick) => (
+          <span
+            key={tick}
+            className={cn(
+              "h-2.5 w-0.75 rounded-full",
+              tick < lit ? quotaBarClass(lead.usedPercent) : "bg-muted-foreground/25",
+            )}
+          />
+        ))}
+      </span>
+      {windows.map((window) => (
+        <span key={window.id} className={quotaToneClass(window.usedPercent)}>
+          {formatQuotaWindowLabel(window.label, ko)} {Math.round(window.usedPercent)}%
+        </span>
+      ))}
+    </span>
+  );
+}
+
+const PHASE_FILL: Record<FleetWorkPhase, string> = {
+  experiment: "bg-info",
+  iterating: "bg-success",
+  waiting: "bg-warning",
+  reporting: "bg-muted-foreground",
+};
+
+/** The mix of work across every server. How much waits or runs is counted by the filter tabs. */
+function PhaseStrip({
+  servers,
+  ko,
+}: {
+  readonly servers: ReadonlyArray<FleetTopologyServer>;
+  readonly ko: boolean;
+}) {
+  const totals = fleetPhaseTotals(servers);
+  const label = ko ? "작업 단계" : "Work phases";
+  const summary = fleetPhaseSummary(totals, ko);
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span aria-hidden className="text-muted-foreground">
+        {label}
+      </span>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <span
+              role="img"
+              aria-label={`${label}: ${summary}`}
+              tabIndex={0}
+              className="inline-flex h-4 w-20 items-center gap-0.5 rounded-sm outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            />
+          }
+        >
+          {fleetActivePhases(totals).map(({ phase, count }) => (
+            <span
+              key={phase}
+              data-phase={phase}
+              className={cn("h-1.5 min-w-1 basis-0 rounded-full", PHASE_FILL[phase])}
+              style={{ flexGrow: count }}
+            />
+          ))}
+        </TooltipTrigger>
+        <TooltipPopup>{summary}</TooltipPopup>
+      </Tooltip>
+    </span>
+  );
+}
+
+const DOT_GRID = {
+  backgroundImage:
+    "radial-gradient(circle, color-mix(in srgb, var(--border) 70%, transparent) 0.75px, transparent 1px)",
+  backgroundSize: "9px 9px",
+};
+
+/** Agent quotas and the mix of work, in one line beside the view tabs. */
+export function FleetSummaryBar({
+  snapshot,
+  ...topology
+}: { readonly snapshot: FleetSnapshot } & Parameters<typeof useFleetTopology>[0]) {
   const ko = useResearchLocale() === "ko";
-  const tasks = useDeviceTasks();
   const telemetry = useAtomValue(fleetConsoleTelemetryAtom);
   const environments = useAtomValue(fleetPageEnvironmentsAtom);
   const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
-
-  const tmux = summaryPaneCounts(tasks.devices.values());
-  const attentionCount = snapshot.totals.attention + tmux.attention;
-  const workingCount = snapshot.totals.running + tmux.working;
+  const { servers } = useFleetTopology(topology);
 
   const scopes = fleetSshConfigScopes(environments);
   const primaryScope = primaryEnvironmentId === null ? undefined : scopes.get(primaryEnvironmentId);
@@ -95,81 +184,21 @@ export function FleetSummaryBar({ snapshot }: { readonly snapshot: FleetSnapshot
     ),
     hidden: { routes: snapshot.hiddenRoutes, cloudAliases: snapshot.hiddenCloudAliases },
   });
-  const quotas = summaryQuotas(quotaRows(hostRows, 2), 2);
+  // Every window is kept here, so a busier one cannot push the weekly limit out.
+  const quotas = summaryQuotas(quotaRows(hostRows, Number.POSITIVE_INFINITY), 2);
+  const working = servers.some((server) => !server.isIdle);
+  if (quotas.length === 0 && !working) return null;
 
   return (
     <section
-      aria-label={ko ? "작업 요약" : "Work summary"}
-      className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-border/70 bg-card/60 px-3.5 py-2 text-xs tabular-nums"
+      aria-label={ko ? "사용량과 작업 단계" : "Usage and work phases"}
+      style={DOT_GRID}
+      className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg border border-border/70 px-3 py-1 text-meta tabular-nums"
     >
-      <div className="flex items-center gap-4">
-        <span
-          className={cn(
-            "inline-flex items-center gap-1.5 font-medium",
-            attentionCount > 0 ? "text-warning-foreground" : "text-muted-foreground",
-          )}
-        >
-          <span
-            aria-hidden
-            className={cn(
-              "size-2 rounded-full",
-              attentionCount > 0 ? "bg-warning" : "bg-muted-foreground/40",
-            )}
-          />
-          {ko ? "답변 대기" : "Waiting for reply"}
-          <span className="font-semibold text-foreground">{attentionCount}</span>
-        </span>
-        <span
-          className={cn(
-            "inline-flex items-center gap-1.5 font-medium",
-            workingCount > 0 ? "text-success-foreground" : "text-muted-foreground",
-          )}
-        >
-          <span
-            aria-hidden
-            className={cn(
-              "size-2 rounded-full",
-              workingCount > 0 ? "bg-success" : "bg-muted-foreground/40",
-            )}
-          />
-          {ko ? "작업 중" : "Working"}
-          <span className="font-semibold text-foreground">{workingCount}</span>
-        </span>
-      </div>
-
-      {quotas.length > 0 ? (
-        <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1">
-          {quotas.map((quota) => {
-            const Icon = quota.driver === "claudeAgent" ? ClaudeAI : OpenAI;
-            const summary = quota.windows
-              .map((w) => `${formatQuotaWindowLabel(w.label, ko)} ${Math.round(w.usedPercent)}%`)
-              .join(" · ");
-            const width = Math.min(100, Math.max(0, Math.round(quota.peak)));
-            return (
-              <span
-                key={quota.key}
-                className={cn("inline-flex items-center gap-1.5", quotaToneClass(quota.peak))}
-              >
-                <Icon className="size-3.5 shrink-0" aria-hidden />
-                <span className="font-medium text-foreground">{quota.label}</span>
-                <span>{summary}</span>
-                <span
-                  aria-hidden
-                  className="inline-flex h-1.5 w-10 overflow-hidden rounded-full bg-muted"
-                >
-                  <span
-                    className={cn(
-                      "h-full rounded-full transition-[width]",
-                      quotaBarClass(quota.peak),
-                    )}
-                    style={{ width: `${width}%` }}
-                  />
-                </span>
-              </span>
-            );
-          })}
-        </div>
-      ) : null}
+      {quotas.map((quota) => (
+        <QuotaMeter key={quota.key} quota={quota} ko={ko} />
+      ))}
+      {working ? <PhaseStrip servers={servers} ko={ko} /> : null}
     </section>
   );
 }

@@ -48,6 +48,14 @@ export function fleetPhaseSummary(counts: Record<FleetWorkPhase, number>, ko: bo
     .join(" · ");
 }
 
+/** The work of several servers, phase by phase. */
+export function fleetPhaseTotals(servers: ReadonlyArray<Pick<FleetTopologyServer, "phaseCounts">>) {
+  const totals = { waiting: 0, experiment: 0, iterating: 0, reporting: 0 };
+  for (const { phaseCounts } of servers)
+    for (const phase of PHASE_ORDER) totals[phase] += phaseCounts[phase];
+  return totals;
+}
+
 export interface FleetTopologyWorkItem {
   readonly id: string;
   readonly title: string;

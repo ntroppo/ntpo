@@ -6,38 +6,39 @@ import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 
 import { lastCheckedLabel, useHomeStudies, type HomeStudy } from "~/research/home/useHomeStudies";
 import { useOpenStudy } from "~/research/home/useOpenStudy";
-import { useResearchLocale, useResearchText } from "~/research/i18n";
+import { useResearchLocale } from "~/research/i18n";
 import { useProjects } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { fleetPageEnvironmentsAtom } from "~/state/fleet";
-import { ArrowRightIcon, EllipsisIcon, RefreshCwIcon } from "../solar";
+import { cn } from "../../lib/utils";
+import { ChevronDownIcon, RefreshCwIcon } from "../solar";
 import { Button } from "../ui/button";
 import { ToggleGroup, Toggle } from "../ui/toggle-group";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Input } from "../ui/input";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useRegisteredSshHosts } from "~/state/registeredSshHosts";
 
-import {
-  paneIsWorking,
-  paneNeedsAttention,
-  paneStatus,
-  readablePanes,
-  useDeviceTasks,
-} from "./deviceTasks";
+import { paneStatus, readablePanes, useDeviceTasks } from "./deviceTasks";
 import { isConfigHost } from "./configuredGraph";
 import { configuredAliases } from "./fleetDevices";
+import { FleetAttentionTray, FleetDecisionList } from "./FleetAttentionTray";
 import { FleetRunRow } from "./FleetRunRow";
 import { FleetServerCard } from "./FleetServerCard";
 import type { FleetConnection } from "./fleetConnection";
-import { buildFleetTopology } from "./fleetTopologyModel";
 import {
-  groupFleetExperiments,
-  hasSsh,
-  isRunning,
-  needsAttention,
-  pendingDecision,
-} from "./groupFleetExperiments";
+  fleetAttentionItems,
+  fleetServerGroup,
+  fleetWorkingCount,
+  WORK_FILTERS,
+  type FleetWorkFilter,
+} from "./fleetServerList";
+import { buildFleetTopology } from "./fleetTopologyModel";
+import { groupFleetExperiments, hasSsh, pendingDecision } from "./groupFleetExperiments";
+
+const GROUP_LABEL = "text-meta text-muted-foreground tabular-nums";
+const GROUP_HEADING = "border-t border-border px-1 py-2.5";
 
 type Props = {
   snapshot: FleetSnapshot;
@@ -60,7 +61,8 @@ export function FleetExperiments({
   const primary = usePrimaryEnvironmentId();
   const { lastComplete, entries, loading, initialLoading, failures, refresh } =
     useHomeStudies(projects);
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useState<FleetWorkFilter>("all");
+  const [idleChoice, setIdleChoice] = useState<boolean | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const configured = useRegisteredSshHosts(environments.flatMap((e) => e.sshAliases));
   const local = configuredAliases(configured.data);
@@ -75,7 +77,6 @@ export function FleetExperiments({
     }).map((server) => [server.id, server]),
   );
   const ko = useResearchLocale() === "ko";
-  const { studyQuestionKind } = useResearchText();
   const open = useOpenStudy(useNewThreadHandler());
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState(false);
@@ -94,39 +95,36 @@ export function FleetExperiments({
 
   const needle = query.trim().toLowerCase();
   const matches = (value: string) => value.toLowerCase().includes(needle);
+  // The alias a sidebar row opened, until the search changes.
+  const opened = initialAlias && query === initialAlias ? initialAlias : null;
   // Decisions can precede placement, including a follow-up after an earlier run.
-  const decisions =
-    (filter === "all" || filter === "attention") && !(initialAlias && query === initialAlias)
-      ? entries
-          .flatMap((study) => {
-            const question = pendingDecision(study);
-            if (
-              !question ||
-              ![
-                study.project.title,
-                study.state.study?.hypothesis ?? "",
-                question.question ?? "",
-              ].some(matches)
-            )
-              return [];
-            return [{ study, question }];
-          })
-          .sort(
-            (a, b) =>
-              a.study.project.title.localeCompare(b.study.project.title) ||
-              a.question.id.localeCompare(b.question.id),
+  const decisions = opened
+    ? []
+    : entries
+        .flatMap((study) => {
+          const question = pendingDecision(study);
+          if (
+            !question ||
+            ![
+              study.project.title,
+              study.state.study?.hypothesis ?? "",
+              question.question ?? "",
+            ].some(matches)
           )
-      : [];
-  const visible = hosts.flatMap((host) => {
-    if (initialAlias && query === initialAlias && !host.localAliases.has(initialAlias)) return [];
+            return [];
+          return [{ study, question }];
+        })
+        .sort(
+          (a, b) =>
+            a.study.project.title.localeCompare(b.study.project.title) ||
+            a.question.id.localeCompare(b.question.id),
+        );
+  // What the search leaves of each server, before the filter. The tabs count it.
+  const found = hosts.flatMap((host) => {
+    if (opened && !host.localAliases.has(opened)) return [];
     const matchHost = [host.label, host.via ?? "", ...host.aliases].some(matches);
-    const paneFilter = (pane: DesktopTmuxPane) => {
-      if (filter === "attention" && !paneNeedsAttention(pane)) return false;
-      if (filter === "working" && !paneIsWorking(pane)) return false;
-      return (
-        matchHost || matches(pane.name) || matches(pane.command) || matches(pane.preview ?? "")
-      );
-    };
+    const matchPane = (pane: DesktopTmuxPane) =>
+      matchHost || matches(pane.name) || matches(pane.command) || matches(pane.preview ?? "");
     const routes = [...host.localAliases].filter((alias) => local.has(alias));
     const listed = (alias: string) => readablePanes(tasks.devices.get(alias));
     // Every route reaches the same server, so one that was already read speaks for it.
@@ -134,137 +132,108 @@ export function FleetExperiments({
       initialAlias && routes.includes(initialAlias)
         ? initialAlias
         : (routes.find((route) => listed(route) !== null) ?? routes[0]);
-    const devicePanes = (alias === undefined ? null : listed(alias))?.filter(paneFilter) ?? [];
-    const hasTerminals = devicePanes.length > 0;
-    const experiments = host.experiments.filter((exp) => {
-      if (filter === "attention" && !needsAttention(exp)) return false;
-      if (filter === "working" && !isRunning(exp)) return false;
-      return (
+    const panes = (alias === undefined ? null : listed(alias))?.filter(matchPane) ?? [];
+    const experiments = host.experiments.filter(
+      (exp) =>
         matchHost ||
         [
           exp.study.project.title,
           exp.study.state.study?.hypothesis ?? "",
           exp.run.runId ?? "",
           exp.run.conditionLabel,
-        ].some(matches)
-      );
-    });
-    const threads = host.threads.filter((t) => {
-      if (filter === "attention" && t.state !== "attention") return false;
-      if (filter === "working" && t.state !== "running") return false;
-      return matchHost || matches(t.title);
-    });
-    if (!hasTerminals && !threads.length && !experiments.length && (!matchHost || filter !== "all"))
-      return [];
-    const hostNeedsAttention =
-      devicePanes.some(paneNeedsAttention) ||
-      experiments.some(needsAttention) ||
-      threads.some((t) => t.state === "attention");
-    const hostWorking =
-      devicePanes.some(paneIsWorking) ||
-      experiments.some(isRunning) ||
-      threads.some((t) => t.state === "running");
+        ].some(matches),
+    );
+    const threads = host.threads.filter((thread) => matchHost || matches(thread.title));
+    if (!matchHost && !panes.length && !experiments.length && !threads.length) return [];
+    const savedState = connections.get(host.id)?.state ?? "unknown";
     return [
       {
         ...host,
+        alias,
+        panes,
         experiments,
         threads,
-        paneFilter,
-        alias,
+        matchPane,
+        savedState,
         // A search for the shell itself shows it; one for its server keeps idle shells folded.
-        expandIdle:
-          needle.length > 0 && !matchHost && devicePanes.some((p) => paneStatus(p) === "idle"),
-        hasTerminals,
-        hostNeedsAttention,
-        hostWorking,
+        expandIdle: needle.length > 0 && !matchHost && panes.some((p) => paneStatus(p) === "idle"),
+        // The search narrows the rows, not what the server is doing.
+        group: fleetServerGroup({
+          work: host,
+          savedState,
+          device: alias === undefined ? undefined : tasks.devices.get(alias),
+          readsPanes: alias !== undefined && window.desktopBridge?.readTmux !== undefined,
+        }),
       },
     ];
   });
-  // Devices needing reply/approval come first, then working devices, then idle devices.
-  const hostRank = (host: (typeof visible)[number]) =>
-    host.hostNeedsAttention
-      ? 0
-      : host.hostWorking || host.hasTerminals || host.experiments.length || host.threads.length
-        ? 1
-        : 2;
-  visible.sort((a, b) => hostRank(a) - hostRank(b));
-  const experiments = visible.flatMap((h) => h.experiments);
-  const waiting = experiments.filter(
-    ({ run }) => run.status === "queued" || run.status === "cancel_requested",
-  ).length;
-  const attention = experiments.filter(needsAttention).length + decisions.length;
-  const empty = !visible.length && !decisions.length;
-  const more = ko ? "장비 더보기" : "More device options";
+  // The graph's order depends on names alone, so a server never moves because its work changed.
+  const position = new Map([...servers.keys()].map((id, index) => [id, index]));
+  found.sort((a, b) => (position.get(a.id) ?? 0) - (position.get(b.id) ?? 0));
+  const attention = fleetAttentionItems(decisions, found);
+  const keep = WORK_FILTERS[filter];
+  const visible = found.flatMap((host) => {
+    if (filter === "all") return [host];
+    const experiments = host.experiments.filter(keep.run);
+    const threads = host.threads.filter(keep.thread);
+    const panes = host.panes.filter(keep.pane);
+    return experiments.length || threads.length || panes.length
+      ? [{ ...host, experiments, threads, panes }]
+      : [];
+  });
+  const active = visible.filter((host) => host.group === "active");
+  const unchecked = visible.filter((host) => host.group === "check");
+  const idle = visible.filter((host) => host.group === "idle");
+  const idleOpen = needle.length > 0 || (idleChoice ?? active.length === 0);
+  const empty = !visible.length && (filter === "working" || !decisions.length);
   const refreshLabel = ko ? "새로고침" : "Refresh";
   const filterLabel = ko ? "작업 필터" : "Filter tasks";
   const options = [
-    { value: "all", label: ko ? "전체" : "All" },
-    { value: "attention", label: ko ? "답변 대기" : "Waiting for reply" },
-    { value: "working", label: ko ? "작업 중" : "Working" },
-  ];
+    { value: "all", label: ko ? "전체" : "All", count: 0 },
+    {
+      value: "attention",
+      label: ko ? "확인 필요" : "Needs attention",
+      count: attention.length,
+    },
+    { value: "working", label: ko ? "작업 중" : "Working", count: fleetWorkingCount(found) },
+  ] as const;
+  const serverRow = (host: (typeof visible)[number]) => (
+    <FleetServerCard
+      key={host.id}
+      host={host}
+      alias={host.alias}
+      savedState={host.savedState}
+      phaseCounts={servers.get(host.id)?.phaseCounts}
+      paneFilter={(pane) => host.matchPane(pane) && keep.pane(pane)}
+      expandIdle={host.expandIdle}
+      onSettings={() => {
+        if (isConfigHost(host) && onAddSsh) onAddSsh(host.label);
+        else onManage();
+      }}
+      ko={ko}
+    >
+      {host.experiments.map((experiment) => {
+        const { project } = experiment.study;
+        return (
+          <FleetRunRow
+            key={JSON.stringify([project.environmentId, project.id, experiment.run.runId])}
+            experiment={experiment}
+            ko={ko}
+            showOutput={filter === "all"}
+            opening={opening}
+            onOpen={(study, runId) => void visit(study, runId)}
+          />
+        );
+      })}
+    </FleetServerCard>
+  );
+  const idleLabel = `${ko ? "작업 없음" : "No work"} ${idle.length}`;
   return (
     <section
       className="@container flex min-w-0 flex-col gap-3"
       aria-label={ko ? "장비별 작업" : "Tasks by machine"}
     >
-      <header className="flex min-h-10 items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-          <h2 className="text-base font-semibold">{ko ? "장비별 작업" : "Tasks by machine"}</h2>
-          {(experiments.length > 0 || attention > 0) && (
-            <p className="mt-0.5 flex flex-wrap gap-x-3 text-meta text-muted-foreground tabular-nums">
-              <span>
-                {ko ? "실험 중" : "Experiments running"} {experiments.filter(isRunning).length}
-              </span>
-              {!!waiting && (
-                <span>
-                  {ko ? "대기" : "Waiting"} {waiting}
-                </span>
-              )}
-              <span>
-                {ko ? "확인 필요" : "Needs attention"} {attention}
-              </span>
-            </p>
-          )}
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <Button
-            size="icon-sm"
-            variant="ghost-muted"
-            aria-label={refreshLabel}
-            aria-busy={loading}
-            disabled={loading}
-            onClick={() => {
-              refresh();
-              if (initialAlias && local.has(initialAlias) && query === initialAlias)
-                void tasks.refresh(initialAlias);
-              if (window.desktopBridge?.discoverSshHosts) configured.refresh();
-            }}
-          >
-            <RefreshCwIcon
-              aria-hidden
-              className={loading ? "size-3.5 motion-safe:animate-spin" : "size-3.5"}
-            />
-          </Button>
-          <Menu>
-            <MenuTrigger render={<Button size="icon-sm" variant="ghost-muted" aria-label={more} />}>
-              <EllipsisIcon aria-hidden />
-            </MenuTrigger>
-            <MenuPopup align="end">
-              <MenuItem onClick={onManage}>{ko ? "연결 관리" : "Connections"}</MenuItem>
-              {onAddSsh && (
-                <MenuItem onClick={() => onAddSsh()}>{ko ? "기기 추가" : "Add device"}</MenuItem>
-              )}
-            </MenuPopup>
-          </Menu>
-        </div>
-      </header>
-      {configured.error && (
-        <p role="alert" className="text-xs text-warning">
-          {ko
-            ? "SSH 설정을 읽지 못했어요. 새로고침해 주세요."
-            : "Cannot read SSH config. Refresh to try again."}
-        </p>
-      )}
+      <h2 className="sr-only">{ko ? "장비별 작업" : "Tasks by machine"}</h2>
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-32 flex-1">
           <Input
@@ -277,31 +246,67 @@ export function FleetExperiments({
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
-        <div className="hidden @min-[54rem]:block">
+        <div className="hidden @3xl:block">
           <ToggleGroup
             aria-label={filterLabel}
             value={[filter]}
             onValueChange={([value]) => {
-              if (value) setFilter(value);
+              const next = options.find((option) => option.value === value);
+              if (next) setFilter(next.value);
             }}
           >
             {options.map((option) => (
               <Toggle key={option.value} value={option.value}>
                 {option.label}
+                {option.count > 0 ? <span className="tabular-nums"> {option.count}</span> : null}
               </Toggle>
             ))}
           </ToggleGroup>
         </div>
-        <div className="max-w-full @min-[54rem]:hidden">
+        <div className="max-w-full @3xl:hidden">
           <ChoiceSelect
             inline
             aria-label={filterLabel}
-            options={options}
+            options={options.map(({ value, label, count }) => ({
+              value,
+              label: count > 0 ? `${label} ${count}` : label,
+            }))}
             value={filter}
             onValueChange={setFilter}
           />
         </div>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size="icon-sm"
+                variant="ghost-muted"
+                aria-label={refreshLabel}
+                aria-busy={loading}
+                disabled={loading}
+                onClick={() => {
+                  refresh();
+                  if (opened && local.has(opened)) void tasks.refresh(opened);
+                  if (window.desktopBridge?.discoverSshHosts) configured.refresh();
+                }}
+              />
+            }
+          >
+            <RefreshCwIcon
+              aria-hidden
+              className={loading ? "size-3.5 motion-safe:animate-spin" : "size-3.5"}
+            />
+          </TooltipTrigger>
+          <TooltipPopup>{refreshLabel}</TooltipPopup>
+        </Tooltip>
       </div>
+      {configured.error && (
+        <p role="alert" className="text-xs text-warning">
+          {ko
+            ? "SSH 설정을 읽지 못했어요. 새로고침해 주세요."
+            : "Cannot read SSH config. Refresh to try again."}
+        </p>
+      )}
       {failures > 0 ? (
         <p className="text-xs text-warning" role="alert">
           {ko
@@ -321,84 +326,65 @@ export function FleetExperiments({
             : "Could not open this study. Check the project connection."}
         </p>
       ) : null}
-      <div className="flex flex-col gap-3">
-        {visible.map((host) => (
-          <FleetServerCard
-            key={host.id}
-            host={host}
-            alias={host.alias}
-            savedState={connections.get(host.id)?.state ?? "unknown"}
-            phaseCounts={servers.get(host.id)?.phaseCounts}
-            paneFilter={host.paneFilter}
-            expandIdle={host.expandIdle}
-            onSettings={() => {
-              if (isConfigHost(host) && onAddSsh) onAddSsh(host.label);
-              else onManage();
-            }}
+      {filter === "all" ? (
+        <FleetAttentionTray
+          items={attention}
+          connections={connections}
+          ko={ko}
+          opening={opening}
+          onOpenStudy={(study, runId) => void visit(study, runId)}
+          onShowAll={() => setFilter("attention")}
+        />
+      ) : null}
+      <div className="flex flex-col">
+        {filter === "attention" ? (
+          <FleetDecisionList
+            decisions={decisions}
             ko={ko}
-          >
-            {host.experiments.map((experiment) => {
-              const { project } = experiment.study;
-              return (
-                <FleetRunRow
-                  key={JSON.stringify([project.environmentId, project.id, experiment.run.runId])}
-                  experiment={experiment}
-                  ko={ko}
-                  showOutput={filter === "all"}
-                  opening={opening}
-                  onOpen={(study, runId) => void visit(study, runId)}
-                />
-              );
-            })}
-          </FleetServerCard>
-        ))}
-        {!!decisions.length && (
-          <section
-            aria-label={ko ? "결정 대기" : "Pending decisions"}
-            className="divide-y divide-border/60 overflow-hidden rounded-xl border border-border bg-card"
-          >
-            <h3 className="px-4 py-3 text-sm font-semibold">
-              {ko ? "결정 대기" : "Pending decisions"}
+            opening={opening}
+            onOpenStudy={(study) => void visit(study)}
+          />
+        ) : null}
+        {/* One list with keys, so a server keeps its open log when it moves between groups. */}
+        {[
+          ...active.map(serverRow),
+          unchecked.length > 0 ? (
+            <h3 key="unchecked" className={GROUP_HEADING}>
+              <span className={GROUP_LABEL}>
+                {ko ? "연결 확인 필요" : "Connection to check"} {unchecked.length}
+              </span>
             </h3>
-            {decisions.map(({ study, question }) => (
-              <div
-                key={JSON.stringify([
-                  study.project.environmentId,
-                  study.project.id,
-                  study.state.study?.studyId,
-                ])}
-                className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5"
-              >
-                <div className="min-w-40 flex-1 wrap-anywhere">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                    <span className="flex items-center gap-1.5 font-medium text-foreground">
-                      <span className="size-1.5 rounded-full bg-warning" aria-hidden />
-                      {question.kind === "plan_approval"
-                        ? ko
-                          ? "승인 대기"
-                          : "Awaiting approval"
-                        : studyQuestionKind[question.kind]}
-                    </span>
-                    {study.project.title}
-                  </div>
-                  <p className="mt-1 text-sm break-keep">
-                    {question.question || study.state.study?.hypothesis}
-                  </p>
-                </div>
-                <Button
-                  size="compact"
-                  variant="ghost-muted"
-                  aria-label={(ko ? "작업 열기 " : "Open study ") + study.project.title}
-                  disabled={opening}
-                  onClick={() => void visit(study)}
+          ) : null,
+          ...unchecked.map(serverRow),
+        ]}
+        {idle.length > 0 ? (
+          <Collapsible open={idleOpen} onOpenChange={setIdleChoice}>
+            {needle ? (
+              <h3 className={GROUP_HEADING}>
+                <span className={GROUP_LABEL}>{idleLabel}</span>
+              </h3>
+            ) : (
+              <h3>
+                <CollapsibleTrigger
+                  className={cn(
+                    GROUP_HEADING,
+                    "flex w-full items-center gap-2 text-left outline-hidden hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                  )}
                 >
-                  {ko ? "작업 열기" : "Open study"}
-                  <ArrowRightIcon className="size-3.5" />
-                </Button>
-              </div>
-            ))}
-          </section>
-        )}
+                  <ChevronDownIcon
+                    aria-hidden
+                    className={cn(
+                      "size-4 shrink-0 text-muted-foreground motion-safe:transition-transform",
+                      idleOpen && "rotate-180",
+                    )}
+                  />
+                  <span className={GROUP_LABEL}>{idleLabel}</span>
+                </CollapsibleTrigger>
+              </h3>
+            )}
+            <CollapsiblePanel>{idle.map(serverRow)}</CollapsiblePanel>
+          </Collapsible>
+        ) : null}
         {empty ? (
           <div className="flex flex-wrap items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
             <span role="status">

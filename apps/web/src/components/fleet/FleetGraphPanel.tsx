@@ -20,7 +20,7 @@ import { fleetUncountedMachines } from "./fleetCount";
 import { FleetLiveTopology } from "./FleetLiveTopology";
 import { FleetServerWork } from "./FleetServerWork";
 import { ConfiguredSshHost } from "./FleetTmux";
-import { fleetPhaseSummary } from "./fleetTopologyModel";
+import { fleetPhaseSummary, fleetPhaseTotals } from "./fleetTopologyModel";
 import { FleetUncountedHosts } from "./FleetUncountedHosts";
 import { useFleetTopology } from "./useFleetTopology";
 
@@ -103,15 +103,7 @@ export function FleetGraphPanel({
   const uncounted = fleetUncountedMachines(snapshot.machines, connections);
   const empty = !loading && listed.length === 0 && uncounted.length === 0;
 
-  const phases = { waiting: 0, experiment: 0, iterating: 0, reporting: 0 };
-  for (const { phaseCounts } of topology) {
-    phases.waiting += phaseCounts.waiting;
-    phases.experiment += phaseCounts.experiment;
-    phases.iterating += phaseCounts.iterating;
-    phases.reporting += phaseCounts.reporting;
-  }
-
-  const summary = fleetPhaseSummary(phases, ko);
+  const summary = fleetPhaseSummary(fleetPhaseTotals(topology), ko);
 
   return (
     <div className="flex flex-col gap-6">
