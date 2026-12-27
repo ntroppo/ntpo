@@ -9,14 +9,14 @@ import {
   serializeSafeSvg,
 } from "~/components/chat/markdownSvgModel";
 import {
-  buildDecisionFlowNodes,
-  decisionDateText,
-  decisionFlowSummaryText,
-  decisionVerdictLabel,
-  describeDecisionOutcome,
-  summarizeDecisionFlow,
-} from "../memory/decisionFlowModel";
-import type { ExperimentMemoryEntry } from "../memory/experimentMemoryModel";
+  type ExperimentLogNode,
+  experimentDateText,
+  experimentLogSummaryText,
+  experimentLogTimelineLabel,
+  experimentVerdictLabel,
+  describeExperimentOutcome,
+  summarizeExperimentLog,
+} from "../memory/experimentLogTimeline";
 import type { PinnedVisualItem } from "../study/pinnedVisualsStore";
 import {
   type RunCompareMatrix,
@@ -143,41 +143,37 @@ export function pinnedVisualsHtml(items: ReadonlyArray<PinnedVisualItem>, ko: bo
 }
 
 /** Server names stay out: the report is a file people pass on. */
-export function decisionFlowHtml(
-  entries: ReadonlyArray<ExperimentMemoryEntry>,
+export function experimentLogTimelineHtml(
+  timeline: ReadonlyArray<ExperimentLogNode>,
   ko: boolean,
 ): string {
-  if (entries.length === 0) return "";
-  const steps = buildDecisionFlowNodes(entries)
+  if (timeline.length === 0) return "";
+  const steps = timeline
     .map((node) => {
       const segment = (label: string, text: string | null, tone = "") =>
         text ? [`<span${tone}><span class="label">${label}</span> ${escapeHtml(text)}</span>`] : [];
       const chain = [
         ...segment(ko ? "결정" : "Decision", node.decision),
         ...segment(ko ? "실행" : "Action", node.action),
-        ...segment(ko ? "결과" : "Outcome", node.outcome ?? node.note, ' class="outcome"'),
+        ...segment(ko ? "결과" : "Outcome", node.outcome, ' class="outcome"'),
       ].join(" → ");
       const verdict = [
-        decisionVerdictLabel(node.verdict, ko),
+        experimentVerdictLabel(node.verdict, ko),
         ...(node.doNotRetry ? [ko ? "재시도 금지" : "Do not retry"] : []),
       ].join(" · ");
-      const date = decisionDateText(node.createdAt, ko);
+      const date = experimentDateText(node.createdAt, ko);
       return [
         `<li class="${node.verdict}">`,
         `<p>#${node.step} <strong>${escapeHtml(node.title)}</strong> <span class="verdict">${verdict}</span>`,
         date ? ` <time class="meta">${escapeHtml(date)}</time></p>` : "</p>",
         `<p>${chain}</p>`,
         node.action && !node.outcome
-          ? `<p class="meta">${escapeHtml(describeDecisionOutcome(node, ko))}</p>`
+          ? `<p class="meta">${escapeHtml(describeExperimentOutcome(node, ko))}</p>`
           : "",
-        node.outcome
-          ? segment(ko ? "메모" : "Note", node.note)
-              .map((n) => `<p>${n}</p>`)
-              .join("")
-          : "",
+        ...segment(ko ? "메모" : "Note", node.note).map((note) => `<p>${note}</p>`),
         "</li>",
       ].join("");
     })
     .join("");
-  return `<section class="flow"><h2>${ko ? "결정 흐름" : "Decision flow"}</h2><p class="meta">${decisionFlowSummaryText(summarizeDecisionFlow(entries), ko)}</p><ol>${steps}</ol></section>`;
+  return `<section class="flow"><h2>${experimentLogTimelineLabel(ko)}</h2><p class="meta">${experimentLogSummaryText(summarizeExperimentLog(timeline), ko)}</p><ol>${steps}</ol></section>`;
 }

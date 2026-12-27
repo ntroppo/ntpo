@@ -4,6 +4,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
+import { setResearchLocale } from "../i18n";
 import { captureBoard } from "../shell/researchBoard.testkit";
 import { experimentMemoryScope } from "./experimentMemory.testkit";
 import type { ExperimentMemoryEntry } from "./experimentMemoryModel";
@@ -53,9 +54,9 @@ it("lists one project's memories and narrows them by verdict and search", async 
   await expect.element(screen.getByText("조건에 맞는 기록이 없어요.")).toBeVisible();
 });
 
-it("reads the records as a decision flow, oldest first, narrowed by the verdict filter", async () => {
+it("reads the records oldest first and keeps project numbers through filtering and search", async () => {
   using _memory = experimentMemoryScope();
-  // The store stamps the current time, so the flow's order needs entries with their own.
+  // The store stamps the current time, so the timeline's order needs entries with their own.
   useExperimentMemoryStore.setState({
     entries: [hold, failure, success].map((entry, index) => ({
       id: entry.title,
@@ -71,8 +72,8 @@ it("reads the records as a decision flow, oldest first, narrowed by the verdict 
   await using screen = await render(
     <ExperimentMemoryTimeline projectKey="mine" onUseInChat={use} />,
   );
-  await screen.getByRole("button", { name: "결정 흐름" }).click();
-  const steps = screen.getByRole("list", { name: "결정 흐름" }).getByRole("listitem");
+  await screen.getByRole("button", { name: "시간순", exact: true }).click();
+  const steps = screen.getByRole("list", { name: "실험 기록 시간순" }).getByRole("listitem");
   await expect
     .element(screen.getByText("총 시도 3건 · 개선 1건 · 실패 기록 1건 · 보류 1건"))
     .toBeVisible();
@@ -91,21 +92,36 @@ it("reads the records as a decision flow, oldest first, narrowed by the verdict 
   await expect.element(steps.nth(1).getByText(/512 → 메모리/)).not.toBeInTheDocument();
   await expect.element(steps.nth(1).getByText("256을 넘기지 않기")).toBeVisible();
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(360);
-  await captureBoard("decision-flow-360");
+  await captureBoard("experiment-log-timeline-360");
 
   await screen.getByRole("button", { name: `채팅에 넣기: ${failure.title}` }).click();
   expect(use).toHaveBeenCalledExactlyOnceWith(
     expect.stringContaining("[실패 · 재시도 금지] 배치 크기 512"),
   );
 
+  const search = screen.getByRole("searchbox", { name: "실험 기록 검색" });
+  await search.fill(hold.title);
+  expect(headings()).toEqual([hold.title]);
+  await expect.element(steps.nth(0)).toMatchTextContent(/^#3/);
+
+  await search.fill("");
   await screen.getByRole("button", { name: "실패 기록", exact: true }).click();
   await expect
     .element(screen.getByText("총 시도 1건 · 개선 0건 · 실패 기록 1건 · 보류 0건"))
     .toBeVisible();
   expect(headings()).toEqual([failure.title]);
+  await expect.element(steps.nth(0)).toMatchTextContent(/^#2/);
 
   await screen.getByRole("button", { name: "목록" }).click();
   await expect.element(screen.getByText("실패 · 재시도 금지")).toBeVisible();
+});
+
+it("labels the timeline toggle and list in English", async () => {
+  using _memory = experimentMemoryScope([success]);
+  setResearchLocale("en");
+  await using screen = await render(<ExperimentMemoryTimeline projectKey="mine" />);
+  await screen.getByRole("button", { name: "Timeline", exact: true }).click();
+  await expect.element(screen.getByRole("list", { name: "Experiment log timeline" })).toBeVisible();
 });
 
 it("adds a record, changes its retry rule and deletes it after confirming", async () => {
@@ -139,7 +155,7 @@ it("counts a title-only record as on hold, not as an improvement", async () => {
   await screen.getByRole("button", { name: "기록 추가" }).click();
   await screen.getByRole("textbox", { name: "제목" }).fill("라벨 스무딩");
   await screen.getByRole("button", { name: "저장", exact: true }).click();
-  await screen.getByRole("button", { name: "결정 흐름" }).click();
+  await screen.getByRole("button", { name: "시간순", exact: true }).click();
   await expect
     .element(screen.getByText("총 시도 1건 · 개선 0건 · 실패 기록 0건 · 보류 1건"))
     .toBeVisible();
@@ -150,8 +166,8 @@ it("keeps a note apart from the outcome while the result is still missing", asyn
     { title: "학습률 예열", verdict: "hold", change: "warmup 500", lesson: "로그 먼저 보기" },
   ]);
   await using screen = await render(<ExperimentMemoryTimeline projectKey="mine" />);
-  await screen.getByRole("button", { name: "결정 흐름" }).click();
-  const step = screen.getByRole("list", { name: "결정 흐름" }).getByRole("listitem");
+  await screen.getByRole("button", { name: "시간순", exact: true }).click();
+  const step = screen.getByRole("list", { name: "실험 기록 시간순" }).getByRole("listitem");
   await expect.element(step.getByText("warmup 500 (결과 기록 대기)")).toBeVisible();
   await expect.element(step.getByText("로그 먼저 보기", { exact: true })).toBeVisible();
   await expect.element(step.getByText("메모", { exact: true })).toBeVisible();

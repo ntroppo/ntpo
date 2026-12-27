@@ -33,7 +33,7 @@ const FILTERS: ReadonlyArray<{
 
 const VIEWS = [
   { value: "list", ko: "목록", en: "List" },
-  { value: "flow", ko: "결정 흐름", en: "Decision flow" },
+  { value: "timeline", ko: "시간순", en: "Timeline" },
 ] as const;
 
 function matches(entry: ExperimentMemoryEntry, query: string): boolean {
@@ -110,9 +110,13 @@ export function ExperimentMemoryTimeline({
   if (!shown && entries.length === 0) return null;
 
   const query = search.trim().toLowerCase();
-  const visible = entries.filter(
-    (entry) => (filter === "all" || entry.verdict === filter) && (!query || matches(entry, query)),
-  );
+  const visible =
+    filter === "all" && !query
+      ? entries
+      : entries.filter(
+          (entry) =>
+            (filter === "all" || entry.verdict === filter) && (!query || matches(entry, query)),
+        );
   const insert = onUseInChat ?? insertIntoComposer;
   const heading = ko ? "실험 기록" : "Experiment log";
 
@@ -221,8 +225,8 @@ export function ExperimentMemoryTimeline({
             <p role="status" className="py-2 text-sm text-muted-foreground">
               {ko ? "조건에 맞는 기록이 없어요." : "No memories match."}
             </p>
-          ) : view === "flow" ? (
-            <DecisionFlowView entries={visible} ko={ko} onUseInChat={insert} />
+          ) : view === "timeline" ? (
+            <DecisionFlowView entries={visible} allEntries={entries} ko={ko} onUseInChat={insert} />
           ) : (
             <ol className="divide-y divide-border/60">
               {visible.map((entry) => (

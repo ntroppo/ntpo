@@ -3,14 +3,15 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 import {
-  buildDecisionFlowNodes,
-  type DecisionFlowNode,
-  decisionDateText,
-  decisionFlowSummaryText,
-  decisionVerdictLabel,
-  describeDecisionOutcome,
-  summarizeDecisionFlow,
-} from "./decisionFlowModel";
+  buildExperimentLogTimeline,
+  type ExperimentLogNode,
+  experimentDateText,
+  experimentLogSummaryText,
+  experimentLogTimelineLabel,
+  experimentVerdictLabel,
+  describeExperimentOutcome,
+  summarizeExperimentLog,
+} from "./experimentLogTimeline";
 import {
   type ExperimentMemoryEntry,
   formatExperimentMemoryPromptBlock,
@@ -35,12 +36,12 @@ function DecisionStep({
   ko,
   onUse,
 }: {
-  readonly node: DecisionFlowNode;
+  readonly node: ExperimentLogNode;
   readonly ko: boolean;
   readonly onUse?: (() => void) | undefined;
 }) {
   const tone = TONES[node.verdict];
-  const date = decisionDateText(node.createdAt, ko);
+  const date = experimentDateText(node.createdAt, ko);
   const useLabel = ko ? "채팅에 넣기" : "Use in chat";
   const segments = [
     { label: ko ? "결정" : "Decision", text: node.decision, tone: "" },
@@ -59,7 +60,7 @@ function DecisionStep({
           <span className="text-meta text-muted-foreground tabular-nums">#{node.step}</span>
           <h5 className="min-w-0 text-base font-medium wrap-anywhere">{node.title}</h5>
           <span className={cn("rounded-sm px-1.5 text-xs font-medium", tone.pill)}>
-            {decisionVerdictLabel(node.verdict, ko)}
+            {experimentVerdictLabel(node.verdict, ko)}
           </span>
           {node.doNotRetry ? (
             <span className="text-meta font-medium text-destructive-foreground">
@@ -92,7 +93,7 @@ function DecisionStep({
         {/* With both recorded, the row above already reads as action → outcome. */}
         {node.action && !node.outcome ? (
           <p className="text-sm wrap-anywhere text-muted-foreground">
-            {describeDecisionOutcome(node, ko)}
+            {describeExperimentOutcome(node, ko)}
           </p>
         ) : null}
         {node.note ? (
@@ -119,23 +120,25 @@ function DecisionStep({
   );
 }
 
-/** Reads one project's records as a chain, oldest decision first. */
 export function DecisionFlowView({
   entries,
+  allEntries,
   ko,
   onUseInChat,
 }: {
   readonly entries: ReadonlyArray<ExperimentMemoryEntry>;
+  readonly allEntries: ReadonlyArray<ExperimentMemoryEntry>;
   readonly ko: boolean;
   readonly onUseInChat?: ((prompt: string) => void) | undefined;
 }) {
+  const timeline = buildExperimentLogTimeline(entries, allEntries);
   return (
     <div className="min-w-0 space-y-3">
       <p className="text-meta text-muted-foreground tabular-nums">
-        {decisionFlowSummaryText(summarizeDecisionFlow(entries), ko)}
+        {experimentLogSummaryText(summarizeExperimentLog(timeline), ko)}
       </p>
-      <ol aria-label={ko ? "결정 흐름" : "Decision flow"}>
-        {buildDecisionFlowNodes(entries).map((node) => (
+      <ol aria-label={experimentLogTimelineLabel(ko)}>
+        {timeline.map((node) => (
           <DecisionStep
             key={node.id}
             node={node}

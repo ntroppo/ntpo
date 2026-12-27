@@ -1,8 +1,8 @@
 import type { ExperimentMemoryEntry, ExperimentVerdict } from "./experimentMemoryModel";
 
-export interface DecisionFlowNode {
+export interface ExperimentLogNode {
   readonly id: string;
-  /** Counts from 1 at the oldest decision given. */
+  /** One-based position in the project log, oldest first. */
   readonly step: number;
   readonly title: string;
   readonly verdict: ExperimentVerdict;
@@ -15,7 +15,7 @@ export interface DecisionFlowNode {
   readonly createdAt: string;
 }
 
-export interface DecisionFlowSummary {
+export interface ExperimentLogSummary {
   readonly total: number;
   readonly success: number;
   readonly failure: number;
@@ -36,14 +36,19 @@ function oldestFirst(
   return entries.toSorted((a, b) => compare(a.createdAt, b.createdAt) || compare(a.id, b.id));
 }
 
-export function buildDecisionFlowNodes(
+export function buildExperimentLogTimeline(
   entries: ReadonlyArray<ExperimentMemoryEntry>,
-): ReadonlyArray<DecisionFlowNode> {
+  allEntries?: ReadonlyArray<ExperimentMemoryEntry>,
+): ReadonlyArray<ExperimentLogNode> {
+  const stepsById =
+    allEntries && allEntries !== entries
+      ? new Map(oldestFirst(allEntries).map((entry, index) => [entry.id, index + 1]))
+      : undefined;
   return oldestFirst(entries).map((entry, index) => {
     const title = entry.title.trim();
     return {
       id: entry.id,
-      step: index + 1,
+      step: stepsById?.get(entry.id) ?? index + 1,
       title,
       verdict: entry.verdict,
       doNotRetry: blocksRetry(entry),
@@ -57,29 +62,33 @@ export function buildDecisionFlowNodes(
   });
 }
 
-export function summarizeDecisionFlow(
-  entries: ReadonlyArray<ExperimentMemoryEntry>,
-): DecisionFlowSummary {
+export function summarizeExperimentLog(
+  timeline: ReadonlyArray<ExperimentLogNode>,
+): ExperimentLogSummary {
   const count = (verdict: ExperimentVerdict) =>
-    entries.filter((entry) => entry.verdict === verdict).length;
+    timeline.filter((node) => node.verdict === verdict).length;
   return {
-    total: entries.length,
+    total: timeline.length,
     success: count("success"),
     failure: count("failure"),
     hold: count("hold"),
-    doNotRetryCount: entries.filter(blocksRetry).length,
-    latestTitle: oldestFirst(entries).at(-1)?.title.trim() ?? null,
+    doNotRetryCount: timeline.filter((node) => node.doNotRetry).length,
+    latestTitle: timeline.at(-1)?.title ?? null,
   };
 }
 
-export function decisionFlowSummaryText(summary: DecisionFlowSummary, ko: boolean): string {
+export function experimentLogTimelineLabel(ko: boolean): string {
+  return ko ? "실험 기록 시간순" : "Experiment log timeline";
+}
+
+export function experimentLogSummaryText(summary: ExperimentLogSummary, ko: boolean): string {
   const { total, success, failure, hold } = summary;
   return ko
     ? `총 시도 ${total}건 · 개선 ${success}건 · 실패 기록 ${failure}건 · 보류 ${hold}건`
     : `${total} tried · ${success} improved · ${failure} failures · ${hold} on hold`;
 }
 
-export function describeDecisionOutcome(node: DecisionFlowNode, ko: boolean): string {
+export function describeExperimentOutcome(node: ExperimentLogNode, ko: boolean): string {
   const { action, outcome, note, verdict, doNotRetry } = node;
   if (action && outcome) return `${action} → ${outcome}`;
   if (outcome) return outcome;
@@ -91,14 +100,14 @@ export function describeDecisionOutcome(node: DecisionFlowNode, ko: boolean): st
   return ko ? "실패 기록" : "Recorded as a failure";
 }
 
-export function decisionVerdictLabel(verdict: ExperimentVerdict, ko: boolean): string {
+export function experimentVerdictLabel(verdict: ExperimentVerdict, ko: boolean): string {
   if (verdict === "success") return ko ? "개선" : "Improved";
   if (verdict === "failure") return ko ? "실패 기록" : "Failure";
   return ko ? "보류" : "On hold";
 }
 
 /** Null when the saved time cannot be read. */
-export function decisionDateText(createdAt: string, ko: boolean): string | null {
+export function experimentDateText(createdAt: string, ko: boolean): string | null {
   const date = new Date(createdAt);
   if (!Number.isFinite(date.getTime())) return null;
   return new Intl.DateTimeFormat(ko ? "ko-KR" : "en-US", { dateStyle: "medium" }).format(date);

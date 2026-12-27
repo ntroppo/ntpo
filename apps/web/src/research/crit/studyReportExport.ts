@@ -5,9 +5,10 @@ import {
   type ComparisonInference,
 } from "../study/studyInference";
 import type { PinnedVisualItem } from "../study/pinnedVisualsStore";
+import { buildExperimentLogTimeline } from "../memory/experimentLogTimeline";
 import type { ExperimentMemoryEntry } from "../memory/experimentMemoryModel";
 import {
-  decisionFlowHtml,
+  experimentLogTimelineHtml,
   pinnedVisualsHtml,
   REPORT_SECTION_CSS,
   runCompareHtml,
@@ -527,7 +528,7 @@ export function buildStandaloneHtmlReport({
   ${secondaryHtml}
   ${checksHtml}
   ${pinnedVisualsHtml(pinnedVisuals, ko)}
-  ${decisionFlowHtml(decisionEntries, ko)}
+  ${experimentLogTimelineHtml(buildExperimentLogTimeline(decisionEntries), ko)}
   <section>
     <h2>${ko ? "한계" : "Limitations"}</h2>
     <p>${escapeHtml(m.limitation)}</p>

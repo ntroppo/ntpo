@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  buildDecisionFlowNodes,
-  decisionDateText,
-  decisionFlowSummaryText,
-  decisionVerdictLabel,
-  describeDecisionOutcome,
-  summarizeDecisionFlow,
-} from "./decisionFlowModel";
+  buildExperimentLogTimeline,
+  experimentDateText,
+  experimentLogSummaryText,
+  experimentVerdictLabel,
+  describeExperimentOutcome,
+  summarizeExperimentLog,
+} from "./experimentLogTimeline";
 import type { ExperimentMemoryEntry } from "./experimentMemoryModel";
 
 const entry = (patch: Partial<ExperimentMemoryEntry> = {}): ExperimentMemoryEntry => ({
@@ -21,10 +21,10 @@ const entry = (patch: Partial<ExperimentMemoryEntry> = {}): ExperimentMemoryEntr
 });
 
 const describeEntry = (patch: Partial<ExperimentMemoryEntry>, ko = true) =>
-  buildDecisionFlowNodes([entry(patch)]).map((node) => describeDecisionOutcome(node, ko))[0];
+  buildExperimentLogTimeline([entry(patch)]).map((node) => describeExperimentOutcome(node, ko))[0];
 
-describe("buildDecisionFlowNodes", () => {
-  it("numbers decisions from the oldest and breaks ties on id whatever the given order", () => {
+describe("buildExperimentLogTimeline", () => {
+  it("numbers experiments from the oldest and breaks ties on id whatever the given order", () => {
     const entries = [
       entry({ id: "late", createdAt: "2026-12-22T00:00:00.000Z" }),
       entry({ id: "tie-b", createdAt: "2026-12-21T00:00:00.000Z" }),
@@ -32,14 +32,26 @@ describe("buildDecisionFlowNodes", () => {
       entry({ id: "early" }),
     ];
     const order = (given: ReadonlyArray<ExperimentMemoryEntry>) =>
-      buildDecisionFlowNodes(given).map(({ step, id }) => `${step} ${id}`);
+      buildExperimentLogTimeline(given).map(({ step, id }) => `${step} ${id}`);
     expect(order(entries)).toEqual(["1 early", "2 tie-a", "3 tie-b", "4 late"]);
     expect(order(entries.toReversed())).toEqual(order(entries));
   });
 
+  it("keeps the newest entry at #3 when it is the only search result", () => {
+    const newest = entry({ id: "newest", createdAt: "2026-12-22T00:00:00.000Z" });
+    const allEntries = [
+      newest,
+      entry({ id: "middle", createdAt: "2026-12-21T00:00:00.000Z" }),
+      entry({ id: "oldest" }),
+    ];
+    expect(buildExperimentLogTimeline([{ ...newest }], allEntries)).toMatchObject([
+      { id: "newest", step: 3 },
+    ]);
+  });
+
   it("trims the recorded text, falls back to the title and leaves blanks null", () => {
     expect(
-      buildDecisionFlowNodes([
+      buildExperimentLogTimeline([
         entry({
           hypothesis: " 지연이 준다 ",
           change: " 캐시 켜기 ",
@@ -61,13 +73,14 @@ describe("buildDecisionFlowNodes", () => {
   });
 });
 
-it("counts verdicts, retry blocks on failures only, and names the latest decision", () => {
-  const summary = summarizeDecisionFlow([
+it("counts verdicts, retry blocks on failures only, and names the latest experiment", () => {
+  const timeline = buildExperimentLogTimeline([
     entry({ id: "new", title: "최근", createdAt: "2026-12-25T00:00:00.000Z", verdict: "hold" }),
     entry({ id: "x", verdict: "failure", doNotRetry: true }),
     entry({ id: "y", verdict: "failure" }),
     entry({ id: "z", doNotRetry: true }),
   ]);
+  const summary = summarizeExperimentLog(timeline);
   expect(summary).toEqual({
     total: 4,
     success: 1,
@@ -76,13 +89,13 @@ it("counts verdicts, retry blocks on failures only, and names the latest decisio
     doNotRetryCount: 1,
     latestTitle: "최근",
   });
-  expect(decisionFlowSummaryText(summary, true)).toBe(
+  expect(experimentLogSummaryText(summary, true)).toBe(
     "총 시도 4건 · 개선 1건 · 실패 기록 2건 · 보류 1건",
   );
-  expect(decisionFlowSummaryText(summary, false)).toBe(
+  expect(experimentLogSummaryText(summary, false)).toBe(
     "4 tried · 1 improved · 2 failures · 1 on hold",
   );
-  expect(summarizeDecisionFlow([])).toMatchObject({ total: 0, latestTitle: null });
+  expect(summarizeExperimentLog([])).toMatchObject({ total: 0, latestTitle: null });
 });
 
 it("describes an outcome from the most complete record available", () => {
@@ -108,12 +121,12 @@ it.each([
 
 it("labels verdicts in both languages", () => {
   const labels = (ko: boolean) =>
-    (["success", "failure", "hold"] as const).map((verdict) => decisionVerdictLabel(verdict, ko));
+    (["success", "failure", "hold"] as const).map((verdict) => experimentVerdictLabel(verdict, ko));
   expect(labels(true)).toEqual(["개선", "실패 기록", "보류"]);
   expect(labels(false)).toEqual(["Improved", "Failure", "On hold"]);
 });
 
 it("leaves out a date it cannot read", () => {
-  expect(decisionDateText("not a date", true)).toBeNull();
-  expect(decisionDateText("2026-12-20T12:00:00.000Z", false)).toMatch(/2026/);
+  expect(experimentDateText("not a date", true)).toBeNull();
+  expect(experimentDateText("2026-12-20T12:00:00.000Z", false)).toMatch(/2026/);
 });

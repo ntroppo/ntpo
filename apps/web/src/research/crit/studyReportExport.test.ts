@@ -463,7 +463,7 @@ describe("studyReportExport", () => {
     }
   });
 
-  it("adds the decision flow oldest first with its text escaped, and omits an empty one", () => {
+  it("adds the experiment log timeline oldest first with its text escaped, and omits an empty one", () => {
     const base = { projectKey: "mine", doNotRetry: false } as const;
     const decisionEntries = [
       {
@@ -488,7 +488,7 @@ describe("studyReportExport", () => {
     const report = (entries?: typeof decisionEntries) =>
       buildStandaloneHtmlReport({ view, runs: [], decisionEntries: entries, ko: true });
     const html = report(decisionEntries);
-    expect(html).toContain("<h2>결정 흐름</h2>");
+    expect(html).toContain("<h2>실험 기록 시간순</h2>");
     expect(html).toContain("총 시도 2건 · 개선 1건 · 실패 기록 1건 · 보류 0건");
     expect(html).toMatch(/#1 <strong>Cache &amp; reuse<[\s\S]*#2 <strong>&lt;img src=x/u);
     expect(html).toContain("실패 기록 · 재시도 금지");
@@ -497,7 +497,7 @@ describe("studyReportExport", () => {
     );
     expect(html).not.toMatch(/<(?:script|img|b)[ >]/u);
     expect(html).not.toContain("gpu-private");
-    for (const empty of [report([]), report()]) expect(empty).not.toContain("결정 흐름");
+    for (const empty of [report([]), report()]) expect(empty).not.toContain("실험 기록 시간순");
   });
 
   it("states a recorded action and outcome once, and marks an action still awaiting its result", () => {
@@ -513,6 +513,7 @@ describe("studyReportExport", () => {
             verdict: "hold",
             title: "Batch size",
             change: "raise batch to 64",
+            lesson: "Check logs",
             ...(result ? { result } : {}),
             createdAt: "2026-12-20T00:00:00.000Z",
           },
@@ -520,8 +521,12 @@ describe("studyReportExport", () => {
         ko: false,
       });
     const finished = report("throughput doubled");
+    expect(finished).toContain("<h2>Experiment log timeline</h2>");
     expect(finished.split("raise batch to 64")).toHaveLength(2);
     expect(finished.split("throughput doubled")).toHaveLength(2);
-    expect(report()).toContain('<p class="meta">raise batch to 64 (awaiting result)</p>');
+    const pending = report();
+    expect(pending).toContain('<span class="label">Note</span> Check logs');
+    expect(pending).not.toContain('<span class="label">Outcome</span>');
+    expect(pending).toContain('<p class="meta">raise batch to 64 (awaiting result)</p>');
   });
 });
