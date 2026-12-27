@@ -86,6 +86,39 @@ it("renders line chart and switches between line and bar modes", async () => {
   await expect.element(screen.getByText("95%")).toBeVisible();
 });
 
+it("shows the hovered point's values over the line chart, with a dash for a gap", async () => {
+  using _locale = withKoreanLocale();
+  const code = JSON.stringify({
+    type: "line",
+    title: "손실",
+    labels: ["Ep 1", "Ep 2", "Ep 3"],
+    series: [
+      { name: "Train", values: [0.9, 0.5, 0.3] },
+      { name: "Val", values: [1.1, null, 0.6] },
+    ],
+  });
+  await using screen = await render(
+    <MarkdownChartBlock
+      code={code}
+      language="chart"
+      fenceTitle={null}
+      theme="dark"
+      isStreaming={false}
+    >
+      <pre>{code}</pre>
+    </MarkdownChartBlock>,
+  );
+  const tooltip = () => screen.container.querySelector("[data-chart-tooltip]");
+  const chart = screen.getByRole("img", { name: "손실" });
+  await expect.element(chart).toBeVisible();
+  expect(tooltip()).toBeNull();
+
+  await chart.hover();
+  await vi.waitFor(() => expect(tooltip()?.textContent).toBe("Ep 2Train0.5Val–"));
+  await screen.getByText("손실").hover();
+  await vi.waitFor(() => expect(tooltip()).toBeNull());
+});
+
 it("renders KPI metrics block and falls back to code on invalid JSON", async () => {
   using _locale = withKoreanLocale();
   const valid = JSON.stringify({

@@ -1,12 +1,18 @@
 import { createEnvironmentRpcCommand } from "@ntpo/client-runtime/state/runtime";
-import { RESEARCH_WS_METHODS } from "@ntpo/contracts";
+import { EXPERIMENT_LOG_WS_METHODS, RESEARCH_WS_METHODS } from "@ntpo/contracts";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import type { ResearchMethod } from "./client";
 
-const command = <const Tag extends (typeof RESEARCH_WS_METHODS)[keyof typeof RESEARCH_WS_METHODS]>(
-  tag: Tag,
-) => createEnvironmentRpcCommand(connectionAtomRuntime, { label: tag, tag });
+type ResearchTag = (typeof RESEARCH_WS_METHODS)[keyof typeof RESEARCH_WS_METHODS];
+type ExperimentLogTags = typeof EXPERIMENT_LOG_WS_METHODS;
+type ExperimentLogTag = ExperimentLogTags[keyof ExperimentLogTags];
+type ExperimentLogMethod = keyof ExperimentLogTags extends `research${infer Name}`
+  ? Uncapitalize<Name>
+  : never;
+
+const command = <const Tag extends ResearchTag | ExperimentLogTag>(tag: Tag) =>
+  createEnvironmentRpcCommand(connectionAtomRuntime, { label: tag, tag });
 
 export const researchRpc = {
   compassGet: command(RESEARCH_WS_METHODS.compassGet),
@@ -55,6 +61,12 @@ export const researchRpc = {
   studyTargetPreflight: command(RESEARCH_WS_METHODS.studyTargetPreflight),
   workspaceStateGet: command(RESEARCH_WS_METHODS.workspaceStateGet),
   workspaceStateSet: command(RESEARCH_WS_METHODS.workspaceStateSet),
-} as const satisfies Record<ResearchMethod, unknown>;
+  experimentLogList: command(EXPERIMENT_LOG_WS_METHODS.researchExperimentLogList),
+  experimentLogPut: command(EXPERIMENT_LOG_WS_METHODS.researchExperimentLogPut),
+  experimentLogSetDeleted: command(EXPERIMENT_LOG_WS_METHODS.researchExperimentLogSetDeleted),
+  experimentLogSettingsSet: command(EXPERIMENT_LOG_WS_METHODS.researchExperimentLogSettingsSet),
+  experimentLogImport: command(EXPERIMENT_LOG_WS_METHODS.researchExperimentLogImport),
+} as const satisfies Record<ResearchMethod | ExperimentLogMethod, unknown>;
 
-export const RESEARCH_METHODS = Object.keys(researchRpc) as ReadonlyArray<ResearchMethod>;
+// The experiment log depends on a server capability, so ResearchClient leaves it out.
+export const RESEARCH_METHODS = Object.keys(RESEARCH_WS_METHODS) as ReadonlyArray<ResearchMethod>;

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type CSSProperties, useState } from "react";
 
 import { DownloadIcon } from "~/components/solar";
 import { cn } from "~/lib/utils";
@@ -80,12 +80,19 @@ function makeStableKeys(labels: ReadonlyArray<string>): ReadonlyArray<string> {
   });
 }
 
+const DOT_GRID_STYLE = {
+  backgroundImage:
+    "radial-gradient(circle, color-mix(in srgb, var(--muted-foreground) 24%, transparent) 0.75px, transparent 1px)",
+  backgroundPosition: "center",
+  backgroundSize: "14px 14px",
+} satisfies CSSProperties;
+
 function BarChartCanvas({ spec }: { readonly spec: BarChartSpec }) {
   const maxVal = Math.max(...spec.items.map((item) => Math.abs(item.value)), 1e-9);
   const itemKeys = makeStableKeys(spec.items.map((item) => item.label));
   const leading = leadingBarIndex(spec.items);
   return (
-    <div className="space-y-2.5" data-chart-kind="bar">
+    <div className="space-y-2.5" data-chart-kind="bar" style={DOT_GRID_STYLE}>
       {spec.items.map((item, idx) => {
         const ratio = Math.max(0, Math.min(100, (Math.abs(item.value) / maxVal) * 100));
         const delta =
@@ -138,6 +145,53 @@ function BarChartCanvas({ spec }: { readonly spec: BarChartSpec }) {
   );
 }
 
+/** Hidden from assistive technology because the legend below the chart shows the same values. */
+function LineChartTooltip({
+  spec,
+  index,
+  anchor,
+  top,
+}: {
+  readonly spec: LineChartSpec;
+  readonly index: number;
+  /** Where the hovered point sits across the chart, from 0 to 1. */
+  readonly anchor: number;
+  readonly top: string;
+}) {
+  const side = anchor > 0.5 ? { right: `${(1 - anchor) * 100}%` } : { left: `${anchor * 100}%` };
+  return (
+    <div
+      aria-hidden
+      data-chart-tooltip
+      className="pointer-events-none absolute z-10 px-2.5"
+      style={{ ...side, top, maxWidth: "50%" }}
+    >
+      <div className="space-y-1 rounded-md border border-border bg-popover/75 px-2.5 py-1.5 text-xs text-popover-foreground shadow-md backdrop-blur-md">
+        <p className="truncate font-medium tabular-nums">{spec.labels[index]}</p>
+        {spec.series.map((s, sIdx) => {
+          const value = s.values[index];
+          return (
+            <div key={s.name} className="flex items-center gap-1.5">
+              <span
+                className={cn(
+                  "size-2 shrink-0 rounded-full",
+                  SERIES_FILLS[sIdx % SERIES_FILLS.length],
+                )}
+              />
+              <span className="min-w-0 truncate text-muted-foreground">{s.name}</span>
+              <span className="ms-auto ps-2 font-medium tabular-nums">
+                {value === null || value === undefined
+                  ? "–"
+                  : formatCompactNumber(value, spec.unit)}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function LineChartCanvas({ spec, ko }: { readonly spec: LineChartSpec; readonly ko: boolean }) {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const svgWidth = 600;
@@ -158,113 +212,140 @@ function LineChartCanvas({ spec, ko }: { readonly spec: LineChartSpec; readonly 
   const activeIdx = hoverIndex;
   const tickStep = spec.labels.length > 8 ? Math.ceil(spec.labels.length / 6) : 1;
   const labelKeys = makeStableKeys(spec.labels);
+  const xPercent = (x: number) => `${(x / svgWidth) * 100}%`;
+  const yPercent = (y: number) => `${(y / svgHeight) * 100}%`;
 
   return (
     <div className="space-y-2.5" data-chart-kind="line">
-      <div className="w-full overflow-x-auto">
-        <svg
-          viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-          className="h-auto w-full min-w-72"
-          role="img"
-          aria-label={spec.title ?? (ko ? "선형 차트" : "Line chart")}
-          onMouseLeave={() => setHoverIndex(null)}
-        >
-          {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
-            const y = plotBottom - ratio * plotHeight;
-            const value = min + ratio * range;
-            return (
-              <g key={ratio}>
-                <line
-                  x1={padLeft}
-                  y1={y}
-                  x2={svgWidth - padRight}
-                  y2={y}
-                  className="stroke-border/80"
-                  strokeWidth={1}
-                  strokeDasharray="3 3"
-                />
-                <text
-                  x={padLeft - 8}
-                  y={y + 4}
-                  textAnchor="end"
-                  className="fill-muted-foreground text-xs tabular-nums"
-                >
-                  {formatCompactNumber(value, spec.unit)}
-                </text>
-              </g>
-            );
-          })}
-
-          {activeIdx !== null ? (
-            <line
-              x1={xFor(activeIdx)}
-              y1={padTop}
-              x2={xFor(activeIdx)}
-              y2={plotBottom}
-              className="stroke-foreground/25"
-              strokeWidth={1}
+      <div className="relative">
+        <div className="w-full overflow-x-auto">
+          <div className="relative min-w-72">
+            <div
+              aria-hidden
+              className="pointer-events-none absolute"
+              style={{
+                ...DOT_GRID_STYLE,
+                left: xPercent(padLeft),
+                right: xPercent(padRight),
+                top: yPercent(padTop),
+                bottom: yPercent(padBottom),
+              }}
             />
-          ) : null}
-
-          {spec.series.map((s, sIdx) => {
-            const strokeClass = SERIES_STROKES[sIdx % SERIES_STROKES.length] ?? SERIES_STROKES[0];
-            const dotClass =
-              SERIES_DOT_FILLS[sIdx % SERIES_DOT_FILLS.length] ?? SERIES_DOT_FILLS[0];
-            return (
-              <g key={s.name}>
-                <path
-                  fill="none"
-                  className={strokeClass}
-                  strokeWidth={2}
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                  d={linePathData(s.values, xFor, yFor)}
-                />
-                {s.values.map((v, idx) => {
-                  if (v === null) return null;
-                  const isActive = activeIdx === idx;
-                  return (
-                    <circle
-                      key={`${s.name}:${labelKeys[idx]}`}
-                      cx={xFor(idx)}
-                      cy={yFor(v)}
-                      r={isActive ? 4 : 2.5}
-                      className={cn(dotClass, isActive ? "opacity-100" : "opacity-80")}
+            <svg
+              viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+              className="relative h-auto w-full"
+              role="img"
+              aria-label={spec.title ?? (ko ? "선형 차트" : "Line chart")}
+              onMouseLeave={() => setHoverIndex(null)}
+            >
+              {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+                const y = plotBottom - ratio * plotHeight;
+                const value = min + ratio * range;
+                return (
+                  <g key={ratio}>
+                    <line
+                      x1={padLeft}
+                      y1={y}
+                      x2={svgWidth - padRight}
+                      y2={y}
+                      className="stroke-border/80"
+                      strokeWidth={1}
+                      strokeDasharray="3 3"
                     />
-                  );
-                })}
-              </g>
-            );
-          })}
+                    <text
+                      x={padLeft - 8}
+                      y={y + 4}
+                      textAnchor="end"
+                      className="fill-muted-foreground text-xs tabular-nums"
+                    >
+                      {formatCompactNumber(value, spec.unit)}
+                    </text>
+                  </g>
+                );
+              })}
 
-          {spec.labels.map((label, idx) => {
-            const showLabel = idx === 0 || idx === spec.labels.length - 1 || idx % tickStep === 0;
-            const zoneWidth =
-              spec.labels.length > 1 ? plotWidth / (spec.labels.length - 1) : plotWidth;
-            return (
-              <g key={labelKeys[idx]}>
-                {showLabel ? (
-                  <text
-                    x={xFor(idx)}
-                    y={plotBottom + 18}
-                    textAnchor="middle"
-                    className="fill-muted-foreground text-xs"
-                  >
-                    {label.length > 12 ? `${label.slice(0, 12)}…` : label}
-                  </text>
-                ) : null}
-                <rect
-                  x={Math.max(padLeft, xFor(idx) - zoneWidth / 2)}
-                  y={padTop}
-                  width={Math.min(plotWidth, zoneWidth)}
-                  height={plotHeight}
-                  fill="transparent"
-                  onMouseEnter={() => setHoverIndex(idx)}
+              {activeIdx !== null ? (
+                <line
+                  x1={xFor(activeIdx)}
+                  y1={padTop}
+                  x2={xFor(activeIdx)}
+                  y2={plotBottom}
+                  className="stroke-foreground/25"
+                  strokeWidth={1}
                 />
-              </g>
-            );
-          })}
-        </svg>
+              ) : null}
+
+              {spec.series.map((s, sIdx) => {
+                const strokeClass =
+                  SERIES_STROKES[sIdx % SERIES_STROKES.length] ?? SERIES_STROKES[0];
+                const dotClass =
+                  SERIES_DOT_FILLS[sIdx % SERIES_DOT_FILLS.length] ?? SERIES_DOT_FILLS[0];
+                return (
+                  <g key={s.name}>
+                    <path
+                      fill="none"
+                      className={strokeClass}
+                      strokeWidth={2}
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                      d={linePathData(s.values, xFor, yFor)}
+                    />
+                    {s.values.map((v, idx) => {
+                      if (v === null) return null;
+                      const isActive = activeIdx === idx;
+                      return (
+                        <circle
+                          key={`${s.name}:${labelKeys[idx]}`}
+                          cx={xFor(idx)}
+                          cy={yFor(v)}
+                          r={isActive ? 4 : 2.5}
+                          className={cn(dotClass, isActive ? "opacity-100" : "opacity-80")}
+                        />
+                      );
+                    })}
+                  </g>
+                );
+              })}
+
+              {spec.labels.map((label, idx) => {
+                const showLabel =
+                  idx === 0 || idx === spec.labels.length - 1 || idx % tickStep === 0;
+                const zoneWidth =
+                  spec.labels.length > 1 ? plotWidth / (spec.labels.length - 1) : plotWidth;
+                return (
+                  <g key={labelKeys[idx]}>
+                    {showLabel ? (
+                      <text
+                        x={xFor(idx)}
+                        y={plotBottom + 18}
+                        textAnchor="middle"
+                        className="fill-muted-foreground text-xs"
+                      >
+                        {label.length > 12 ? `${label.slice(0, 12)}…` : label}
+                      </text>
+                    ) : null}
+                    <rect
+                      x={Math.max(padLeft, xFor(idx) - zoneWidth / 2)}
+                      y={padTop}
+                      width={Math.min(plotWidth, zoneWidth)}
+                      height={plotHeight}
+                      fill="transparent"
+                      onMouseEnter={() => setHoverIndex(idx)}
+                    />
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+        </div>
+        {activeIdx !== null ? (
+          <LineChartTooltip
+            spec={spec}
+            index={activeIdx}
+            anchor={xFor(activeIdx) / svgWidth}
+            top={yPercent(padTop)}
+          />
+        ) : null}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-border/50 pt-2 text-xs">
