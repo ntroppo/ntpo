@@ -21,6 +21,8 @@ const app = await _electron.launch({
     "--lang=ko-KR",
     "--disable-gpu",
     "--user-data-dir=" + tmp,
+    // oxlint-disable-next-line ntpo/no-global-process-runtime -- This standalone Playwright script runs outside Effect.
+    ...(process.platform === "linux" && process.env.CI === "true" ? ["--no-sandbox"] : []),
   ],
   env: {
     ...process.env,

@@ -78,23 +78,25 @@ const noService: BootService.BootService["Service"] = {
 interface ChannelReply {
   readonly releasesStatus?: number;
   readonly releases?: unknown;
+  readonly tagRelease?: unknown;
   readonly checksums?: string;
   readonly archiveBody?: Uint8Array;
   readonly archiveStatus?: number;
   readonly beforeArchive?: Effect.Effect<void>;
 }
 
-const releaseList = (assets: ReadonlyArray<string>, version = next) => [
-  {
-    tag_name: `v${version}`,
-    draft: false,
-    published_at: "2026-10-01T00:00:00Z",
-    assets: assets.map((name, index) => ({
-      name,
-      url: `${api}/repos/${repository}/releases/assets/${index + 1}`,
-    })),
-  },
-];
+const release = (
+  version = next,
+  assets = [releaseArchiveAssetName(version, "linux-x64"), RELEASE_CHECKSUMS_ASSET],
+) => ({
+  tag_name: `v${version}`,
+  draft: false,
+  published_at: "2026-10-01T00:00:00Z",
+  assets: assets.map((name, index) => ({
+    name,
+    url: `${api}/repos/${repository}/releases/assets/${index + 1}`,
+  })),
+});
 
 const channelClient = (reply: ChannelReply, requests: Array<string>) =>
   HttpClient.make((request) =>
@@ -103,10 +105,12 @@ const channelClient = (reply: ChannelReply, requests: Array<string>) =>
       const send = (response: Response) => HttpClientResponse.fromWeb(request, response);
       if (request.url.includes("/releases?")) {
         return send(
-          new Response(
-            JSON.stringify(reply.releases ?? releaseList([archiveName, RELEASE_CHECKSUMS_ASSET])),
-            { status: reply.releasesStatus ?? 200 },
-          ),
+          Response.json(reply.releases ?? [release()], { status: reply.releasesStatus ?? 200 }),
+        );
+      }
+      if (request.url.includes("/releases/tags/")) {
+        return send(
+          reply.tagRelease ? Response.json(reply.tagRelease) : new Response(null, { status: 404 }),
         );
       }
       if (new URL(request.url).pathname.endsWith("/assets/2")) {
@@ -436,6 +440,13 @@ it.layer(NodeServices.layer)("ntpo update with release updates enabled", (it) =>
     return yield* fs.readDirectory(staging).pipe(Effect.orElseSucceed(() => [] as const));
   });
 
+  const updateFixture = Effect.fn("test.updateFixture")(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "ntpo-update-" });
+    const requests: Array<string> = [];
+    return { fs, path: yield* Path.Path, baseDir, requests };
+  });
+
   it.effect.each([false, true])("non-TTY preview staging follows --yes=%s", (assumeYes) =>
     Effect.gen(function* () {
       const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
@@ -470,7 +481,7 @@ it.layer(NodeServices.layer)("ntpo update with release updates enabled", (it) =>
             updateLayer({
               client: channelClient(
                 {
-                  releases: releaseList([archive, RELEASE_CHECKSUMS_ASSET], preview),
+                  releases: [release(preview)],
                   checksums: `${yield* sha256Hex(archiveBytes)}  ${archive}\n`,
                 },
                 requests,
@@ -495,9 +506,7 @@ it.layer(NodeServices.layer)("ntpo update with release updates enabled", (it) =>
 
   it.effect("rejects an inexact version as not an exact ntpo version", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "ntpo-update-" });
-      const requests: Array<string> = [];
+      const { baseDir, requests } = yield* updateFixture();
       const { result } = yield* update({
         baseDir,
         requestedVersion: "latest",
@@ -510,25 +519,52 @@ it.layer(NodeServices.layer)("ntpo update with release updates enabled", (it) =>
     }).pipe(Effect.scoped),
   );
 
+  const pinned = release();
+  it.effect.each([
+    { name: "resolves a pinned version by tag", tagRelease: pinned },
+    { name: "reports a missing tag", tagRelease: undefined },
+    {
+      name: "rejects a draft tag",
+      tagRelease: { ...pinned, draft: true, published_at: null },
+    },
+  ])("$name beyond the first page", ({ tagRelease }) =>
+    Effect.gen(function* () {
+      const requests: Array<string> = [];
+      const releases = Array.from({ length: 100 }, (_, i) => ({
+        ...pinned,
+        tag_name: `v10.0.${i}`,
+        draft: i === 0,
+      }));
+      const result = yield* UpdateChannel.UpdateChannelAdapter.use((adapter) =>
+        adapter.resolveRelease({
+          channel: "stable",
+          baseDir: "/",
+          userAgent: "test",
+          version: next,
+        }),
+      ).pipe(
+        Effect.result,
+        Effect.provide(updateLayer({ client: channelClient({ releases, tagRelease }, requests) })),
+      );
+      const url = `${api}/repos/${repository}/releases`;
+      assert.deepEqual(requests, [`${url}?per_page=100`, `${url}/tags/v${next}`]);
+      if (tagRelease && !tagRelease.draft) {
+        assert.equal(Result.getOrThrow(result).archive.name, archiveName);
+      } else {
+        assert.isTrue(Result.isFailure(result));
+        if (Result.isFailure(result))
+          assert.deepInclude(result.failure, { _tag: "ReleaseNotFoundError", published: 99 });
+      }
+    }),
+  );
+
   it.effect("reports ntpo as already on the running version", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "ntpo-update-" });
-      const requests: Array<string> = [];
+      const { baseDir, requests } = yield* updateFixture();
       const { result } = yield* update({
         baseDir,
         requestedVersion: current,
-        layer: updateLayer({
-          client: channelClient(
-            {
-              releases: releaseList(
-                [releaseArchiveAssetName(current, "linux-x64"), RELEASE_CHECKSUMS_ASSET],
-                current,
-              ),
-            },
-            requests,
-          ),
-        }),
+        layer: updateLayer({ client: channelClient({ releases: [release(current)] }, requests) }),
       });
       assert.isTrue(Result.isSuccess(result));
       assert.equal(requests.length, 1);
@@ -538,7 +574,7 @@ it.layer(NodeServices.layer)("ntpo update with release updates enabled", (it) =>
   it.effect.each([
     {
       name: "names the release repository when no release is published",
-      reply: { releases: [{ ...releaseList([])[0], tag_name: "v9.9.9-preview.20261001.1" }] },
+      reply: { releases: [release("9.9.9-preview.20261001.1", [])] },
       requestedVersion: undefined,
       allowDowngrade: false,
       expected: `The release repository ${repository} has no stable release. The installed version is unchanged.`,
@@ -552,17 +588,14 @@ it.layer(NodeServices.layer)("ntpo update with release updates enabled", (it) =>
     },
     {
       name: "names the ntpo build whose release archive was never published",
-      reply: { releases: releaseList([RELEASE_CHECKSUMS_ASSET]) },
+      reply: { releases: [release(next, [RELEASE_CHECKSUMS_ASSET])] },
       requestedVersion: next,
       allowDowngrade: true,
       expected: `Release ${next} has no runtime archive for linux-x64. The installed version is unchanged.`,
     },
   ])("$name", ({ reply, requestedVersion, allowDowngrade, expected }) =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "ntpo-update-" });
-      const requests: Array<string> = [];
+      const { fs, path, baseDir, requests } = yield* updateFixture();
       const { result } = yield* update({
         baseDir,
         requestedVersion,
@@ -578,9 +611,7 @@ it.layer(NodeServices.layer)("ntpo update with release updates enabled", (it) =>
 
   it.effect("refuses an empty release repository before any request", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "ntpo-update-" });
-      const requests: Array<string> = [];
+      const { baseDir, requests } = yield* updateFixture();
       const { result } = yield* update({
         baseDir,
         requestedVersion: next,
@@ -601,9 +632,7 @@ it.layer(NodeServices.layer)("ntpo update with release updates enabled", (it) =>
 
   it.effect("says the account is not signed in when no credential is available", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "ntpo-update-" });
-      const requests: Array<string> = [];
+      const { baseDir, requests } = yield* updateFixture();
       const { result } = yield* update({
         baseDir,
         requestedVersion: next,
@@ -627,10 +656,7 @@ it.layer(NodeServices.layer)("ntpo update with release updates enabled", (it) =>
 
   it.effect("says an archive is missing when no SHA256SUMS entry covers it", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "ntpo-update-" });
-      const requests: Array<string> = [];
+      const { fs, path, baseDir, requests } = yield* updateFixture();
       const { result } = yield* update({
         baseDir,
         requestedVersion: next,
@@ -668,11 +694,8 @@ it.layer(NodeServices.layer)("ntpo update with release updates enabled", (it) =>
 
   it.effect("real CLI dispatch rejects a mismatched archive only through the test channel", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "ntpo-update-" });
+      const { fs, path, baseDir, requests } = yield* updateFixture();
       const running = yield* runningRuntime(baseDir);
-      const requests: Array<string> = [];
       const channel = updateLayer({
         client: channelClient({ checksums: `${"0".repeat(64)}  ${archiveName}\n` }, requests),
       });
@@ -705,11 +728,8 @@ it.layer(NodeServices.layer)("ntpo update with release updates enabled", (it) =>
     { name: "archive holds no executable", options: { withoutExecutable: true } },
   ])("keeps the old runtime when the $name", ({ options }) =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "ntpo-update-" });
+      const { fs, path, baseDir, requests } = yield* updateFixture();
       const running = yield* runningRuntime(baseDir);
-      const requests: Array<string> = [];
       const { result } = yield* update({
         baseDir,
         requestedVersion: next,
@@ -733,11 +753,8 @@ it.layer(NodeServices.layer)("ntpo update with release updates enabled", (it) =>
 
   it.effect("keeps the old runtime when the archive download fails", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "ntpo-update-" });
+      const { fs, path, baseDir, requests } = yield* updateFixture();
       const running = yield* runningRuntime(baseDir);
-      const requests: Array<string> = [];
       const { result } = yield* update({
         baseDir,
         requestedVersion: next,
@@ -764,33 +781,14 @@ it.layer(NodeServices.layer)("ntpo update with release updates enabled", (it) =>
 
   it.effect("refuses a release asset that points outside the channel before downloading", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "ntpo-update-" });
-      const requests: Array<string> = [];
+      const { baseDir, requests } = yield* updateFixture();
+      const mirrored = release();
+      mirrored.assets[0]!.url = `https://mirror.example.test/${archiveName}`;
       const { result } = yield* update({
         baseDir,
         requestedVersion: next,
         allowDowngrade: true,
-        layer: updateLayer({
-          client: channelClient(
-            {
-              releases: [
-                {
-                  tag_name: `v${next}`,
-                  draft: false,
-                  assets: [
-                    { name: archiveName, url: `https://mirror.example.test/${archiveName}` },
-                    {
-                      name: RELEASE_CHECKSUMS_ASSET,
-                      url: `${api}/repos/${repository}/releases/assets/2`,
-                    },
-                  ],
-                },
-              ],
-            },
-            requests,
-          ),
-        }),
+        layer: updateLayer({ client: channelClient({ releases: [mirrored] }, requests) }),
       });
       assert.isTrue(Result.isFailure(result));
       if (Result.isFailure(result))
@@ -804,10 +802,7 @@ it.layer(NodeServices.layer)("ntpo update with release updates enabled", (it) =>
 
   it.effect("installs a checksum-verified archive once and reuses it", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "ntpo-update-" });
-      const requests: Array<string> = [];
+      const { fs, path, baseDir, requests } = yield* updateFixture();
       const layer = updateLayer({
         client: channelClient({ checksums: yield* validChecksums() }, requests),
         runner: extractingRunner({ fs, path }),
@@ -861,9 +856,7 @@ it.layer(NodeServices.layer)("ntpo update with release updates enabled", (it) =>
 
   it.effect("falls back to the default release repository when the environment sets none", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "ntpo-update-" });
-      const requests: Array<string> = [];
+      const { baseDir, requests } = yield* updateFixture();
       const { result } = yield* update({
         baseDir,
         requestedVersion: next,
@@ -892,7 +885,10 @@ it.layer(NodeServices.layer)("ntpo update production credentials", (it) => {
         const client = HttpClient.make((request) =>
           Effect.sync(() => {
             authorizations.push(request.headers.authorization);
-            return HttpClientResponse.fromWeb(request, new Response("[]"));
+            const response = request.url.includes("/releases/tags/")
+              ? new Response(null, { status: 404 })
+              : Response.json([]);
+            return HttpClientResponse.fromWeb(request, response);
           }),
         );
         const runner = ProcessRunner.ProcessRunner.of({
@@ -944,7 +940,10 @@ it.layer(NodeServices.layer)("ntpo update production credentials", (it) => {
               ? "Not signed in to github.com for the update channel. Set GH_TOKEN or run `gh auth login`, then retry. The installed version is unchanged."
               : `The release repository ${NTPO_RELEASE_REPOSITORY} has no releases yet. The installed version is unchanged.`,
           );
-        assert.deepEqual(authorizations, token === undefined ? [] : [`Bearer ${token}`]);
+        assert.deepEqual(
+          authorizations,
+          token === undefined ? [] : [`Bearer ${token}`, `Bearer ${token}`],
+        );
         assert.deepEqual(commands, token === undefined ? ["gh"] : []);
       }).pipe(Effect.scoped),
   );

@@ -269,11 +269,11 @@ const GitHubReleases = Schema.Array(GitHubRelease);
 type GitHubReleaseAsset = typeof GitHubReleaseAsset.Type;
 type GitHubRelease = typeof GitHubRelease.Type;
 
-const listReleases = Effect.fn("cli.updateChannel.listReleases")(function* (
-  session: ChannelSession,
-) {
+const requestReleases = Effect.fn("cli.updateChannel.requestReleases")(function* <
+  S extends Schema.Constraint,
+>(session: ChannelSession, suffix: string, schema: S) {
   const client = yield* HttpClient.HttpClient;
-  const url = `${session.channel.apiBaseUrl}/repos/${session.channel.repository}/releases?per_page=${RELEASES_PAGE_SIZE}`;
+  const url = `${session.channel.apiBaseUrl}/repos/${session.channel.repository}/releases${suffix}`;
   const request = HttpClientRequest.get(url).pipe(
     HttpClientRequest.setHeaders({
       accept: "application/vnd.github+json",
@@ -324,7 +324,7 @@ const listReleases = Effect.fn("cli.updateChannel.listReleases")(function* (
       cause: `HTTP ${response.status}`,
     });
   }
-  return yield* HttpClientResponse.schemaBodyJson(GitHubReleases)(response).pipe(
+  return yield* HttpClientResponse.schemaBodyJson(schema)(response).pipe(
     Effect.mapError(
       (cause) =>
         new ReleaseChannelRequestError({
@@ -336,6 +336,20 @@ const listReleases = Effect.fn("cli.updateChannel.listReleases")(function* (
     ),
   );
 });
+
+const listReleases = Effect.fn("cli.updateChannel.listReleases")((session: ChannelSession) =>
+  requestReleases(session, `?per_page=${RELEASES_PAGE_SIZE}`, GitHubReleases),
+);
+
+const getReleaseByTag = Effect.fn("cli.updateChannel.getReleaseByTag")(
+  (session: ChannelSession, tag: string) =>
+    requestReleases(session, `/tags/${encodeURIComponent(tag)}`, GitHubRelease).pipe(
+      Effect.catchTags({
+        ReleaseRepositoryNotFoundError: (error) =>
+          error.status === 404 ? Effect.void : Effect.fail(error),
+      }),
+    ),
+);
 
 const assetPrefix = (channel: ReleaseChannel) =>
   `${channel.apiBaseUrl}/repos/${channel.repository}/releases/assets/`;
@@ -443,9 +457,13 @@ const resolveRelease = Effect.fn("cli.updateChannel.resolveRelease")(function* (
     input.userAgent,
   );
   const releases = yield* listReleases(session);
+  const tag = `v${input.version}`;
+  const tagRelease = releases.some((entry) => !entry.draft && entry.tag_name === tag)
+    ? undefined
+    : yield* getReleaseByTag(session, tag);
   return yield* selectResolvedRelease({
     channel: session.channel,
-    releases,
+    releases: tagRelease && !tagRelease.draft ? [tagRelease] : releases,
     version: input.version,
     track: input.channel,
   });

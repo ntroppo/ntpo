@@ -99,39 +99,8 @@ jobs:
         if: github.event_name == 'push' || inputs.package
         shell: bash
         run: |
-          # electron-builder names the x64 architecture differently for each format.
-          appimage="NTPO-$PREVIEW_VERSION-x86_64.AppImage"
-          deb="NTPO-$PREVIEW_VERSION-amd64.deb"
-          cd release
-          ls -l
-          test -s "$appimage"
-          test -s "$deb"
-          sha256sum "$appimage" "$deb" > SHA256SUMS
-          for file in "$appimage" "$deb"; do
-            jq -n --arg file "$file" --arg sha256 "$(sha256sum "$file" | cut -d ' ' -f 1)" \
-              --argjson bytes "$(stat -c %s "$file")" '{$file, $sha256, $bytes}'
-          done | jq -s \
-            --arg version "$PREVIEW_VERSION" \
-            --arg source "$GITHUB_SHA" \
-            --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            '{$version, architecture: "x64", $source, $run, files: .}' > checksums.json
-          test -s SHA256SUMS
-          test -s checksums.json
-          sha256sum -c SHA256SUMS
-          cat checksums.json
-
-          # Unpacking needs no FUSE, unlike running the AppImage.
-          chmod +x "$appimage"
-          appimage_path="$PWD/$appimage"
-          unpacked=$(mktemp -d)
-          (cd "$unpacked" && "$appimage_path" --appimage-extract >/dev/null)
-          test -s "$unpacked/squashfs-root/resources/app.asar"
-          rm -rf "$unpacked"
-
-          dpkg-deb --info "$deb"
-          test "$(dpkg-deb --field "$deb" Architecture)" = amd64
-          contents=$(dpkg-deb --contents "$deb")
-          grep -q '/resources/app\.asar$' <<< "$contents"
+          command -v xvfb-run >/dev/null || (sudo apt-get update && sudo apt-get install -y xvfb)
+          bash .github/scripts/test-linux-preview.sh
       - name: Publish the verified Linux QA prerelease
         if: github.event_name == 'push'
         shell: bash
