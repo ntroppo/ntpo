@@ -5,12 +5,61 @@ export type Metric = {
   direction: Direction;
   conditions: Record<string, string>;
 };
-export function convert(value: number, from: string, to: string) {
+const aliases = new Map([
+  ["sec", "s"],
+  ["secs", "s"],
+  ["seconds", "s"],
+  ["usec", "us"],
+  ["usecs", "us"],
+  ["µs", "us"],
+  ["μs", "us"],
+  ["nsec", "ns"],
+  ["nsecs", "ns"],
+  ["msec", "ms"],
+  ["msecs", "ms"],
+  ["mins", "min"],
+  ["minute", "min"],
+  ["minutes", "min"],
+  ["percent", "%"],
+  ["pct", "%"],
+  ["fraction", "ratio"],
+]);
+const nanoseconds = new Map([
+  ["ns", 1],
+  ["us", 1_000],
+  ["ms", 1_000_000],
+  ["s", 1_000_000_000],
+  ["min", 60_000_000_000],
+]);
+
+export function normalizeUnit(unit: string): string {
+  const key = unit.trim().toLowerCase();
+  return aliases.get(key) ?? key;
+}
+
+export function unitsComparable(from: string, to: string): boolean {
+  return convert(1, from, to) !== null;
+}
+
+export function convert(value: number, from: string, to: string): number | null {
   if (!Number.isFinite(value) || !from || !to) return null;
   if (from === to) return value;
-  if (from === "s" && to === "ms") return value * 1000;
-  if (from === "ms" && to === "s") return value / 1000;
-  return null;
+  const source = normalizeUnit(from);
+  const target = normalizeUnit(to);
+  if (!source || !target) return null;
+  // Unknown units may be case-sensitive (MB vs Mb). Only exact identity is safe for them.
+  if (source === target && (nanoseconds.has(source) || source === "%" || source === "ratio"))
+    return value;
+  let result: number;
+  if (source === "%" && target === "ratio") result = value / 100;
+  else if (source === "ratio" && target === "%") result = value * 100;
+  else {
+    const a = nanoseconds.get(source);
+    const b = nanoseconds.get(target);
+    if (a === undefined || b === undefined) return null;
+    result = a > b ? value * (a / b) : value / (b / a);
+  }
+  return Number.isFinite(result) ? result : null;
 }
 export function calculate(base: Metric, next: Metric) {
   const b = base.value,
@@ -20,11 +69,12 @@ export function calculate(base: Metric, next: Metric) {
   const diff = c - b;
   const relative = b > 0 ? (100 * diff) / b : null;
   const improvement = relative === null ? null : base.direction === "lower" ? -relative : relative;
-  const speedup =
-    b > 0 && c > 0 && ["ms", "s", "ms/req", "ms/token"].includes(base.unit) ? b / c : null;
+  const unit = normalizeUnit(base.unit);
+  const isTime = nanoseconds.has(unit) || unit === "ms/req" || unit === "ms/token";
+  const speedup = b > 0 && c > 0 && isTime ? b / c : null;
   if ([relative, diff, speedup].some((n) => n !== null && !Number.isFinite(n)))
     throw Error("OUT_OF_RANGE");
-  return { diff, unit: base.unit === "%" ? "%p" : base.unit, relative, improvement, speedup };
+  return { diff, unit: unit === "%" ? "%p" : base.unit, relative, improvement, speedup };
 }
 export function signed(n: number, unit = "%") {
   const sign = n < 0 ? "−" : n > 0 ? "+" : "";

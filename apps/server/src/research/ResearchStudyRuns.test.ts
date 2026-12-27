@@ -265,6 +265,47 @@ it.live(
     }).pipe(Effect.provide(host)),
 );
 
+it.live("stores a run measured in mixed time units in the study's own unit", () =>
+  Effect.gen(function* () {
+    const file = yield* dbFile;
+    yield* Effect.gen(function* () {
+      yield* project;
+      const client = yield* rpcClient(yield* pairDesktopSession);
+      const state = yield* client[RESEARCH_WS_METHODS.studyConfigure](
+        realInput({
+          baselineCommand: 'echo "median_ms=1.2 s"',
+          experimentCommand: 'echo "median_ms=900 ms"',
+          followUpCommand: 'echo "median_ms=0.8 s"',
+        }),
+      );
+      const confirmed = yield* client[RESEARCH_WS_METHODS.questionV2Answer]({
+        projectId,
+        questionId: state.questions[0]!.id,
+        action: "confirm",
+        optionId: "o1",
+        idempotencyKey: "mixed-units",
+      });
+      yield* awaitFile(workspaceOf(confirmed.run) + "/done");
+      const run = (yield* client[RESEARCH_WS_METHODS.studyTick]({ projectId })).runs[0]!;
+      assert.deepInclude(run, {
+        status: "completed",
+        unit: "ms",
+        baselineValue: 1200,
+        conditionValue: 900,
+        followUpValue: 800,
+      });
+      const sql = yield* SqlClient.SqlClient;
+      const entries = yield* sql`
+        SELECT verdict, server_label, run_id FROM research_experiment_log
+      `;
+      assert.deepStrictEqual(
+        entries.map((entry) => ({ ...entry })),
+        [{ verdict: "success", server_label: "로컬 장비", run_id: run.runId }],
+      );
+    }).pipe(Effect.provide(app(file)));
+  }).pipe(Effect.provide(host)),
+);
+
 it.live("skips follow-up when one of two repetitions has no metric", () =>
   Effect.gen(function* () {
     const file = yield* dbFile;
@@ -628,7 +669,7 @@ it.live(
         const mismatchRun = yield* client[RESEARCH_WS_METHODS.studyConfigure](
           realInput({
             baselineCommand: 'echo "median_ms=15 ms"',
-            experimentCommand: 'echo "median_ms=10 s"',
+            experimentCommand: 'echo "median_ms=10 MB"',
             followUpCommand: null,
           }),
         );

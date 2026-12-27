@@ -3,6 +3,7 @@ import * as NodeVM from "node:vm";
 import * as Schema from "effect/Schema";
 import { StudyMaterial } from "@ntpo/contracts";
 import { sha256Hex } from "@ntpo/shared/researchDirectionContext";
+import { classifyStudy } from "../ResearchStudyReports.ts";
 import { judgeHere, judgeProgram, type JudgeInput } from "./studyJudge.ts";
 
 const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
@@ -220,7 +221,7 @@ it("keeps results provisional and replication optional after repeated measuremen
   }
 });
 
-it("holds the assessment when the difference is within 1.96 standard errors, in the local and shipped judge", () => {
+it("holds the assessment when the 95% confidence interval includes zero, in the local and shipped judge", () => {
   const repeated = (baseline: string, condition: string) =>
     [
       "present",
@@ -261,7 +262,7 @@ it("holds the assessment when the difference is within 1.96 standard errors, in 
     if (expected === "inconclusive")
       assert.include(
         here.material.limitation,
-        "within sample variance (less than 1.96 × ±SE 1.63)",
+        "within sample variance (95% confidence interval -5.53 to 3.53 includes 0)",
       );
     else assert.notInclude(here.material.limitation, "within sample variance");
     assert.deepStrictEqual(
@@ -513,4 +514,103 @@ it("reserves enough CPU for the larger batch and stops recommending one that can
   const tight = judgeBoth({ ...request, available: 1000 }, noisy).decision.options[0];
   assert.equal(tight?.amount, 1100);
   assert.isFalse(tight?.recommended);
+});
+
+const repeatedRun = (baseline: string, condition: string) =>
+  [
+    "present",
+    "alive 1",
+    "judged",
+    "exit 1 0 10 40",
+    "samples 1 " + b64(baseline),
+    "exit 2 0 11 80",
+    "samples 2 " + b64(condition),
+    "end",
+  ].join("\n") + "\n";
+
+it("holds a small-sample difference that only a normal threshold would call significant", () => {
+  const base = input("en", false);
+  const request = { ...base, facts: { ...base.facts, samples: 3 } };
+  const baseline = "median_ms=10\nmedian_ms=12\nmedian_ms=14\n";
+  // |diff| / SE = 3.6 / 1.633 = 2.2 with df = 4, where the critical value is 2.776.
+  const held = judgeBoth(
+    request,
+    repeatedRun(baseline, "median_ms=6.4\nmedian_ms=8.4\nmedian_ms=10.4\n"),
+  );
+  assert.equal(held.evaluation.assessment, "inconclusive");
+  assert.include(held.material.limitation, "within sample variance");
+  // |diff| / SE = 3.06 clears the same critical value.
+  const cleared = judgeBoth(
+    request,
+    repeatedRun(baseline, "median_ms=5\nmedian_ms=7\nmedian_ms=9\n"),
+  );
+  assert.equal(cleared.evaluation.assessment, "supported");
+});
+
+it("applies the same threshold to samples listed in one metrics file", () => {
+  const listed = (samples: number[]) => JSON.stringify({ metrics: { median_ms: { samples } } });
+  const held = judgeBoth(
+    input("en", false),
+    singleRun(listed([10, 12, 14]), listed([6.4, 8.4, 10.4])),
+  );
+  assert.equal(held.evaluation.assessment, "inconclusive");
+});
+
+it("compares a baseline and a condition reported in different units of one quantity", () => {
+  const metric = (value: number | number[], unit: string) =>
+    JSON.stringify({
+      metrics: { median_ms: Array.isArray(value) ? { samples: value, unit } : { value, unit } },
+    });
+  for (const locale of ["ko", "en"] as const) {
+    const here = judgeBoth(input(locale, false), singleRun(metric(1.2, "s"), metric(900, "ms")));
+    assert.equal(
+      here.evaluation.checks.find((check) => check.name === "units_comparable")?.status,
+      "passed",
+    );
+    assert.equal(here.evaluation.assessment, "supported");
+    assert.equal(here.material.comparison.baseline?.value, 1.2);
+    assert.equal(here.material.comparison.condition?.value, 0.9);
+    assert.equal(here.material.comparison.condition?.unit, "s");
+    assert.deepStrictEqual(here.material.comparison.condition?.samples, [0.9]);
+    assert.include(here.material.interpretation, "0.9 s");
+    assert.include(here.material.comparison.explanation, "ms → s");
+    assert.deepStrictEqual(classifyStudy(here.material), {
+      comparable: true,
+      assessment: "supported",
+    });
+  }
+  const spread = judgeBoth(
+    input("en", false),
+    singleRun(metric([1.1, 1.2, 1.3], "sec"), metric([800, 900, 1000], "ms")),
+  );
+  assert.deepStrictEqual(spread.material.comparison.condition?.samples, [0.8, 0.9, 1]);
+  assert.closeTo(spread.material.comparison.condition?.stdDev ?? 0, 0.1, 1e-9);
+  assert.equal(spread.evaluation.assessment, "supported");
+  for (const [baseline, condition, expected] of [
+    [metric(2, "min"), metric(120, "s"), "inconclusive"],
+    [metric(5, "µs"), metric(4000, "ns"), "supported"],
+    [metric(5, "μs"), metric(6, "us"), "contradicted"],
+    [metric(80, "%"), metric(0.7, "ratio"), "supported"],
+    [metric(80, "%"), metric(70, "ms"), "inconclusive"],
+  ] as const)
+    assert.equal(
+      judgeBoth(input("en", false), singleRun(baseline, condition)).evaluation.assessment,
+      expected,
+      baseline + condition,
+    );
+});
+
+it("rejects a unit conversion that leaves the finite number range", () => {
+  const here = judgeBoth(
+    input("en", false),
+    singleRun(
+      '{"metrics":{"median_ms":{"value":1,"unit":"ns"}}}',
+      '{"metrics":{"median_ms":{"value":1e307,"unit":"min"}}}',
+    ),
+  );
+  assert.equal(
+    here.evaluation.checks.find((check) => check.name === "units_comparable")?.status,
+    "failed",
+  );
+  assert.equal(here.evaluation.assessment, "inconclusive");
 });

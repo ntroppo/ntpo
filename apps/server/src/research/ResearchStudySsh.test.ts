@@ -1,5 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import { RESEARCH_WS_METHODS, type ResearchStudySetupInput } from "@ntpo/contracts";
+import { sha256Hex } from "@ntpo/shared/researchDirectionContext";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -242,6 +244,84 @@ it.live(
         assert.deepStrictEqual(yield* counts, { runs: 1, intents: 1 });
       }).pipe(Effect.provide(app(file)));
     }).pipe(Effect.scoped, Effect.provide(host)),
+);
+
+it.live("records where a settled SSH run ran, its artifact digests and one linked log entry", () =>
+  Effect.gen(function* () {
+    const file = yield* dbFile;
+    const ssh = yield* loopbackSsh();
+    yield* ssh.start;
+    yield* Effect.gen(function* () {
+      yield* project;
+      const fs = yield* FileSystem.FileSystem;
+      const sql = yield* SqlClient.SqlClient;
+      const { client, studyId, run } = yield* sshStudy(ssh, "ssh-provenance");
+      const remote = ssh.remoteHome + "/" + REMOTE_RUN_ROOT + "/" + run.runId;
+      yield* fs.writeFileString(remote + "/gate", "");
+      yield* awaitFile(remote + "/done");
+      yield* client[RESEARCH_WS_METHODS.studyTick]({ projectId });
+      const entries = sql<Record<string, unknown>>`
+        SELECT l.*, r.metrics_json, r.command, r.finished_at
+        FROM research_experiment_log l JOIN research_study_runs r ON r.run_id=l.run_id
+      `;
+      const settled = yield* entries;
+      assert.equal(settled.length, 1);
+      const { metrics_json, command, finished_at, ...entry } = settled[0]!;
+      const { artifacts, steps, ...provenance } = JSON.parse(String(metrics_json));
+      assert.equal(steps.length, 3);
+      assert.deepStrictEqual(provenance, {
+        overrun: false,
+        followUpSkipped: null,
+        targetId: "ssh-loopback",
+        targetLabel: "SSH loopback",
+        targetMode: "ssh",
+        sshHost: ssh.alias,
+        recipeDigest: JSON.parse(String(command)).recipeDigest,
+      });
+      for (const [step, output] of [
+        ["baseline", "s1.out"],
+        ["condition", "s2.out"],
+      ] as const) {
+        const text = yield* fs.readFileString(remote + "/" + output);
+        assert.deepStrictEqual(artifacts[step].stdout, {
+          sha256: sha256Hex(text),
+          byteLength: Buffer.byteLength(text),
+        });
+      }
+      const settledAt = DateTime.formatIso(DateTime.makeUnsafe(Number(finished_at)));
+      assert.match(String(entry["entry_id"]), /^exp_run_[0-9a-f]{24}$/u);
+      assert.include(String(entry["result"]), "Baseline 12 → ");
+      assert.include(String(entry["result"]), " 9 ms ");
+      assert.include(String(entry["result"]), "(supported)");
+      assert.deepInclude(entry, {
+        project_id: projectId,
+        revision: 1,
+        verdict: "success",
+        do_not_retry: 0,
+        title: "A smaller loop runs faster",
+        hypothesis: "A smaller loop runs faster",
+        change_text: run.conditionLabel,
+        server_label: `SSH loopback (${ssh.alias})`,
+        study_id: studyId,
+        run_id: run.runId,
+        created_at: settledAt,
+        updated_at: settledAt,
+      });
+
+      // A replayed settlement keeps the existing entry, including a person's deletion.
+      yield* sql`UPDATE research_experiment_log SET deleted_at='t', title='Edited'`;
+      yield* sql`UPDATE research_study_runs SET status='running' WHERE run_id=${run.runId}`;
+      yield* client[RESEARCH_WS_METHODS.studyTick]({ projectId });
+      const replayed = yield* entries;
+      assert.equal(replayed.length, 1);
+      assert.equal(replayed[0]?.["title"], "Edited");
+      assert.equal(replayed[0]?.["deleted_at"], "t");
+      const [after] = yield* sql<{ status: string }>`
+        SELECT status FROM research_study_runs WHERE run_id=${run.runId}
+      `;
+      assert.equal(after?.status, "completed");
+    }).pipe(Effect.provide(app(file)));
+  }).pipe(Effect.scoped, Effect.provide(host)),
 );
 
 it.live("does not adopt an SSH verdict once the coordinator changed during the run", () =>

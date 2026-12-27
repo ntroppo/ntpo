@@ -1,5 +1,6 @@
 import type { StudyMaterial } from "@ntpo/contracts";
 import { sha256Hex } from "@ntpo/shared/researchDirectionContext";
+import { computeWelchComparison } from "@ntpo/shared/studyInference";
 import type { ChainStatus, ChainStepState } from "./chainScript.ts";
 import {
   collectSecondaryMetrics,
@@ -54,6 +55,7 @@ export interface RunEvaluation {
   readonly followUp: number | null;
   readonly baselineUnit?: string | null;
   readonly conditionUnit?: string | null;
+  readonly conditionConvertedFrom?: string;
   readonly baselineStats?: MetricSampleStats;
   readonly conditionStats?: MetricSampleStats;
   readonly secondaryMetrics?: ReadonlyArray<SecondaryMetric>;
@@ -65,6 +67,25 @@ export interface RunEvaluation {
 }
 
 export const STEP_LABEL = { 1: "baseline", 2: "condition", 3: "follow-up" } as const;
+
+const UNIT_SCALE = new Map<string, { readonly kind: "time" | "share"; readonly factor: number }>([
+  ["ns", { kind: "time", factor: 1 }],
+  ["us", { kind: "time", factor: 1e3 }],
+  // Micro sign (U+00B5) and Greek mu (U+03BC).
+  ["\u00b5s", { kind: "time", factor: 1e3 }],
+  ["\u03bcs", { kind: "time", factor: 1e3 }],
+  ["ms", { kind: "time", factor: 1e6 }],
+  ["s", { kind: "time", factor: 1e9 }],
+  ["sec", { kind: "time", factor: 1e9 }],
+  ["min", { kind: "time", factor: 6e10 }],
+  ["%", { kind: "share", factor: 1 }],
+  ["ratio", { kind: "share", factor: 100 }],
+]);
+
+const noiseNote = (locale: StudyLocale, delta: number, low: number, high: number) =>
+  locale === "ko"
+    ? `차이 ${delta}의 95% 신뢰구간(${low} ~ ${high})이 0을 포함해 판단을 보류합니다`
+    : `The difference ${delta} is within sample variance (95% confidence interval ${low} to ${high} includes 0), so it is not assessed`;
 
 export const studyChecksKit = (
   copyOf: (locale: StudyLocale) => StudyCopy,
@@ -265,34 +286,54 @@ export const studyChecksKit = (
       (step): step is ChainStepState => step !== null && step.cpuMs !== null,
     )?.cpuMs ?? 0;
 
-  // Welch standard error of the mean difference. Only repeated measurements carry variance.
-  const standardError = (
-    samples: number,
-    baseline: MetricSampleStats | undefined,
-    condition: MetricSampleStats | undefined,
-  ): number | null => {
-    if (samples < 2 || !baseline || !condition) return null;
-    const n1 = baseline.samples.length;
-    const n2 = condition.samples.length;
-    const s1 = baseline.stdDev;
-    const s2 = condition.stdDev;
-    if (s1 === null || s2 === null || n1 < 2 || n2 < 2) return null;
-    const se = Math.sqrt((s1 * s1) / n1 + (s2 * s2) / n2);
-    return Number.isFinite(se) && se > 0 ? se : null;
+  const convertUnit = (value: number, from: string, to: string): number | null => {
+    const source = from.trim().toLowerCase();
+    const target = to.trim().toLowerCase();
+    if (source === target) return value;
+    const a = UNIT_SCALE.get(source);
+    const b = UNIT_SCALE.get(target);
+    return a && b && a.kind === b.kind ? finiteOrNull((value * a.factor) / b.factor) : null;
   };
 
-  const withinNoise = (baseline: number, condition: number, se: number | null) =>
-    se !== null && Math.abs(condition - baseline) < 1.96 * se;
+  // Null means the two units measure different things. Unlisted units keep their own label.
+  const convertStats = (
+    stats: MetricSampleStats,
+    from: string,
+    to: string,
+  ): MetricSampleStats | null => {
+    const convert = (value: number | null) =>
+      value === null ? null : convertUnit(value, from, to);
+    const value = convert(stats.value);
+    if (value === null) return null;
+    if (from === to || !UNIT_SCALE.has(from.trim().toLowerCase())) return stats;
+    const samples = stats.samples.flatMap((sample) => convert(sample) ?? []);
+    if (samples.length !== stats.samples.length) return null;
+    return { ...stats, value, unit: to, samples, stdDev: convert(stats.stdDev) };
+  };
+
+  // Only repeated measurements carry variance, so single samples have no inference.
+  const inferenceOf = (
+    baseline: MetricSampleStats | undefined,
+    condition: MetricSampleStats | undefined,
+  ) =>
+    !baseline || !condition || baseline.value === null || condition.value === null
+      ? null
+      : computeWelchComparison(
+          { mean: baseline.value, stdDev: baseline.stdDev, n: baseline.samples.length },
+          { mean: condition.value, stdDev: condition.stdDev, n: condition.samples.length },
+        );
+
+  const withinNoise = (inference: ReturnType<typeof inferenceOf>) =>
+    inference !== null && inference.ciLow <= 0 && inference.ciHigh >= 0;
 
   const judge = (
     direction: RunFacts["metricDirection"],
     baseline: number | null,
     condition: number | null,
-    se: number | null,
+    inference: ReturnType<typeof inferenceOf>,
   ): StudyMaterial["proposedAssessment"] => {
     if (baseline === null || condition === null) return "unassessed";
-    if (rounded(baseline) === rounded(condition) || withinNoise(baseline, condition, se))
-      return "inconclusive";
+    if (rounded(baseline) === rounded(condition) || withinNoise(inference)) return "inconclusive";
     const better = direction === "lower_is_better" ? condition < baseline : condition > baseline;
     return better ? "supported" : "contradicted";
   };
@@ -300,17 +341,25 @@ export const studyChecksKit = (
   const evaluateRun = (facts: RunFacts, status: ChainStatus, metricKey: string): RunEvaluation => {
     const outcome = outcomeOf(status);
     const baselineStats = extractStepMetric(status.steps[1], metricKey, facts);
-    const conditionStats = extractStepMetric(status.steps[2], metricKey, facts);
+    const reportedCondition = extractStepMetric(status.steps[2], metricKey, facts);
     const followUpStats = extractStepMetric(status.steps[3], metricKey, facts);
     const baseline = baselineStats.value;
-    const condition = conditionStats.value;
-    const followUp = followUpStats.value;
     const baselineUnit = baselineStats.unit ?? facts.metricUnit;
+    const reportedUnit = reportedCondition.unit ?? facts.metricUnit;
+    const converted =
+      baseline === null ? null : convertStats(reportedCondition, reportedUnit, baselineUnit);
+    const unitsMatch = converted !== null;
+    const conditionStats = converted ?? reportedCondition;
+    const condition = conditionStats.value;
     const conditionUnit = conditionStats.unit ?? facts.metricUnit;
-    const unitsMatch =
-      baseline !== null &&
-      condition !== null &&
-      baselineUnit.toLowerCase() === conditionUnit.toLowerCase();
+    const followUp =
+      followUpStats.value === null
+        ? null
+        : (convertUnit(
+            followUpStats.value,
+            followUpStats.unit ?? facts.metricUnit,
+            unitsMatch ? baselineUnit : facts.metricUnit,
+          ) ?? followUpStats.value);
     const spent = lastCpu(status);
     const overrun =
       status.overrunAt !== null || (facts.budgetUnit === "cpu_ms" && spent > facts.reserved);
@@ -373,7 +422,7 @@ export const studyChecksKit = (
             facts.metricDirection,
             baseline,
             condition,
-            standardError(facts.samples ?? 1, baselineStats, conditionStats),
+            inferenceOf(baselineStats, conditionStats),
           )
         : outcome === "completed" && baseline !== null && condition !== null && !unitsMatch
           ? "inconclusive"
@@ -385,6 +434,7 @@ export const studyChecksKit = (
       followUp,
       baselineUnit,
       conditionUnit,
+      ...(conditionUnit !== reportedUnit ? { conditionConvertedFrom: reportedUnit } : {}),
       baselineStats,
       conditionStats,
       ...(secondaryMetrics.length > 0 ? { secondaryMetrics } : {}),
@@ -495,6 +545,9 @@ export const studyChecksKit = (
             : "isolated empty workspace";
     const unitsComparable =
       evaluation.checks.find((c) => c.name === "units_comparable")?.status === "passed";
+    const shownUnit = unitsComparable
+      ? (evaluation.baselineUnit ?? facts.metricUnit)
+      : facts.metricUnit;
     const sharedEvaluator =
       evaluation.conditionStats?.collector ??
       evaluation.baselineStats?.collector ??
@@ -562,25 +615,25 @@ export const studyChecksKit = (
               evaluation.baseline,
               facts.conditionLabel,
               evaluation.condition,
-              facts.metricUnit,
+              shownUnit,
               shownDelta(delta),
             );
-    const se = standardError(
-      facts.samples ?? 1,
-      evaluation.baselineStats,
-      evaluation.conditionStats,
-    );
-    const noisy =
-      evaluation.assessment === "inconclusive" &&
-      evaluation.baseline !== null &&
-      evaluation.condition !== null &&
-      se !== null &&
-      withinNoise(evaluation.baseline, evaluation.condition, se);
+    const inference = unitsComparable
+      ? inferenceOf(evaluation.baselineStats, evaluation.conditionStats)
+      : null;
     const limitation = [
       copy.enforcement,
       violated.length > 0 ? copy.guardrailFailed(violated.join(", ")) : null,
-      noisy && delta !== null
-        ? copy.withinNoise(shownDelta(delta), Number(se.toPrecision(3)))
+      evaluation.assessment === "inconclusive" &&
+      inference !== null &&
+      delta !== null &&
+      withinNoise(inference)
+        ? noiseNote(
+            facts.locale,
+            shownDelta(delta),
+            Number(inference.ciLow.toPrecision(3)),
+            Number(inference.ciHigh.toPrecision(3)),
+          )
         : null,
       facts.workspaceMode === "worktree" && status.sourceDirty
         ? copy.worktreeDirty(status.sourceDirty)
@@ -598,10 +651,7 @@ export const studyChecksKit = (
       question: clean(facts.hypothesis, "hypothesis"),
       execution,
       interpretation: clean(interpretation, "interpretation"),
-      changes: clean(
-        copy.changes(facts.conditionLabel, evaluation.followUp, facts.metricUnit),
-        "changes",
-      ),
+      changes: clean(copy.changes(facts.conditionLabel, evaluation.followUp, shownUnit), "changes"),
       limitation: clean(limitation, "limitation"),
       next: clean(next, "next"),
       proposedAssessment: evaluation.assessment,
@@ -609,7 +659,13 @@ export const studyChecksKit = (
       comparison: {
         compatible:
           evaluation.baseline !== null && evaluation.condition !== null && unitsComparable,
-        explanation: clean(copy.comparison(facts.metricUnit), "comparison"),
+        explanation: clean(
+          copy.comparison(shownUnit) +
+            (evaluation.conditionConvertedFrom
+              ? ` · ${facts.conditionLabel}: ${evaluation.conditionConvertedFrom} → ${shownUnit}`
+              : ""),
+          "comparison",
+        ),
         baseline: measure(
           "baseline",
           evaluation.baseline,
@@ -638,6 +694,7 @@ export const studyChecksKit = (
   };
   return {
     parseMetric,
+    convertUnit,
     outcomeOf,
     evaluateRun,
     buildMaterial,
@@ -648,6 +705,7 @@ export const studyChecksKit = (
 
 export const {
   parseMetric,
+  convertUnit,
   outcomeOf,
   evaluateRun,
   buildMaterial,

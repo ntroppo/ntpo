@@ -42,7 +42,7 @@ const COPY = {
       value === null ? metric + " 측정값 없음 (기준 " + limit + ")" : metric + " " + value + " (기준 " + limit + ")",
     guardrailFailed: (items) => "보호 지표 기준을 지키지 못했어요: " + items,
     separateStates: "실행 성공, 검사 통과, 재현, 가설 평가는 별도 상태입니다",
-    withinNoise: (delta, se) => "차이 " + delta + "가 표본 변동(±SE " + se + ")의 1.96배보다 작아 판단을 보류합니다",
+    withinNoise: (delta, low, high) => "차이 " + delta + "의 95% 신뢰구간(" + low + " ~ " + high + ")이 0을 포함해 판단을 보류합니다",
     changes: (label, followUp, unit) =>
       label + " 실행 결과를 반영했습니다" + (followUp !== null ? " · 같은 목표 안의 후속 탐색(새 조건) 자동 실행: " + followUp + " " + unit : ""),
     comparison: (unit) =>
@@ -117,7 +117,7 @@ const COPY = {
       value === null ? metric + " not measured (required " + limit + ")" : metric + " " + value + " (required " + limit + ")",
     guardrailFailed: (items) => "Guardrail not met: " + items,
     separateStates: "Execution, checks, replication and assessment are separate states",
-    withinNoise: (delta, se) => "The difference " + delta + " is within sample variance (less than 1.96 × ±SE " + se + "), so it is not assessed",
+    withinNoise: (delta, low, high) => "The difference " + delta + " is within sample variance (95% confidence interval " + low + " to " + high + " includes 0), so it is not assessed",
     changes: (label, followUp, unit) =>
       "Recorded the " + label + " run" + (followUp !== null ? " · follow-up exploration (new condition) ran automatically: " + followUp + " " + unit : ""),
     comparison: (unit) =>
@@ -474,35 +474,139 @@ function lastCpu(status) {
   return 0;
 }
 
-function standardError(samples, baseline, condition) {
-  if (samples < 2 || !baseline || !condition) return null;
+const UNIT_SCALE = new Map([
+  ["ns", { kind: "time", factor: 1 }],
+  ["us", { kind: "time", factor: 1e3 }],
+  ["\\u00b5s", { kind: "time", factor: 1e3 }],
+  ["\\u03bcs", { kind: "time", factor: 1e3 }],
+  ["ms", { kind: "time", factor: 1e6 }],
+  ["s", { kind: "time", factor: 1e9 }],
+  ["sec", { kind: "time", factor: 1e9 }],
+  ["min", { kind: "time", factor: 6e10 }],
+  ["%", { kind: "share", factor: 1 }],
+  ["ratio", { kind: "share", factor: 100 }],
+]);
+
+function convertUnit(value, from, to) {
+  const source = from.trim().toLowerCase(), target = to.trim().toLowerCase();
+  if (source === target) return value;
+  const a = UNIT_SCALE.get(source), b = UNIT_SCALE.get(target);
+  return a && b && a.kind === b.kind ? finiteOrNull((value * a.factor) / b.factor) : null;
+}
+
+function convertStats(stats, from, to) {
+  const convert = (value) => (value === null ? null : convertUnit(value, from, to));
+  const value = convert(stats.value);
+  if (value === null) return null;
+  if (from === to || !UNIT_SCALE.has(from.trim().toLowerCase())) return stats;
+  const samples = stats.samples.flatMap((sample) => convert(sample) ?? []);
+  if (samples.length !== stats.samples.length) return null;
+  return Object.assign({}, stats, { value, unit: to, samples, stdDev: convert(stats.stdDev) });
+}
+
+// Mirrors computeWelchComparison in packages/shared/src/studyInference.ts.
+const LANCZOS_COEFFS = [
+  0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313,
+  -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6,
+  1.5056327351493116e-7,
+];
+
+function logGamma(z) {
+  if (z < 0.5) return Math.log(Math.PI / Math.sin(Math.PI * z)) - logGamma(1 - z);
+  const zm = z - 1;
+  let x = LANCZOS_COEFFS[0];
+  for (let i = 1; i < LANCZOS_COEFFS.length; i++) x += LANCZOS_COEFFS[i] / (zm + i);
+  const t = zm + 7 + 0.5;
+  return 0.5 * Math.log(2 * Math.PI) + (zm + 0.5) * Math.log(t) - t + Math.log(x);
+}
+
+function betacf(a, b, x) {
+  const floor = (n) => (Math.abs(n) < 1e-30 ? 1e-30 : n);
+  const qab = a + b, qap = a + 1, qam = a - 1;
+  let c = 1, d = 1 / floor(1 - (qab * x) / qap), h = d;
+  for (let m = 1; m <= 200; m++) {
+    const m2 = 2 * m;
+    let aa = (m * (b - m) * x) / ((qam + m2) * (a + m2));
+    d = 1 / floor(1 + aa * d);
+    c = floor(1 + aa / c);
+    h *= d * c;
+    aa = (-(a + m) * (qab + m) * x) / ((a + m2) * (qap + m2));
+    d = 1 / floor(1 + aa * d);
+    c = floor(1 + aa / c);
+    const del = d * c;
+    h *= del;
+    if (Math.abs(del - 1) < 1e-12) break;
+  }
+  return h;
+}
+
+function betainc(a, b, x) {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const bt = Math.exp(logGamma(a + b) - logGamma(a) - logGamma(b) + a * Math.log(x) + b * Math.log(1 - x));
+  return x < (a + 1) / (a + b + 2) ? (bt * betacf(a, b, x)) / a : 1 - (bt * betacf(b, a, 1 - x)) / b;
+}
+
+function twoTailedP(absT, df) {
+  if (!Number.isFinite(absT) || !Number.isFinite(df) || df <= 0 || absT === 0) return 1;
+  return Math.min(1, Math.max(0, betainc(df / 2, 0.5, df / (df + absT * absT))));
+}
+
+function tCritical95(df) {
+  let lo = 0, hi = 2;
+  while (hi < 1e6 && twoTailedP(hi, df) > 0.05) hi *= 2;
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    if (twoTailedP(mid, df) > 0.05) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+function inferenceOf(baseline, condition) {
+  if (!baseline || !condition || baseline.value === null || condition.value === null) return null;
   const n1 = baseline.samples.length, n2 = condition.samples.length, s1 = baseline.stdDev, s2 = condition.stdDev;
-  if (s1 === null || s2 === null || n1 < 2 || n2 < 2) return null;
-  const se = Math.sqrt((s1 * s1) / n1 + (s2 * s2) / n2);
-  return Number.isFinite(se) && se > 0 ? se : null;
+  if (n1 < 2 || n2 < 2 || s1 === null || s2 === null || !Number.isFinite(s1) || !Number.isFinite(s2)) return null;
+  const diff = condition.value - baseline.value;
+  const v1 = (s1 * s1) / n1, v2 = (s2 * s2) / n2, vSum = v1 + v2;
+  const se = Math.sqrt(vSum);
+  if (!Number.isFinite(diff) || !Number.isFinite(se)) return null;
+  const rounding = 10 * Number.EPSILON * Math.max(Math.abs(baseline.value), Math.abs(condition.value));
+  if (se <= rounding) {
+    const exact = Math.abs(diff) <= rounding ? 0 : diff;
+    return { ciLow: exact, ciHigh: exact };
+  }
+  const share = v1 / vSum;
+  const df = 1 / (share ** 2 / (n1 - 1) + (1 - share) ** 2 / (n2 - 1));
+  const margin = tCritical95(df) * se;
+  return { ciLow: diff - margin, ciHigh: diff + margin };
 }
 
-function withinNoise(baseline, condition, se) {
-  return se !== null && Math.abs(condition - baseline) < 1.96 * se;
-}
+const withinNoise = (inference) => inference !== null && inference.ciLow <= 0 && inference.ciHigh >= 0;
 
-function judgeAssessment(direction, baseline, condition, se) {
+function judgeAssessment(direction, baseline, condition, inference) {
   if (baseline === null || condition === null) return "unassessed";
-  if (rounded(baseline) === rounded(condition) || withinNoise(baseline, condition, se)) return "inconclusive";
+  if (rounded(baseline) === rounded(condition) || withinNoise(inference)) return "inconclusive";
   return (direction === "lower_is_better" ? condition < baseline : condition > baseline) ? "supported" : "contradicted";
 }
 
 function evaluateRun(facts, status, metricKey) {
   const outcome = outcomeOf(status);
   const baselineStats = extractStepMetric(status.steps[1], metricKey, facts);
-  const conditionStats = extractStepMetric(status.steps[2], metricKey, facts);
+  const reportedCondition = extractStepMetric(status.steps[2], metricKey, facts);
   const followUpStats = extractStepMetric(status.steps[3], metricKey, facts);
   const baseline = baselineStats.value;
+  const baselineUnit = baselineStats.unit ?? facts.metricUnit;
+  const reportedUnit = reportedCondition.unit ?? facts.metricUnit;
+  const converted = baseline === null ? null : convertStats(reportedCondition, reportedUnit, baselineUnit);
+  const unitsMatch = converted !== null;
+  const conditionStats = converted ?? reportedCondition;
   const condition = conditionStats.value;
-  const followUp = followUpStats.value;
-  const baselineUnit = baselineStats.unit || facts.metricUnit;
-  const conditionUnit = conditionStats.unit || facts.metricUnit;
-  const unitsMatch = baseline !== null && condition !== null && baselineUnit.toLowerCase() === conditionUnit.toLowerCase();
+  const conditionUnit = conditionStats.unit ?? facts.metricUnit;
+  const followUp =
+    followUpStats.value === null
+      ? null
+      : convertUnit(followUpStats.value, followUpStats.unit ?? facts.metricUnit, unitsMatch ? baselineUnit : facts.metricUnit) ?? followUpStats.value;
   const spent = lastCpu(status);
   const overrun = status.overrunAt !== null || (facts.budgetUnit === "cpu_ms" && spent > facts.reserved);
   const executionStatus = outcome === "completed" ? "passed" : outcome === "failed" ? "failed" : "missing";
@@ -531,9 +635,11 @@ function evaluateRun(facts, status, metricKey) {
     });
   }
   const exitCode = status.steps[2] && status.steps[2].code !== null ? status.steps[2].code : status.steps[1] && status.steps[1].code !== null ? status.steps[1].code : null;
-  const assessment = outcome === "completed" && unitsMatch ? judgeAssessment(facts.metricDirection, baseline, condition, standardError(facts.samples ?? 1, baselineStats, conditionStats)) : outcome === "completed" && baseline !== null && condition !== null && !unitsMatch ? "inconclusive" : "unassessed";
+  const assessment = outcome === "completed" && unitsMatch ? judgeAssessment(facts.metricDirection, baseline, condition, inferenceOf(baselineStats, conditionStats)) : outcome === "completed" && baseline !== null && condition !== null && !unitsMatch ? "inconclusive" : "unassessed";
   return {
-    outcome, baseline, condition, followUp, baselineUnit, conditionUnit, baselineStats, conditionStats,
+    outcome, baseline, condition, followUp, baselineUnit, conditionUnit,
+    ...(conditionUnit !== reportedUnit ? { conditionConvertedFrom: reportedUnit } : {}),
+    baselineStats, conditionStats,
     ...(secondaryMetrics.length > 0 ? { secondaryMetrics } : {}),
     spent, overrun, checks,
     assessment: violated.length > 0 && assessment === "supported" ? "inconclusive" : assessment,
@@ -581,6 +687,7 @@ function buildMaterial(facts, status, evaluation, next) {
     : facts.workspaceMode === "ssh_remote" ? "ssh remote workspace"
     : "isolated empty workspace";
   const unitsComparable = evaluation.checks.some((c) => c.name === "units_comparable" && c.status === "passed");
+  const shownUnit = unitsComparable ? (evaluation.baselineUnit ?? facts.metricUnit) : facts.metricUnit;
   const sharedEvaluator = (evaluation.conditionStats && evaluation.conditionStats.collector) || (evaluation.baselineStats && evaluation.baselineStats.collector) || "ntpo stdout metric parser v1";
   const measure = (condition, value, unit, source, stats) => ({
     condition, metric: facts.metric, unit: clean(unit, "unit"), value, evaluator: sharedEvaluator, inputVersion,
@@ -599,13 +706,14 @@ function buildMaterial(facts, status, evaluation, next) {
   const interpretation =
     evaluation.outcome !== "completed" ? copy.noConclusion(outcomeText)
     : delta === null || evaluation.baseline === null || evaluation.condition === null ? copy.metricMissing
-    : copy.interpretation(evaluation.baseline, facts.conditionLabel, evaluation.condition, facts.metricUnit, shownDelta(delta));
-  const se = standardError(facts.samples ?? 1, evaluation.baselineStats, evaluation.conditionStats);
-  const noisy = evaluation.assessment === "inconclusive" && evaluation.baseline !== null && evaluation.condition !== null && se !== null && withinNoise(evaluation.baseline, evaluation.condition, se);
+    : copy.interpretation(evaluation.baseline, facts.conditionLabel, evaluation.condition, shownUnit, shownDelta(delta));
+  const inference = unitsComparable ? inferenceOf(evaluation.baselineStats, evaluation.conditionStats) : null;
   const limitation = [
     copy.enforcement,
     violated.length > 0 ? copy.guardrailFailed(violated.join(", ")) : null,
-    noisy && delta !== null ? copy.withinNoise(shownDelta(delta), Number(se.toPrecision(3))) : null,
+    evaluation.assessment === "inconclusive" && delta !== null && withinNoise(inference)
+      ? copy.withinNoise(shownDelta(delta), Number(inference.ciLow.toPrecision(3)), Number(inference.ciHigh.toPrecision(3)))
+      : null,
     facts.purpose === "replication" ? copy.replicationRequested : copy.replicationNotRun,
     failedChecks.length > 0 ? copy.checksNotPassed(failedChecks.join(", ")) : null,
     status.followUpSkipped ? copy.skipped(status.followUpSkipped) : null,
@@ -615,14 +723,14 @@ function buildMaterial(facts, status, evaluation, next) {
     material: {
       schema: 1, synthetic: false, question: clean(facts.hypothesis, "hypothesis"), execution,
       interpretation: clean(interpretation, "interpretation"),
-      changes: clean(copy.changes(facts.conditionLabel, evaluation.followUp, facts.metricUnit), "changes"),
+      changes: clean(copy.changes(facts.conditionLabel, evaluation.followUp, shownUnit), "changes"),
       limitation: clean(limitation, "limitation"),
       next: clean(next, "next"),
       proposedAssessment: evaluation.assessment,
       replication: facts.purpose === "replication" ? "requested" : "not_requested",
       comparison: {
         compatible: evaluation.baseline !== null && evaluation.condition !== null && unitsComparable,
-        explanation: clean(copy.comparison(facts.metricUnit), "comparison"),
+        explanation: clean(copy.comparison(shownUnit) + (evaluation.conditionConvertedFrom ? " · " + facts.conditionLabel + ": " + evaluation.conditionConvertedFrom + " → " + shownUnit : ""), "comparison"),
         baseline: measure("baseline", evaluation.baseline, evaluation.baselineUnit || facts.metricUnit, "ev-baseline", evaluation.baselineStats),
         condition: measure(facts.conditionLabel, evaluation.condition, evaluation.conditionUnit || facts.metricUnit, "ev-condition", evaluation.conditionStats),
       },

@@ -1,4 +1,5 @@
 import {
+  EXPERIMENT_LOG_MAX_ENTRIES_PER_PROJECT,
   ResearchError,
   StudyKey,
   type ResearchQuestionV2Option,
@@ -6,14 +7,17 @@ import {
 } from "@ntpo/contracts";
 import * as HostProcess from "@ntpo/shared/HostProcess";
 import { canonicalJson, sha256Hex } from "@ntpo/shared/researchDirectionContext";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import { owned, type Person } from "./ResearchAllocationOwner.ts";
 import { openTrustedJobLedger } from "./ResearchJobLedger.ts";
 import { AdmissionReceipt, isTerminal } from "./researchJobLedgerModel.ts";
-import { publishStudyRevision } from "./ResearchStudyReports.ts";
+import { nowIso } from "./researchRows.ts";
+import { publishStudyRevision, studyReportTitle } from "./ResearchStudyReports.ts";
 import {
   decodeAllowed,
   decodeLedgerScope,
@@ -36,12 +40,19 @@ import {
   type ChainRoot,
   type ChainStatus,
   type ChainStep,
+  type ChainStepState,
 } from "./studyRuns/chainScript.ts";
 import { decideNext } from "./studyRuns/nextDecision.ts";
 import { DEFAULT_NEED, place } from "./studyRuns/placement.ts";
 import type { StudyLocale } from "./studyRuns/studyCopy.ts";
 import { liveProgress } from "./studyRuns/liveProgress.ts";
-import { buildMaterial, evaluateRun, STEP_LABEL, type RunFacts } from "./studyRuns/studyChecks.ts";
+import {
+  buildMaterial,
+  convertUnit,
+  evaluateRun,
+  STEP_LABEL,
+  type RunFacts,
+} from "./studyRuns/studyChecks.ts";
 import {
   decodeVerdict,
   judgeProgram,
@@ -453,7 +464,48 @@ const openNextQuestion = Effect.fn("ResearchStudyRuns.openNext")(function* (
   yield* sql`UPDATE research_studies SET status='awaiting_plan', updated_at=${now} WHERE study_id=${study.study_id}`;
 });
 
-const stepSummary = (status: ChainStatus, overrun: boolean) =>
+interface RunTarget {
+  readonly id: string;
+  readonly label: string;
+  readonly mode: "local" | "ssh";
+  readonly sshHost: string | null;
+}
+
+const toRunTarget = ({ row, cfg }: Effect.Success<ReturnType<typeof loadTarget>>): RunTarget => ({
+  id: row.target_id,
+  label: row.label,
+  mode: row.mode,
+  sshHost: row.mode === "ssh" ? cfg.sshHost : null,
+});
+
+// The status script reads at most this many bytes of each file, and only the tail of stdout.
+const CAPTURE_LIMIT = { metricsJson: 16384, samplesJsonl: 32768, stdout: 4096 } as const;
+
+const stepArtifacts = (step: ChainStepState | null) =>
+  Object.fromEntries(
+    (["metricsJson", "samplesJsonl", "stdout"] as const).flatMap((name) => {
+      const text = step?.[name];
+      if (!text) return [];
+      const byteLength = Buffer.byteLength(text);
+      return [
+        [
+          name,
+          {
+            sha256: sha256Hex(text),
+            byteLength,
+            ...(byteLength >= CAPTURE_LIMIT[name] ? { atCaptureLimit: true } : {}),
+          },
+        ],
+      ];
+    }),
+  );
+
+const stepSummary = (
+  status: ChainStatus,
+  overrun: boolean,
+  target: RunTarget,
+  recipeDigest: string,
+) =>
   canonicalJson({
     steps: ([1, 2, 3] as const).map((n) => {
       const step = status.steps[n];
@@ -464,7 +516,66 @@ const stepSummary = (status: ChainStatus, overrun: boolean) =>
     }),
     overrun,
     followUpSkipped: status.followUpSkipped,
+    targetId: target.id,
+    targetLabel: target.label,
+    targetMode: target.mode,
+    ...(target.sshHost ? { sshHost: target.sshHost } : {}),
+    recipeDigest,
+    artifacts: {
+      baseline: stepArtifacts(status.steps[1]),
+      condition: stepArtifacts(status.steps[2]),
+      follow_up: stepArtifacts(status.steps[3]),
+    },
   });
+
+const LOG_VERDICT = {
+  supported: "success",
+  contradicted: "failure",
+  inconclusive: "hold",
+  unassessed: "hold",
+} as const;
+
+const logSettledRun = Effect.fn("ResearchStudyRuns.logSettled")(function* (
+  study: StudyRow,
+  run: RunRow,
+  judged: Pick<Verdict, "evaluation" | "material">,
+  target: RunTarget,
+  at: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [active] = yield* sql<{ total: number }>`
+    SELECT count(*) AS total FROM research_experiment_log
+    WHERE project_id=${run.project_id} AND deleted_at IS NULL
+  `;
+  if ((active?.total ?? 0) >= EXPERIMENT_LOG_MAX_ENTRIES_PER_PROJECT) {
+    yield* Effect.logWarning("Experiment log is full; the settled run was not added.", {
+      runId: run.run_id,
+    });
+    return;
+  }
+  const { assessment } = judged.evaluation;
+  const settledAt = Option.map(DateTime.make(at), DateTime.formatIso);
+  const createdAt = Option.isSome(settledAt) ? settledAt.value : yield* nowIso;
+  yield* sql`
+    INSERT INTO research_experiment_log ${sql.insert({
+      entry_id: "exp_run_" + sha256Hex(run.run_id).slice(0, 24),
+      project_id: run.project_id,
+      revision: 1,
+      verdict: LOG_VERDICT[assessment],
+      do_not_retry: 0,
+      title: studyReportTitle(study.hypothesis),
+      hypothesis: study.hypothesis,
+      change_text: run.condition_label,
+      result: `${judged.material.interpretation} (${assessment})`,
+      server_label: target.sshHost ? `${target.label} (${target.sshHost})` : target.label,
+      study_id: run.study_id,
+      run_id: run.run_id,
+      created_at: createdAt,
+      updated_at: createdAt,
+    })}
+    ON CONFLICT(entry_id) DO NOTHING
+  `;
+});
 
 const otherAllowedTarget = Effect.fn("ResearchStudyRuns.otherTarget")(function* (
   study: StudyRow,
@@ -513,6 +624,7 @@ const settle = Effect.fn("ResearchStudyRuns.settle")(function* (
   study: StudyRow,
   run: RunRow,
   judged: Omit<Verdict, "format" | "epoch" | "decidedAt">,
+  target: RunTarget,
   at: number,
   note: string,
   person: Person,
@@ -528,21 +640,37 @@ const settle = Effect.fn("ResearchStudyRuns.settle")(function* (
       if (!current) return;
       const { status, evaluation } = judged;
       const last = status.steps[3] ?? status.steps[2] ?? status.steps[1];
+      const settledStatus =
+        evaluation.outcome === "stopped" || evaluation.outcome === "completed"
+          ? evaluation.outcome
+          : "failed";
+      const { recipeDigest } = yield* decodeCommands(freshRun.command);
+      const comparedUnit = judged.material.comparison.compatible
+        ? evaluation.baselineUnit
+        : study.metric_unit;
+      // Readers of this row compare its values as study.metric_unit.
+      const inMetricUnit = (value: number | null, unit: string | null | undefined) =>
+        value === null
+          ? null
+          : (convertUnit(value, unit ?? study.metric_unit, study.metric_unit) ?? value);
       yield* sql`
     UPDATE research_study_runs
-    SET status=${evaluation.outcome === "stopped" ? "stopped" : evaluation.outcome === "completed" ? "completed" : "failed"},
+    SET status=${settledStatus},
         execution=${evaluation.outcome === "stopped" ? "failed" : evaluation.outcome},
-        exit_code=${evaluation.exitCode}, baseline_value=${evaluation.baseline},
-        condition_value=${evaluation.condition}, follow_up_value=${evaluation.followUp},
+        exit_code=${evaluation.exitCode},
+        baseline_value=${inMetricUnit(evaluation.baseline, evaluation.baselineUnit)},
+        condition_value=${inMetricUnit(evaluation.condition, evaluation.conditionUnit)},
+        follow_up_value=${inMetricUnit(evaluation.followUp, comparedUnit)},
         unit=${study.metric_unit}, stdout_tail=${(last?.stdout ?? "").slice(-4096)},
         stderr_tail=${(last?.stderr ?? "").slice(-4096)},
-        live_progress_json=NULL, metrics_json=${stepSummary(status, evaluation.overrun)},
+        live_progress_json=NULL, metrics_json=${stepSummary(status, evaluation.overrun, target, recipeDigest)},
         checks_json=${canonicalJson(evaluation.checks)}, spent=${evaluation.spent}, finished_at=${at},
         transport_note=${note}
     WHERE run_id=${run.run_id}
   `;
       yield* publishRunReport(current, freshRun, judged.material, judged.evidence);
       yield* openNextQuestion(current, freshRun, judged.decision, at);
+      if (settledStatus !== "stopped") yield* logSettledRun(current, freshRun, judged, target, at);
     }),
   );
 });
@@ -551,7 +679,7 @@ const finalize = Effect.fn("ResearchStudyRuns.finalize")(function* (
   study: StudyRow,
   run: RunRow,
   status: ChainStatus,
-  targetLabel: string,
+  target: RunTarget,
   note: string,
   person: Person,
   localOnly: boolean,
@@ -559,7 +687,7 @@ const finalize = Effect.fn("ResearchStudyRuns.finalize")(function* (
   const current = yield* currentRunStudy(run, person, localOnly);
   if (!current) return;
   const now = yield* nowMs;
-  const { facts, commands } = yield* factsFor(study, run, targetLabel);
+  const { facts, commands } = yield* factsFor(study, run, target.label);
   const evaluation = evaluateRun(facts, status, metricKeyFor(study.metric));
   yield* observe(
     run,
@@ -588,6 +716,7 @@ const finalize = Effect.fn("ResearchStudyRuns.finalize")(function* (
     study,
     run,
     { status, evaluation, decision, material, evidence },
+    target,
     now,
     note,
     person,
@@ -599,6 +728,7 @@ const adoptVerdict = Effect.fn("ResearchStudyRuns.adopt")(function* (
   study: StudyRow,
   run: RunRow,
   verdict: Verdict,
+  target: RunTarget,
   person: Person,
 ) {
   if (!(yield* currentRunStudy(run, person, false))) return;
@@ -611,6 +741,7 @@ const adoptVerdict = Effect.fn("ResearchStudyRuns.adopt")(function* (
     study,
     run,
     verdict,
+    target,
     verdict.decidedAt,
     "checked_remote|" + verdict.decidedAt,
     person,
@@ -640,7 +771,8 @@ const reconcileRun = Effect.fn("ResearchStudyRuns.reconcileRun")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   if (run.status === "queued" || !(yield* currentRunStudy(run, person, localOnly))) return;
-  const { row: target, transport } = yield* loadTarget(run.project_id, run.target_id);
+  const enrolled = yield* loadTarget(run.project_id, run.target_id);
+  const { row: target, transport } = enrolled;
   const modeToVerify = expectedMode ?? (localOnly ? "local" : undefined);
   if (modeToVerify && (run.target_mode !== modeToVerify || target.mode !== modeToVerify)) {
     const transportNote = sql`CASE WHEN status='cancel_requested' THEN transport_note ELSE 'target_changed' END`;
@@ -700,14 +832,15 @@ const reconcileRun = Effect.fn("ResearchStudyRuns.reconcileRun")(function* (
     return;
   }
   if (!parsed.judged)
-    return yield* finalize(study, run, parsed, target.label, "checked", person, localOnly);
+    return yield* finalize(study, run, parsed, toRunTarget(enrolled), "checked", person, localOnly);
   const remote = yield* remoteVerdict(study, parsed);
-  if (remote.verdict) return yield* adoptVerdict(study, run, remote.verdict, person);
+  if (remote.verdict)
+    return yield* adoptVerdict(study, run, remote.verdict, toRunTarget(enrolled), person);
   yield* finalize(
     study,
     run,
     parsed,
-    target.label,
+    toRunTarget(enrolled),
     "checked_after_remote|" + remote.reason,
     person,
     localOnly,

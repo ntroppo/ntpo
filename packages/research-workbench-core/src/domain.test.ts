@@ -1,6 +1,7 @@
 import { it, expect } from "vite-plus/test";
 import {
   compare,
+  controls,
   calculate,
   summarize,
   signed,
@@ -38,7 +39,7 @@ it("T08/T09 blocks missing controls, batch mismatches and the first sample pair 
     ...m(Number(row[1])),
     conditions: Object.fromEntries(header!.map((key, i) => [key, row[i] ?? ""])),
   }));
-  const [bad] = compare("latency", metrics[0]!, [metrics[1]!], ["model", "scope", "depth"]);
+  const [bad] = compare("latency", metrics[0]!, [metrics[1]!], ["model", "scope"]);
   expect(bad?.math).toBeNull();
   expect(bad?.checks.filter((c) => c.state === "mismatch").map((c) => c.key)).toEqual(["depth"]);
   const a = metrics[2]!,
@@ -47,11 +48,20 @@ it("T08/T09 blocks missing controls, batch mismatches and the first sample pair 
     "latency",
     a,
     [b, { ...b, conditions: { ...b.conditions, batch: "2" } }],
-    ["model", "batch"],
+    ["model"],
   );
   expect(ok?.math).toMatchObject({ diff: 2, relative: 10, improvement: -10 });
   expect(wrong?.status).toBe("incompatible");
   expect(compare("latency", m(1), [m(2)], [])[0]?.status).toBe("incomplete");
+});
+it("allows a declared batch difference in an otherwise controlled latency comparison", () => {
+  const conditions = Object.fromEntries(controls("latency").map((key) => [key, "1"]));
+  const base = { ...m(20), conditions };
+  const cand = { ...m(10), conditions: { ...conditions, batch: "2" } };
+  const [result] = compare("latency", base, [cand], ["batch"]);
+  expect(result?.status).toBe("comparable");
+  expect(result?.checks.find((check) => check.key === "batch")?.state).toBe("intentional_diff");
+  expect(result?.math?.speedup).toBe(2);
 });
 it("compares survey or statistics tables without a batch column as a general question", () => {
   const conditions = {

@@ -41,7 +41,7 @@ export function compare(kind: Question, base: Metric, candidates: Metric[], vary
             : (m.conditions[key] ?? "").trim();
       const a = field(base),
         b = field(candidate);
-      const intentional = vary.includes(key) && ["model", "device"].includes(key);
+      const intentional = key !== "unit" && key !== "direction" && vary.includes(key);
       const match = key === "unit" ? convert(candidate.value, b, a) !== null : a === b;
       const state =
         missing(a) || missing(b)
