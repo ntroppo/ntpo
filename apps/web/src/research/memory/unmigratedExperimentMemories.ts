@@ -2,7 +2,8 @@ import { useSyncExternalStore } from "react";
 
 import {
   EXPERIMENT_LOG_MIGRATED_KEY,
-  parseMigratedExperimentLogIds,
+  parseExperimentLogMarker,
+  readExperimentLogMarkerRaw,
 } from "./experimentLogMigration";
 import type { ExperimentMemoryEntry } from "./experimentMemoryModel";
 import {
@@ -25,7 +26,7 @@ function subscribe(listener: () => void) {
   };
 }
 
-const migratedMarker = () => browserStorage()?.getItem(EXPERIMENT_LOG_MIGRATED_KEY) ?? null;
+const migratedMarker = () => readExperimentLogMarkerRaw(browserStorage());
 
 /** The browser reports storage changes to other tabs only, so this tab calls it after a migration. */
 export function notifyExperimentLogMigrated() {
@@ -41,6 +42,6 @@ export function useUnmigratedExperimentMemories(
   const marker = useSyncExternalStore(subscribe, migratedMarker, () => null);
   if (mode === "local") return [];
   const own = selectProjectExperimentMemories(entries, projectId);
-  const migrated = parseMigratedExperimentLogIds(marker);
-  return own.filter((entry) => !migrated.has(entry.id));
+  const { migratedIds } = parseExperimentLogMarker(marker);
+  return own.filter((entry) => !migratedIds.has(entry.id));
 }

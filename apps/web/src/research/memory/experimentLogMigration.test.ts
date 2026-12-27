@@ -5,6 +5,7 @@ import { expect, it } from "vite-plus/test";
 import {
   EXPERIMENT_LOG_MIGRATED_KEY,
   planExperimentLogMigration,
+  readExperimentLogMarker,
   readMigratedExperimentLogIds,
   runExperimentLogMigration,
 } from "./experimentLogMigration";
@@ -33,7 +34,7 @@ function entry(id: string, projectKey = "a"): ExperimentMemoryEntry {
   };
 }
 
-const defaults = { projects, migratedIds: new Set<string>(), autoInjectByProject: {} };
+const defaults = { projects, ...readExperimentLogMarker(null), autoInjectByProject: {} };
 
 it("leaves unknown and ambiguous entries for review and ignores completed IDs", () => {
   const missing = entry("1", "missing");
@@ -88,8 +89,8 @@ it("keeps each destination's order in contract-sized batches and never re-enable
   ).toEqual([
     [remote, "b", 1, undefined],
     [local, "a", 50, false],
-    [local, "a", 50, false],
-    [local, "a", 1, false],
+    [local, "a", 50, undefined],
+    [local, "a", 1, undefined],
   ]);
   for (const batch of plan.batches) expect(isImportInput(batch)).toBe(true);
   expect(plan.batches.slice(1).flatMap((batch) => batch.entries.map((row) => row.entryId))).toEqual(
@@ -150,7 +151,7 @@ it("checkpoints imported and server-skipped IDs only, preserving v1 and retrying
     planExperimentLogMigration({
       ...defaults,
       entries,
-      migratedIds: readMigratedExperimentLogIds(storage),
+      ...readExperimentLogMarker(storage),
     });
   const plan = planNow();
   const rejected = [{ entryId: "invalid", reason: "invalid title" }];
@@ -168,6 +169,7 @@ it("checkpoints imported and server-skipped IDs only, preserving v1 and retrying
     rejected,
     unmapped: plan.unmapped,
     ambiguous: plan.ambiguous,
+    markerSaveError: false,
     failedBatches: [{ batch: plan.batches[0], error: "offline" }],
   });
   expect(readMigratedExperimentLogIds(storage)).toEqual(new Set(["prior", "new", "deleted"]));
@@ -203,7 +205,7 @@ it("supports unavailable storage and safely retries a corrupt completion marker"
     const plan = planExperimentLogMigration({
       ...defaults,
       entries: [entry("retry")],
-      migratedIds: readMigratedExperimentLogIds(storage),
+      ...readExperimentLogMarker(storage),
     });
     const summary = await runExperimentLogMigration({
       storage,
@@ -214,3 +216,74 @@ it("supports unavailable storage and safely retries a corrupt completion marker"
     if (storage) expect(readMigratedExperimentLogIds(storage)).toEqual(new Set(["retry"]));
   }
 });
+
+it("retries a failed opt-out but never overwrites a later re-enable for that destination", async () => {
+  const storage = markerStorage('["prior"]');
+  const planNow = (environmentId = local, entries: ExperimentMemoryEntry[] = []) =>
+    planExperimentLogMigration({
+      projects: [{ environmentId, projectId: "a" }],
+      entries,
+      autoInjectByProject: { a: false },
+      ...readExperimentLogMarker(storage),
+    });
+  const plan = planNow();
+  expect(plan.batches).toEqual([
+    { environmentId: local, projectId: "a", entries: [], autoInject: false },
+  ]);
+  await runExperimentLogMigration({
+    storage,
+    plan,
+    importBatch: async () => {
+      throw new Error("offline");
+    },
+  });
+  expect(planNow().batches).toEqual(plan.batches);
+
+  const sent: ExperimentLogImportInput[] = [];
+  const importBatch = async (batch: ExperimentLogImportInput) => {
+    sent.push(batch);
+    return { importedIds: [], skippedIds: [], rejected: [] };
+  };
+  await runExperimentLogMigration({ storage, plan, importBatch });
+  await runExperimentLogMigration({ storage, plan, importBatch });
+  expect(sent).toEqual(plan.batches);
+  expect(planNow().batches).toEqual([]);
+  expect(planNow(local, [entry("prior"), entry("new")]).batches).toEqual([
+    {
+      environmentId: local,
+      projectId: "a",
+      entries: [expect.objectContaining({ entryId: "new" })],
+    },
+  ]);
+  expect(planNow(remote).batches).toMatchObject([{ environmentId: remote, autoInject: false }]);
+
+  storage.getItem = () => {
+    throw new Error("SecurityError");
+  };
+  const retry = await runExperimentLogMigration({ storage, plan, importBatch });
+  expect(sent).toEqual(plan.batches);
+  expect(retry.markerSaveError).toBe(true);
+});
+
+it.each(["getItem", "setItem"] as const)(
+  "reports a marker %s failure separately from a successful import",
+  async (method) => {
+    const storage = markerStorage('["prior"]');
+    const read = storage.getItem;
+    storage[method] = () => {
+      throw new Error(method === "getItem" ? "SecurityError" : "QuotaExceededError");
+    };
+    const plan = planExperimentLogMigration({
+      ...defaults,
+      entries: [entry("new")],
+      ...readExperimentLogMarker(storage),
+    });
+    const summary = await runExperimentLogMigration({
+      storage,
+      plan,
+      importBatch: async () => ({ importedIds: ["new"], skippedIds: [], rejected: [] }),
+    });
+    expect(summary).toMatchObject({ importedCount: 1, failedBatches: [], markerSaveError: true });
+    expect(read(EXPERIMENT_LOG_MIGRATED_KEY)).toBe('["prior"]');
+  },
+);

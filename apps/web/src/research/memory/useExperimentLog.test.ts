@@ -50,7 +50,7 @@ function fakeServer(
     const run = vi
       .spyOn(researchRpc[method] as { run: Run }, "run")
       .mockImplementation(async () => {
-        const value = respond();
+        const value = await respond();
         return value instanceof Error
           ? AsyncResult.failure(Cause.fail(value))
           : AsyncResult.success(value);
@@ -170,6 +170,53 @@ describe("experiment log on a server", () => {
 
     await server.actions.setDeleted({ entryId: "e1", deleted: false, expectedRevision: 2 });
     expect(server.titles()).toEqual(["Batch x4"]);
+  });
+
+  it("keeps a deletion at revision 3 when an in-flight edit returns revision 2", async () => {
+    const edit = Promise.withResolvers<{ entry: ExperimentLogEntry }>();
+    using server = fakeServer({
+      experimentLogPut: () => edit.promise,
+      experimentLogSetDeleted: () => ({
+        entry: saved({ revision: 3, deletedAt: "2026-12-03T00:00:00.000Z" }),
+      }),
+    });
+    await server.resource.refresh();
+    const pending = server.actions.putEntry({ ...draft, entryId: "e1", expectedRevision: 1 });
+    await server.actions.setDeleted({ entryId: "e1", deleted: true, expectedRevision: 2 });
+    expect(server.titles()).toEqual([]);
+    edit.resolve({ entry: saved({ revision: 2 }) });
+    await pending;
+    expect(server.titles()).toEqual([]);
+  });
+
+  it("keeps a deletion through empty and stale lists until a newer list restores the entry", async () => {
+    const entries = [saved({ revision: 2 })];
+    using server = fakeServer(
+      {
+        experimentLogSetDeleted: () => ({
+          entry: saved({ revision: 3, deletedAt: "2026-12-03T00:00:00.000Z" }),
+        }),
+        experimentLogPut: () => ({ entry: saved({ revision: 5, title: "Edited" }) }),
+      },
+      entries,
+    );
+    await server.resource.refresh();
+    await server.actions.setDeleted({ entryId: "e1", deleted: true, expectedRevision: 2 });
+    entries.pop();
+    await server.resource.refresh();
+    entries.push(saved({ revision: 3 }));
+    await server.resource.refresh();
+    expect(server.titles()).toEqual([]);
+    entries[0] = saved({ revision: 4 });
+    await server.resource.refresh();
+    expect(server.titles()).toEqual(["Batch x4"]);
+    await server.actions.putEntry({
+      ...draft,
+      title: "Edited",
+      entryId: "e1",
+      expectedRevision: 4,
+    });
+    expect(server.titles()).toEqual(["Edited"]);
   });
 
   it("applies the auto-inject choice the server stored", async () => {

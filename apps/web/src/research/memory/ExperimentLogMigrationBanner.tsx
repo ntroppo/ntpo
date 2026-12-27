@@ -7,7 +7,7 @@ import { readProjects } from "~/state/entities";
 import { useResearchText } from "../i18n";
 import {
   planExperimentLogMigration,
-  readMigratedExperimentLogIds,
+  readExperimentLogMarker,
   runExperimentLogMigration,
 } from "./experimentLogMigration";
 import type { ExperimentMemoryEntry } from "./experimentMemoryModel";
@@ -84,7 +84,7 @@ export function ExperimentLogMigrationBanner({
       plan: planExperimentLogMigration({
         entries: pending,
         autoInjectByProject: choice === undefined ? {} : { [projectKey]: choice },
-        migratedIds: readMigratedExperimentLogIds(storage),
+        ...readExperimentLogMarker(storage),
         projects: projects.map((project) => ({
           environmentId: project.environmentId,
           projectId: project.id,

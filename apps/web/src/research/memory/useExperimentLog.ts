@@ -182,17 +182,36 @@ function serverPutInput(projectId: ProjectId, input: ExperimentLogPut): Experime
   };
 }
 
+interface ServerLogSnapshot extends ExperimentLogSnapshot {
+  readonly deletedRevisions: ReadonlyMap<string, number>;
+}
+
 function withEntry(
-  entries: ReadonlyArray<ExperimentLogEntryView>,
+  snapshot: ServerLogSnapshot,
   entry: ExperimentLogEntryView,
-): ReadonlyArray<ExperimentLogEntryView> {
+  restoring: boolean,
+): ServerLogSnapshot {
+  const { entries, deletedRevisions } = snapshot;
+  const deletedRevision = deletedRevisions.get(entry.id);
+  if (deletedRevision !== undefined && entry.revision <= deletedRevision) return snapshot;
   const known = entries.find((candidate) => candidate.id === entry.id);
-  if (known && known.revision > entry.revision) return entries;
+  if (known && known.revision > entry.revision) return snapshot;
+  if (deletedRevision !== undefined && entry.deletedAt === undefined && !restoring) return snapshot;
   const others = entries.filter((candidate) => candidate.id !== entry.id);
-  if (entry.deletedAt !== undefined) return others;
-  return [entry, ...others].toSorted((a, b) =>
+  if (entry.deletedAt !== undefined) {
+    return {
+      ...snapshot,
+      entries: others,
+      deletedRevisions: new Map(deletedRevisions).set(entry.id, entry.revision),
+    };
+  }
+  const next = [entry, ...others].toSorted((a, b) =>
     a.createdAt === b.createdAt ? 0 : a.createdAt < b.createdAt ? 1 : -1,
   );
+  if (deletedRevision === undefined) return { ...snapshot, entries: next };
+  const remaining = new Map(deletedRevisions);
+  remaining.delete(entry.id);
+  return { ...snapshot, entries: next, deletedRevisions: remaining };
 }
 
 /** Every view of one project shares this, so a change in one shows in the others. */
@@ -200,24 +219,37 @@ export function serverExperimentLogResource(
   registry: AtomRegistry.AtomRegistry,
   environmentId: EnvironmentId,
   projectId: string,
-): Resource<ExperimentLogSnapshot> {
+): Resource<ServerLogSnapshot> {
   const owner = environmentResearchClient(registry, environmentId);
-  return resourceFor<ExperimentLogSnapshot>(owner, `experiment-log:${projectId}`, async () => {
+  const load = async (): Promise<ResearchResult<ServerLogSnapshot>> => {
     const listed = await call(registry, environmentId, researchRpc.experimentLogList, {
       projectId: ProjectId.make(projectId),
     });
     if (listed.ok) {
       const { entries, settings } = listed.value;
+      // Only a list accepted by the resource's request gate can retire a deletion.
+      const deletedRevisions = new Map(resource.getSnapshot().value?.deletedRevisions);
+      const visible: ExperimentLogEntryView[] = [];
+      for (const entry of entries) {
+        const deleted = deletedRevisions.get(entry.entryId);
+        if (deleted !== undefined) {
+          if (entry.revision <= deleted) continue;
+          deletedRevisions.delete(entry.entryId);
+        }
+        visible.push(serverEntryView(entry));
+      }
       return {
         ok: true,
-        value: { entries: entries.map(serverEntryView), autoInject: settings.autoInject },
+        value: { entries: visible, autoInject: settings.autoInject, deletedRevisions },
       };
     }
     // A resource drops an interruption without a trace, which would read as loading forever.
     return listed.failure.kind === "interrupted"
       ? { ok: false, failure: { kind: "unavailable", message: "" } }
       : listed;
-  });
+  };
+  const resource = resourceFor(owner, `experiment-log:${projectId}`, load);
+  return resource;
 }
 
 export function serverExperimentLogActions(input: {
@@ -230,16 +262,23 @@ export function serverExperimentLogActions(input: {
   const projectId = ProjectId.make(input.projectId);
   const resource = serverExperimentLogResource(registry, environmentId, input.projectId);
 
-  const apply = (change: (snapshot: ExperimentLogSnapshot) => ExperimentLogSnapshot) => {
+  const apply = (change: (snapshot: ServerLogSnapshot) => ServerLogSnapshot) => {
     const { value, loading } = resource.getSnapshot();
-    if (value) resource.set(change(value));
+    if (value) {
+      const next = change(value);
+      if (next === value) return;
+      resource.set(next);
+    }
     // `set` discards a read in flight, and that read may predate this write anyway.
     if (!value || loading) void resource.refresh();
   };
-  const written = (result: ResearchResult<ExperimentLogPutResult>): ExperimentLogWriteResult => {
+  const written = (
+    result: ResearchResult<ExperimentLogPutResult>,
+    restoring = false,
+  ): ExperimentLogWriteResult => {
     if (!result.ok) return failed(describeFailure(text, result.failure));
     const entry = serverEntryView(result.value.entry);
-    apply((snapshot) => ({ ...snapshot, entries: withEntry(snapshot.entries, entry) }));
+    apply((snapshot) => withEntry(snapshot, entry, restoring && !result.value.conflict));
     return result.value.conflict === true
       ? { ok: false, conflict: true, latest: entry }
       : { ok: true, entry };
@@ -263,6 +302,7 @@ export function serverExperimentLogActions(input: {
           deleted,
           expectedRevision,
         }),
+        !deleted,
       ),
     setAutoInject: async (autoInject) => {
       const result = await call(registry, environmentId, researchRpc.experimentLogSettingsSet, {
