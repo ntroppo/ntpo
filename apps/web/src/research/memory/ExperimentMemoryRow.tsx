@@ -4,9 +4,12 @@ import { ServerIcon } from "~/components/solar";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
+import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import type { ExperimentMemoryEntry } from "./experimentMemoryModel";
-import { useExperimentMemoryStore } from "./experimentMemoryStore";
+import type { ExperimentLogActions, ExperimentLogEntryView } from "./useExperimentLog";
+
+const UNDO_TIMEOUT_MS = 10_000;
 
 function verdictView(entry: ExperimentMemoryEntry, ko: boolean) {
   if (entry.verdict === "success")
@@ -20,22 +23,73 @@ function verdictView(entry: ExperimentMemoryEntry, ko: boolean) {
   };
 }
 
+/** The list already shows the newer version by the time this appears. */
+function announceConflict(latest: ExperimentLogEntryView, ko: boolean) {
+  toastManager.add({
+    type: "warning",
+    title:
+      latest.deletedAt === undefined
+        ? ko
+          ? "다른 곳에서 먼저 바뀐 기록이에요"
+          : "This record was changed elsewhere first"
+        : ko
+          ? "다른 곳에서 이미 삭제한 기록이에요"
+          : "This record was already deleted elsewhere",
+    description: ko
+      ? "변경을 적용하지 않고 최신 내용을 불러왔어요."
+      : "Your change was not applied. The latest version is shown.",
+  });
+}
+
+async function undoDelete(
+  setDeleted: ExperimentLogActions["setDeleted"],
+  removed: ExperimentLogEntryView,
+  ko: boolean,
+) {
+  const result = await setDeleted({
+    entryId: removed.entryId,
+    deleted: false,
+    expectedRevision: removed.revision,
+  });
+  if (result.ok) return;
+  if (result.conflict) announceConflict(result.latest, ko);
+  // The row is gone, so a notice in the list could be far from where the person looks.
+  else
+    toastManager.add({
+      type: "error",
+      title: ko ? "기록을 되돌리지 못했어요" : "Could not restore the record",
+      description: result.error,
+    });
+}
+
 export function ExperimentMemoryRow({
   entry,
   ko,
+  showOrigin,
+  putEntry,
+  setDeleted,
   onUse,
+  onEdit,
 }: {
-  readonly entry: ExperimentMemoryEntry;
+  readonly entry: ExperimentLogEntryView;
   readonly ko: boolean;
+  /** Only a server can tell a measured result from a note. */
+  readonly showOrigin: boolean;
+  readonly putEntry: ExperimentLogActions["putEntry"];
+  readonly setDeleted: ExperimentLogActions["setDeleted"];
   readonly onUse: () => void;
+  /** Left out while another record is being edited. */
+  readonly onEdit?: (() => void) | undefined;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
   const verdict = verdictView(entry, ko);
   const failed = entry.verdict === "failure";
   const blocked = failed && entry.doNotRetry;
   const createdAt = new Date(entry.createdAt);
   const useLabel = ko ? "참고하기" : "Use in chat";
   const deleteLabel = ko ? "삭제" : "Delete";
+  const editLabel = ko ? "수정" : "Edit";
   const lessonLabel = ko ? "메모" : "Note";
   const lines = [
     { label: ko ? "가설" : "Hypothesis", text: entry.hypothesis },
@@ -43,6 +97,44 @@ export function ExperimentMemoryRow({
     { label: ko ? "결과" : "Result", text: entry.result },
     ...(failed ? [] : [{ label: lessonLabel, text: entry.lesson }]),
   ].filter((line) => line.text);
+
+  const toggleDoNotRetry = async () => {
+    setBusy(true);
+    const result = await putEntry({
+      ...entry,
+      doNotRetry: !entry.doNotRetry,
+      expectedRevision: entry.revision,
+    });
+    setBusy(false);
+    if (!result.ok && result.conflict) announceConflict(result.latest, ko);
+  };
+  const remove = async () => {
+    setBusy(true);
+    const result = await setDeleted({
+      entryId: entry.entryId,
+      deleted: true,
+      expectedRevision: entry.revision,
+    });
+    setBusy(false);
+    setConfirming(false);
+    if (!result.ok) {
+      if (result.conflict) announceConflict(result.latest, ko);
+      return;
+    }
+    const toastId = toastManager.add({
+      type: "success",
+      title: ko ? "기록을 삭제했어요" : "Record deleted",
+      description: entry.title,
+      timeout: UNDO_TIMEOUT_MS,
+      actionProps: {
+        children: ko ? "실행 취소" : "Undo",
+        onClick: () => {
+          toastManager.close(toastId);
+          void undoDelete(setDeleted, result.entry, ko);
+        },
+      },
+    });
+  };
 
   return (
     <li className="flex min-w-0 gap-3 py-4">
@@ -73,6 +165,11 @@ export function ExperimentMemoryRow({
               }).format(createdAt)}
             </time>
           ) : null}
+          {showOrigin ? (
+            <span className="text-meta text-muted-foreground">
+              {entry.measured ? (ko ? "측정 결과" : "Measured") : lessonLabel}
+            </span>
+          ) : null}
         </div>
         <h5 className="text-base font-medium wrap-anywhere">{entry.title}</h5>
         {lines.length > 0 ? (
@@ -99,9 +196,8 @@ export function ExperimentMemoryRow({
                 size="sm"
                 aria-label={`${ko ? "재시도 금지" : "Do not retry"}: ${entry.title}`}
                 checked={entry.doNotRetry}
-                onCheckedChange={() =>
-                  useExperimentMemoryStore.getState().toggleDoNotRetry(entry.id)
-                }
+                disabled={busy}
+                onCheckedChange={() => void toggleDoNotRetry()}
               />
             </label>
           ) : null}
@@ -116,7 +212,8 @@ export function ExperimentMemoryRow({
                   variant="destructive-outline"
                   size="xs"
                   aria-label={`${ko ? "삭제 확인" : "Confirm delete"}: ${entry.title}`}
-                  onClick={() => useExperimentMemoryStore.getState().removeEntry(entry.id)}
+                  disabled={busy}
+                  onClick={() => void remove()}
                 >
                   {deleteLabel}
                 </Button>
@@ -139,6 +236,16 @@ export function ExperimentMemoryRow({
                   onClick={onUse}
                 >
                   {useLabel}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost-muted"
+                  size="xs"
+                  aria-label={`${editLabel}: ${entry.title}`}
+                  disabled={!onEdit}
+                  onClick={onEdit}
+                >
+                  {editLabel}
                 </Button>
                 <Button
                   type="button"

@@ -89,7 +89,9 @@ it("keeps the review open and says so when browser storage is full", async () =>
   });
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "저장", exact: true }).click();
-  await expect.element(dialog.getByRole("alert")).toMatchTextContent(/저장하지 못했어요/);
+  await expect
+    .element(dialog.getByRole("alert"))
+    .toMatchTextContent(/저장하지 못했어요. 브라우저에 저장하지 못해서/);
   await expect
     .element(dialog.getByRole("textbox", { name: "제목" }))
     .toHaveValue("배치 크기 512 실험");

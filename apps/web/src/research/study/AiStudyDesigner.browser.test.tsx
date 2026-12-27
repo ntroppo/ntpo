@@ -15,6 +15,7 @@ import {
   THREAD_ID,
 } from "../fixtures.testkit";
 import { researchLocaleScope } from "../harness.testkit";
+import { experimentLogServer, serverLogEntry } from "../memory/experimentLogServer.testkit";
 import { experimentMemoryScope } from "../memory/experimentMemory.testkit";
 import { useExperimentMemoryStore } from "../memory/experimentMemoryStore";
 import { chosenWorkspaceView } from "../shell/workspaceView";
@@ -22,10 +23,12 @@ import { StudyFlowPanel } from "./StudyFlowPanel";
 
 const projectionState = vi.hoisted(() => ({
   messages: [] as { id: string; role: string; text: string; streaming?: boolean }[],
+  configs: new Map<string, { experimentLog?: boolean }>(),
 }));
 
 vi.mock("~/state/entities", async (original) => ({
   ...(await original<typeof import("~/state/entities")>()),
+  useServerConfigs: () => projectionState.configs,
   useThreadProjection: () => ({ projection: { messages: projectionState.messages } }),
 }));
 
@@ -347,5 +350,39 @@ it.each([true, false])(
     expect(prompt).toContain("배치 크기를 늘리면 빨라질까?");
     expect(prompt.includes("[실패 · 재시도 금지] 배치 크기 512")).toBe(enabled);
     expect(prompt).not.toContain("다른 프로젝트의 실험");
+  },
+);
+
+it.each([
+  { choice: "다시 시도", withRecords: true },
+  { choice: "기록 없이 보내기", withRecords: false },
+])(
+  "holds the interview when the server's records cannot be read until the person picks $choice",
+  async ({ choice, withRecords }) => {
+    const environment = `unread-${withRecords}`;
+    projectionState.configs = new Map([[environment, { experimentLog: true }]]);
+    using _memory = experimentMemoryScope();
+    using server = experimentLogServer([serverLogEntry({ projectId: PROJECT_ID })]);
+    server.offline = true;
+    const { thread, ui } = fixture(environment, async () => ({
+      payloadJson: null,
+      updatedAt: null,
+    }));
+    const store = useComposerDraftStore.getState();
+    using cleanup = new DisposableStack();
+    cleanup.defer(() => store.clearComposerContent(thread));
+    const prompt = () => store.getComposerDraft(thread)?.prompt ?? "";
+    await using screen = await render(ui);
+    await screen.getByRole("textbox", { name: "처음 질문" }).fill("배치 크기를 늘리면 빨라질까?");
+    await screen.getByRole("button", { name: "보내기", exact: true }).click();
+    await expect.element(screen.getByRole("alert")).toMatchTextContent(/아직 보내지 않았어요/);
+    await capture(environment);
+    expect(prompt()).toBe("");
+
+    server.offline = false;
+    await screen.getByRole("button", { name: choice }).click();
+    await vi.waitFor(() => expect(prompt()).toContain("배치 크기를 늘리면 빨라질까?"));
+    expect(prompt().includes("[실패 · 재시도 금지] 배치 크기 512")).toBe(withRecords);
+    await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
   },
 );

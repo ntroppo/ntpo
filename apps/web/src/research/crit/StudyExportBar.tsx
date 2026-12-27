@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import type { ResearchStudyRun, StudyView } from "@ntpo/contracts";
+import type { EnvironmentId, ResearchStudyRun, StudyView } from "@ntpo/contracts";
 import { Button } from "~/components/ui/button";
 import {
   Menu,
@@ -26,10 +26,7 @@ import {
   downloadBlob,
   printHtmlReport,
 } from "./studyReportExport";
-import {
-  selectProjectExperimentMemories,
-  useExperimentMemoryStore,
-} from "../memory/experimentMemoryStore";
+import { useExperimentLog } from "../memory/useExperimentLog";
 import { pinnedVisualsFor, usePinnedVisualsStore } from "../study/pinnedVisualsStore";
 import type { SecondaryMetricView } from "../study/studyStats";
 
@@ -58,6 +55,7 @@ export function StudyExportBar({
   secondaryMetrics,
   lowerIsBetter,
   markdown,
+  environmentId,
   projectKey,
   ko,
 }: {
@@ -66,6 +64,8 @@ export function StudyExportBar({
   readonly secondaryMetrics: ReadonlyArray<SecondaryMetricView>;
   readonly lowerIsBetter?: boolean | undefined;
   readonly markdown?: string | undefined;
+  /** Where the experiment log is kept. Defaults to the surrounding research views' server. */
+  readonly environmentId?: EnvironmentId | undefined;
   /** Adds this project's pinned visuals to the HTML and PDF report, and offers its experiment log. */
   readonly projectKey?: string | undefined;
   readonly ko: boolean;
@@ -75,9 +75,8 @@ export function StudyExportBar({
   const [includeProjectLog, setIncludeProjectLog] = useState(false);
   const htmlHintId = useId();
   const pins = usePinnedVisualsStore((state) => state.items);
-  const memories = useExperimentMemoryStore((state) => state.entries);
-  const projectMemories =
-    projectKey === undefined ? [] : selectProjectExperimentMemories(memories, projectKey);
+  const log = useExperimentLog({ environmentId, projectId: projectKey });
+  const projectMemories = log.entries;
 
   const flash = (next: ExportStatus) => {
     setStatus(next);
@@ -218,6 +217,15 @@ export function StudyExportBar({
                   ? `프로젝트 실험 기록 포함 (${projectMemories.length}건)`
                   : `Include project log (${projectMemories.length})`}
               </MenuCheckboxItem>
+            </>
+          ) : log.readFailed ? (
+            <>
+              <MenuSeparator />
+              <MenuItem closeOnClick={false} onClick={() => void log.reload()}>
+                {ko
+                  ? "프로젝트 실험 기록을 불러오지 못했어요 · 다시 시도"
+                  : "Could not load the project log · Try again"}
+              </MenuItem>
             </>
           ) : null}
         </MenuPopup>

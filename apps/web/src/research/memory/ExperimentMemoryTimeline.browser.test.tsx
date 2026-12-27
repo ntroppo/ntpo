@@ -10,7 +10,7 @@ import { experimentMemoryScope } from "./experimentMemory.testkit";
 import type { ExperimentMemoryEntry } from "./experimentMemoryModel";
 import { useExperimentMemoryStore } from "./experimentMemoryStore";
 import { ExperimentMemoryTimeline } from "./ExperimentMemoryTimeline";
-import type { ExperimentMemorySyncResult } from "./syncExperimentMemory";
+import type { ExperimentMemorySaveResult } from "./syncExperimentMemory";
 
 const success = { title: "KV 캐시 적용", result: "p95 142ms → 61ms", serverLabel: "gpu-a" };
 const failure = {
@@ -210,9 +210,9 @@ const saveFile = ".ntpo/experiment-memory.md 저장";
 it("reports the real outcome of saving the project file", async () => {
   using _memory = experimentMemoryScope([success]);
   const sync = vi
-    .fn<(entries: ReadonlyArray<ExperimentMemoryEntry>) => Promise<ExperimentMemorySyncResult>>()
-    .mockResolvedValueOnce({ ok: false, error: "디스크가 가득 찼어요" })
-    .mockResolvedValueOnce({ ok: true, path: ".ntpo/experiment-memory.md" });
+    .fn<(entries: ReadonlyArray<ExperimentMemoryEntry>) => Promise<ExperimentMemorySaveResult>>()
+    .mockResolvedValueOnce({ status: "error", error: "디스크가 가득 찼어요" })
+    .mockResolvedValueOnce({ status: "saved", path: ".ntpo/experiment-memory.md" });
   await using screen = await render(
     <ExperimentMemoryTimeline projectKey="mine" onSyncRepo={sync} />,
   );
@@ -236,7 +236,10 @@ it("reports the real outcome of saving the project file", async () => {
 
 it("asks before an empty list replaces the project file", async () => {
   using _memory = experimentMemoryScope();
-  const sync = vi.fn(async () => ({ ok: true as const, path: ".ntpo/experiment-memory.md" }));
+  const sync = vi.fn(async () => ({
+    status: "saved" as const,
+    path: ".ntpo/experiment-memory.md",
+  }));
   await using screen = await render(
     <ExperimentMemoryTimeline projectKey="mine" onSyncRepo={sync} />,
   );
@@ -248,6 +251,72 @@ it("asks before an empty list replaces the project file", async () => {
   expect(sync).toHaveBeenCalledOnce();
 });
 
+it.each([
+  { reason: "modified_locally", says: /마지막으로 저장한 내용과 달라요/ },
+  {
+    reason: "different_project",
+    otherProjectTitle: "비전 모델",
+    says: /다른 프로젝트 \(비전 모델\)/,
+  },
+] as const)(
+  "overwrites a file with $reason only after the person confirms",
+  async ({ says, ...conflict }) => {
+    using _memory = experimentMemoryScope([success]);
+    const overwrite = vi.fn(async () => ({
+      status: "saved" as const,
+      path: ".ntpo/experiment-memory.md",
+    }));
+    const sync = vi.fn(async () => ({ status: "conflict" as const, ...conflict, overwrite }));
+    await using screen = await render(
+      <ExperimentMemoryTimeline projectKey="mine" onSyncRepo={sync} />,
+    );
+    const dialog = page.getByRole("alertdialog");
+    await screen.getByRole("button", { name: saveFile }).click();
+    await expect.element(dialog.getByText(says)).toBeVisible();
+    await captureBoard(`experiment-log-conflict-${conflict.reason}`);
+    await dialog.getByRole("button", { name: "취소" }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(overwrite).not.toHaveBeenCalled();
+
+    await screen.getByRole("button", { name: saveFile }).click();
+    await dialog.getByRole("button", { name: "덮어쓰기" }).click();
+    await expect.element(screen.getByText(/에 저장했어요/)).toBeVisible();
+    expect(overwrite).toHaveBeenCalledOnce();
+  },
+);
+
+it("reads the file again when it changed during the review instead of offering to overwrite it", async () => {
+  using _memory = experimentMemoryScope([success]);
+  const sync = vi
+    .fn<(entries: ReadonlyArray<ExperimentMemoryEntry>) => Promise<ExperimentMemorySaveResult>>()
+    .mockResolvedValueOnce({ status: "conflict", reason: "changed_while_reviewing" })
+    .mockResolvedValueOnce({ status: "saved", path: ".ntpo/experiment-memory.md" });
+  await using screen = await render(
+    <ExperimentMemoryTimeline projectKey="mine" onSyncRepo={sync} />,
+  );
+  await screen.getByRole("button", { name: saveFile }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect.element(dialog.getByText(/확인하는 동안 파일이 바뀌거나/)).toBeVisible();
+  await expect.element(dialog.getByRole("button", { name: "덮어쓰기" })).not.toBeInTheDocument();
+  await dialog.getByRole("button", { name: "다시 확인" }).click();
+  await expect.element(screen.getByText(/에 저장했어요/)).toBeVisible();
+  expect(sync).toHaveBeenCalledTimes(2);
+});
+
+it("edits a record in this browser and says where it is kept", async () => {
+  using _memory = experimentMemoryScope([failure]);
+  await using screen = await render(<ExperimentMemoryTimeline projectKey="mine" />);
+  await expect.element(screen.getByText("이 기기 저장")).toBeVisible();
+  await screen.getByRole("button", { name: `수정: ${failure.title}` }).click();
+  await screen.getByRole("textbox", { name: "제목" }).fill("배치 크기 1024");
+  await screen.getByRole("textbox", { name: "메모" }).fill("");
+  await screen.getByRole("button", { name: "저장", exact: true }).click();
+  await expect.element(screen.getByRole("heading", { name: "배치 크기 1024" })).toBeVisible();
+  const [entry] = useExperimentMemoryStore.getState().entries;
+  expect(entry).toMatchObject({ result: failure.result, doNotRetry: true });
+  expect(entry?.lesson).toBeUndefined();
+});
+
 it("shows that a change was not saved when browser storage is full", async () => {
   using _memory = experimentMemoryScope([failure]);
   await using screen = await render(<ExperimentMemoryTimeline projectKey="mine" />);
@@ -255,7 +324,7 @@ it("shows that a change was not saved when browser storage is full", async () =>
     throw new DOMException("full", "QuotaExceededError");
   });
   await screen.getByRole("switch", { name: `재시도 금지: ${failure.title}` }).click();
-  await expect.element(screen.getByRole("alert")).toMatchTextContent(/저장 공간이 부족해서/);
+  await expect.element(screen.getByRole("alert")).toMatchTextContent(/브라우저에 저장하지 못해서/);
   await expect.element(screen.getByText("실패 · 재시도 금지")).toBeVisible();
 });
 

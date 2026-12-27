@@ -20,6 +20,7 @@ export function SaveChartMemoryButton({
   return projectKey && text ? (
     <SaveExperimentMemoryButton
       messageText={text}
+      environmentId={threadRef.environmentId}
       projectKey={projectKey}
       threadId={threadRef.threadId}
     />

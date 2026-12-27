@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@ntpo/contracts";
 import { type FormEvent, useId, useState } from "react";
 
 import { PlusIcon } from "~/components/solar";
@@ -17,12 +18,13 @@ import { toastManager } from "~/components/ui/toast";
 import { useResearchLocale } from "../i18n";
 import { ExperimentMemoryFields } from "./ExperimentMemoryFields";
 import { extractMemoryDraftFromMessage } from "./experimentMemoryModel";
-import { useExperimentMemoryStore } from "./experimentMemoryStore";
 import { memoryFormValues, memoryInputFrom } from "./memoryFormValues";
+import { useExperimentLog } from "./useExperimentLog";
 
 interface MemorySource {
   /** Markdown the first draft is read from. */
   readonly messageText: string;
+  readonly environmentId?: EnvironmentId | undefined;
   readonly projectKey: string;
   readonly threadId?: string | undefined;
 }
@@ -30,6 +32,7 @@ interface MemorySource {
 /** Mounted only while the dialog is open, so every open starts from the message again. */
 function MemoryReview({
   messageText,
+  environmentId,
   projectKey,
   threadId,
   onSaved,
@@ -39,15 +42,23 @@ function MemoryReview({
   const [values, setValues] = useState(() =>
     memoryFormValues(extractMemoryDraftFromMessage(messageText)),
   );
-  const [failed, setFailed] = useState(false);
+  // Read here rather than in the button, which a chat can show many times over.
+  const log = useExperimentLog({ environmentId, projectId: projectKey });
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
-  const save = (event: FormEvent) => {
+  const save = async (event: FormEvent) => {
     event.preventDefault();
-    const entry = useExperimentMemoryStore
-      .getState()
-      .addEntry(memoryInputFrom(values, { projectKey, ...(threadId ? { threadId } : {}) }));
-    if (!entry) {
-      setFailed(true);
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    const result = await log.putEntry(
+      memoryInputFrom(values, { projectKey, ...(threadId ? { threadId } : {}) }),
+    );
+    setSaving(false);
+    if (!result.ok) {
+      // Only an edit can conflict, and this always adds a new record.
+      setError(result.conflict ? "" : result.error);
       return;
     }
     toastManager.add({
@@ -68,14 +79,12 @@ function MemoryReview({
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
-        <form id={formId} onSubmit={save}>
+        <form id={formId} onSubmit={(event) => void save(event)}>
           <ExperimentMemoryFields values={values} onChange={setValues} ko={ko} />
         </form>
-        {failed ? (
-          <p role="alert" className="text-sm text-destructive-foreground">
-            {ko
-              ? "저장하지 못했어요. 브라우저 저장 공간이 부족해요. 필요 없는 기록을 삭제한 뒤 다시 시도해 주세요."
-              : "Not saved. Browser storage is full. Delete memories you no longer need, then try again."}
+        {error !== null ? (
+          <p role="alert" className="text-sm text-destructive-foreground wrap-anywhere">
+            {ko ? "저장하지 못했어요." : "Not saved."} {error}
           </p>
         ) : null}
       </DialogPanel>
@@ -83,7 +92,7 @@ function MemoryReview({
         <DialogClose render={<Button type="button" variant="outline" />}>
           {ko ? "취소" : "Cancel"}
         </DialogClose>
-        <Button type="submit" form={formId} disabled={!values.title.trim()}>
+        <Button type="submit" form={formId} disabled={saving || !values.title.trim()}>
           {ko ? "저장" : "Save"}
         </Button>
       </DialogFooter>

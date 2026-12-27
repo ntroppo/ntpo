@@ -1,4 +1,8 @@
-import type { ExperimentMemoryDraft, ExperimentVerdict } from "./experimentMemoryModel";
+import type {
+  ExperimentMemoryDraft,
+  ExperimentMemoryEntry,
+  ExperimentVerdict,
+} from "./experimentMemoryModel";
 import type { ExperimentMemoryInput } from "./experimentMemoryStore";
 
 export interface MemoryFormValues {
@@ -26,6 +30,18 @@ const EMPTY_FORM: MemoryFormValues = {
 export const memoryFormValues = (draft?: ExperimentMemoryDraft | null): MemoryFormValues => ({
   ...EMPTY_FORM,
   ...draft,
+});
+
+/** Picks the fields one by one, so an entry's ID and revision never ride along into a save. */
+export const memoryFormValuesOf = (entry: ExperimentMemoryEntry): MemoryFormValues => ({
+  verdict: entry.verdict,
+  doNotRetry: entry.doNotRetry,
+  title: entry.title,
+  hypothesis: entry.hypothesis ?? "",
+  change: entry.change ?? "",
+  result: entry.result ?? "",
+  lesson: entry.lesson ?? "",
+  serverLabel: entry.serverLabel ?? "",
 });
 
 /** The store trims the text and drops blank optional fields. */

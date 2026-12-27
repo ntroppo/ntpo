@@ -15,7 +15,10 @@ export const EXPERIMENT_LOG_MIGRATED_KEY = "ntpo.experimentMemory.migrated.v1";
 type Batch = ExperimentLogImportInput & { readonly environmentId: EnvironmentId };
 
 export function readMigratedExperimentLogIds(storage: Storage | null): ReadonlySet<string> {
-  const raw = storage?.getItem(EXPERIMENT_LOG_MIGRATED_KEY);
+  return parseMigratedExperimentLogIds(storage?.getItem(EXPERIMENT_LOG_MIGRATED_KEY) ?? null);
+}
+
+export function parseMigratedExperimentLogIds(raw: string | null): ReadonlySet<string> {
   if (!raw) return new Set();
   try {
     const ids: unknown = JSON.parse(raw);
@@ -119,7 +122,11 @@ export async function runExperimentLogMigration(input: {
         const ids = new Set(readMigratedExperimentLogIds(storage));
         for (const id of result.importedIds) ids.add(id);
         for (const id of result.skippedIds) ids.add(id);
-        storage.setItem(EXPERIMENT_LOG_MIGRATED_KEY, JSON.stringify([...ids]));
+        try {
+          storage.setItem(EXPERIMENT_LOG_MIGRATED_KEY, JSON.stringify([...ids]));
+        } catch {
+          // The import itself worked. Without the marker a later run repeats it, and the server skips it.
+        }
       }
     } catch (error) {
       failedBatches.push({ batch, error: error instanceof Error ? error.message : String(error) });

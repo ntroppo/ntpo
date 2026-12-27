@@ -29,6 +29,8 @@ interface ExperimentMemoryState extends SavedMemory {
   readonly isAutoInjectEnabled: (projectKey: string) => boolean;
   /** Removes the project's entries and keeps its auto-inject choice. */
   readonly clearProject: (projectKey: string) => boolean;
+  /** Writes what is already here once more, which clears `saveError` when the browser has room again. */
+  readonly retrySave: () => boolean;
 }
 
 const OPTIONAL_FIELDS = [
@@ -57,7 +59,7 @@ function readEntry(raw: unknown): ExperimentMemoryEntry | null {
 }
 
 // Reading `window.localStorage` itself throws when the browser blocks site data.
-function browserStorage(): Storage | null {
+export function browserStorage(): Storage | null {
   try {
     return typeof window === "undefined" ? null : window.localStorage;
   } catch {
@@ -148,6 +150,7 @@ export const useExperimentMemoryStore = create<ExperimentMemoryState>((set, get)
     isAutoInjectEnabled: (projectKey) => get().autoInjectByProject[projectKey] ?? true,
     clearProject: (projectKey) =>
       commit({ entries: get().entries.filter((entry) => entry.projectKey !== projectKey) }),
+    retrySave: () => commit({}),
   };
 });
 

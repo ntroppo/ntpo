@@ -36,6 +36,20 @@ export type ExperimentMemoryExportResult =
   | (Review & { readonly reason: "different_project"; readonly existingProjectId: string })
   | { readonly status: "conflict"; readonly reason: "changed_while_reviewing" };
 
+export type ExperimentMemorySaveResult =
+  | Extract<ExperimentMemoryExportResult, { status: "saved" | "error" }>
+  | {
+      readonly status: "conflict";
+      readonly reason: Extract<ExperimentMemoryExportResult, { status: "conflict" }>["reason"];
+      /** For `different_project`, when this app knows that project's name. */
+      readonly otherProjectTitle?: string | undefined;
+      /**
+       * Replaces exactly the version that was reviewed. Left out when that version is already gone,
+       * and the file has to be read again first.
+       */
+      readonly overwrite?: (() => Promise<ExperimentMemorySaveResult>) | undefined;
+    };
+
 interface SyncInput {
   readonly writeFile: (
     file: Pick<ProjectWriteFileInput, "relativePath" | "contents" | "expectedVersion">,
@@ -131,10 +145,7 @@ async function checkedExport(
   }
 }
 
-/**
- * Stage 3 binds a fresh project read alongside the write in saveExperimentMemoryToProject.
- * ExperimentMemorySync can then review conflicts and resubmit with force and the reviewed version.
- */
+/** `force` only applies together with the reviewed `expectedVersion`. */
 export function syncExperimentMemoryToRepo(
   input: CheckedInput,
 ): Promise<ExperimentMemoryExportResult>;

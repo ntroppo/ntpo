@@ -6,21 +6,24 @@ import {
   squashAtomCommandFailure,
 } from "@ntpo/client-runtime/state/runtime";
 import {
-  type EnvironmentId,
+  EnvironmentId,
   type ExperimentLogEntry,
+  type ExperimentLogImportInput,
+  type ExperimentLogImportResult,
   type ExperimentLogPutInput,
   type ExperimentLogPutResult,
   ProjectId,
   ThreadId,
 } from "@ntpo/contracts";
 import type { AtomRegistry } from "effect/reactivity";
-import { useContext, useState, useSyncExternalStore } from "react";
+import { use, useContext, useState, useSyncExternalStore } from "react";
 
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useServerConfigs } from "~/state/entities";
 import { environmentServerConfigsAtom } from "~/state/server";
 import { classifyResearchFailure, type ResearchFailure, type ResearchResult } from "../client";
+import { ResearchHost } from "../context";
 import { environmentResearchClient } from "../environmentClient";
 import { type ResearchMessages, useResearchLocale, useResearchText } from "../i18n";
 import { type Resource, resourceFor, type ResourceState } from "../resource";
@@ -83,15 +86,23 @@ export interface ExperimentLogActions {
 
 export interface ExperimentLogState extends ExperimentLogActions {
   readonly mode: "server" | "local";
+  /** The server that holds the log, or null when this browser does. */
+  readonly environmentId: EnvironmentId | null;
   /** True until the first answer. A later refresh keeps the entries on screen instead. */
   readonly loading: boolean;
+  /** False while `entries` is empty only because no read has succeeded yet. */
+  readonly loaded: boolean;
+  /** The latest read failed, so `entries` may be out of date. */
+  readonly readFailed: boolean;
   /** The last failed read or write. Entries already loaded stay in `entries`. */
   readonly error: string | null;
+  readonly errorSource: "read" | "write" | null;
   /** Newest first, without deleted entries. */
   readonly entries: ReadonlyArray<ExperimentLogEntryView>;
   /** On until the project's own choice is known. */
   readonly autoInject: boolean;
-  readonly reload: () => Promise<void>;
+  /** Resolves to what was just read, or null when the read failed. */
+  readonly reload: () => Promise<ExperimentLogSnapshot | null>;
 }
 
 export interface ExperimentLogSnapshot {
@@ -266,6 +277,17 @@ export function serverExperimentLogActions(input: {
   };
 }
 
+/** Rejects with a message for the person, which `runExperimentLogMigration` reports per batch. */
+export async function importExperimentLogBatch(
+  registry: AtomRegistry.AtomRegistry,
+  text: ResearchMessages,
+  { environmentId, ...input }: ExperimentLogImportInput & { readonly environmentId: EnvironmentId },
+): Promise<ExperimentLogImportResult> {
+  const result = await call(registry, environmentId, researchRpc.experimentLogImport, input);
+  if (!result.ok) throw new Error(describeFailure(text, result.failure));
+  return result.value;
+}
+
 const localSaveErrorText = (ko: boolean) =>
   ko
     ? "브라우저에 저장하지 못해서 마지막 변경을 반영하지 않았어요. 저장 공간이 부족하거나 사이트 데이터가 차단됐는지 확인해 주세요."
@@ -361,16 +383,21 @@ const noSubscription = () => () => {};
 const idleSnapshot = () => IDLE;
 
 export function useExperimentLog(input: {
+  /** Defaults to the server the surrounding research views belong to. */
   readonly environmentId?: EnvironmentId | undefined;
-  readonly projectId: string;
+  /** Without a project the log is empty and nothing is read. */
+  readonly projectId: string | undefined;
 }): ExperimentLogState {
-  const { environmentId, projectId } = input;
+  const host = use(ResearchHost);
+  const environmentId =
+    input.environmentId ?? (host === undefined ? undefined : EnvironmentId.make(host));
+  const projectId = input.projectId ?? "";
   const registry = useContext(RegistryContext);
   const text = useResearchText();
   const ko = useResearchLocale() === "ko";
   const configs = useServerConfigs();
   const serverId =
-    environmentId !== undefined && configs.get(environmentId)?.experimentLog === true
+    projectId && environmentId !== undefined && configs.get(environmentId)?.experimentLog === true
       ? environmentId
       : null;
   const resource =
@@ -401,24 +428,36 @@ export function useExperimentLog(input: {
       ? localExperimentLogActions(projectId, text, ko)
       : serverExperimentLogActions({ registry, environmentId: serverId, projectId, text });
   const reload = async () => {
-    const result = await resource?.refresh();
-    if (result?.ok !== false) clearWriteError();
+    if (resource === null) {
+      const { entries, saveError, retrySave, isAutoInjectEnabled } =
+        useExperimentMemoryStore.getState();
+      if (!saveError || retrySave()) clearWriteError();
+      return {
+        entries: selectProjectExperimentMemories(entries, projectId).map(localEntryView),
+        autoInject: isAutoInjectEnabled(projectId),
+      };
+    }
+    const result = await resource.refresh();
+    if (!result.ok) return null;
+    clearWriteError();
+    return result.value;
   };
   useLiveRefresh(resource === null ? null : () => void resource.refresh(), {
     enabled: resource !== null,
     key: `experiment-log:${scope}`,
   });
 
-  const readError =
-    serverId === null
-      ? localSaveError
-        ? localSaveErrorText(ko)
-        : null
-      : server.failure && describeFailure(text, server.failure);
+  const localError = serverId === null && localSaveError ? localSaveErrorText(ko) : null;
+  const lastWriteError = writeError?.scope === scope ? writeError.message : localError;
+  const readError = server.failure && describeFailure(text, server.failure);
   return {
     mode: serverId === null ? "local" : "server",
+    environmentId: serverId,
+    loaded: serverId === null || server.value !== null,
+    readFailed: readError !== null,
     loading: serverId !== null && !server.value && (server.loading || !server.failure),
-    error: (writeError?.scope === scope ? writeError.message : null) ?? readError,
+    error: lastWriteError ?? readError,
+    errorSource: lastWriteError !== null ? "write" : readError !== null ? "read" : null,
     entries:
       serverId === null
         ? selectProjectExperimentMemories(localEntries, projectId).map(localEntryView)

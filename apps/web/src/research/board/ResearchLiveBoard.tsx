@@ -296,6 +296,7 @@ function Board({
           )}
           {!result && (
             <ExperimentMemoryBanner
+              environmentId={threadRef.environmentId}
               projectKey={projectId}
               onUseInChat={nextRound}
               onOpenTimeline={() => openTool("memory")}
@@ -355,6 +356,7 @@ function Board({
                     )}
                     {tool === "memory" && (
                       <ExperimentMemoryTimeline
+                        environmentId={threadRef.environmentId}
                         projectKey={projectId}
                         onUseInChat={(prompt) => {
                           dismiss();

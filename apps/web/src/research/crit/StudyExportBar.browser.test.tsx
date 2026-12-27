@@ -1,8 +1,17 @@
 import "~/index.css";
-import type { StudyView } from "@ntpo/contracts";
+import { EnvironmentId, type StudyView } from "@ntpo/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+
+const state = vi.hoisted(() => ({ configs: new Map<string, { experimentLog?: boolean }>() }));
+
+vi.mock(import("~/state/entities"), async (original) => ({
+  ...(await original()),
+  useServerConfigs: (() => state.configs) as never,
+}));
+
 import { render } from "../../../test/render";
+import { experimentLogServer, serverLogEntry } from "../memory/experimentLogServer.testkit";
 import { experimentMemoryScope } from "../memory/experimentMemory.testkit";
 import { captureBoard } from "../shell/researchBoard.testkit";
 import { usePinnedVisualsStore } from "../study/pinnedVisualsStore";
@@ -170,4 +179,29 @@ it("offers no experiment log for a project that has none", async () => {
   await screen.getByRole("button", { name: "내보내기" }).click();
   await expect.element(page.getByRole("menuitem", { name: "HTML 보고서" })).toBeVisible();
   await expect.element(page.getByRole("menuitemcheckbox")).not.toBeInTheDocument();
+});
+
+it("offers the server's experiment log and says so when it cannot be read", async () => {
+  state.configs = new Map([["export-log", { experimentLog: true }]]);
+  using _memory = experimentMemoryScope([{ title: "이 기기의 기록" }]);
+  using server = experimentLogServer([serverLogEntry(), serverLogEntry({ entryId: "e2" })]);
+  server.offline = true;
+  await using screen = await render(
+    <StudyExportBar
+      view={view}
+      runs={[]}
+      secondaryMetrics={[]}
+      environmentId={EnvironmentId.make("export-log")}
+      projectKey="mine"
+      ko
+    />,
+  );
+  await screen.getByRole("button", { name: "내보내기" }).click();
+  const retry = page.getByRole("menuitem", { name: /실험 기록을 불러오지 못했어요/ });
+  await expect.element(retry).toBeVisible();
+  server.offline = false;
+  await retry.click();
+  await expect
+    .element(page.getByRole("menuitemcheckbox", { name: "프로젝트 실험 기록 포함 (2건)" }))
+    .toBeVisible();
 });

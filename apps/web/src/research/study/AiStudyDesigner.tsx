@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@ntpo/contracts";
+import type { EnvironmentId, ScopedThreadRef } from "@ntpo/contracts";
 import { type ReactNode, useState } from "react";
 import { composerTargetKey, useComposerDraftStore } from "~/composerDraftStore";
 import { ArrowRightIcon, CheckIcon } from "~/components/solar";
@@ -10,10 +10,8 @@ import { useThreadProjection } from "~/state/entities";
 
 import { revealChat } from "../board/revealChat";
 import { sendWhenOpened } from "../home/autoSend";
-import {
-  selectProjectExperimentMemories,
-  useExperimentMemoryStore,
-} from "../memory/experimentMemoryStore";
+import type { ExperimentMemoryEntry } from "../memory/experimentMemoryModel";
+import { useExperimentLog } from "../memory/useExperimentLog";
 import { extractPlan } from "./StudyFromChat";
 import { InterviewDecisions } from "./InterviewDecisions";
 import { initialSetup, suggestedFields } from "./setupDraft";
@@ -25,6 +23,8 @@ import { chosenMetric } from "./DesignMetric";
 
 export function AiStudyDesigner(props: {
   readonly threadRef?: ScopedThreadRef | undefined;
+  /** Where that project's experiment log is kept. Defaults to the thread's server. */
+  readonly environmentId?: EnvironmentId | undefined;
   /** The project whose experiment memories the interview starts from. */
   readonly projectKey?: string | undefined;
   readonly draft: typeof initialSetup;
@@ -38,7 +38,15 @@ export function AiStudyDesigner(props: {
   const { draft, patch, ko, projectKey } = props;
   const [interviewFirst, setInterviewFirst] = useState(true);
   const [inspectRepo, setInspectRepo] = useState(true);
-  const [composerConflict, setComposerConflict] = useState(false);
+  /** Holds the records already chosen for the message, so replacing the draft asks nothing twice. */
+  const [composerConflict, setComposerConflict] = useState<{
+    readonly records: ReadonlyArray<ExperimentMemoryEntry>;
+  } | null>(null);
+  const [recordsRead, setRecordsRead] = useState<"idle" | "reading" | "failed">("idle");
+  const log = useExperimentLog({
+    environmentId: props.environmentId ?? props.threadRef?.environmentId,
+    projectId: projectKey,
+  });
 
   const projection = useThreadProjection(props.threadRef ?? null);
   const messages = projection?.projection.messages;
@@ -54,7 +62,7 @@ export function AiStudyDesigner(props: {
     !!topicSent &&
     !!messages?.some((m) => m.role === "user" && m.text.trimStart().startsWith(topicSent));
 
-  const sendToInterview = (overwrite = false) => {
+  const deliver = (records: ReadonlyArray<ExperimentMemoryEntry>, overwrite = false) => {
     if (!props.threadRef) return;
     const topic = draft.question.trim() || draft.hypothesis.trim();
     if (!topic) return;
@@ -62,27 +70,40 @@ export function AiStudyDesigner(props: {
     const target = store.getDraftIdByRef(props.threadRef) ?? props.threadRef;
     const existing = store.getComposerDraft(target)?.prompt.trim();
     if (existing && !overwrite) {
-      setComposerConflict(true);
+      setComposerConflict({ records });
       return;
     }
-    setComposerConflict(false);
-    const memory = useExperimentMemoryStore.getState();
+    setComposerConflict(null);
     const prompt = buildStudyInterviewPrompt({
       topic,
       currentDraft: draft,
       interviewFirst,
       inspectRepo,
       ko,
-      experimentMemory:
-        projectKey && memory.isAutoInjectEnabled(projectKey)
-          ? selectProjectExperimentMemories(memory.entries, projectKey)
-          : undefined,
+      experimentMemory: records,
     });
     patch({ showForm: true });
     store.setPrompt(target, prompt);
     const autoKey = typeof target === "string" ? target : composerTargetKey(target);
     sendWhenOpened(autoKey, prompt);
     revealChat(props.threadRef);
+  };
+
+  const sendToInterview = async () => {
+    if (!props.threadRef || recordsRead === "reading") return;
+    if (!draft.question.trim() && !draft.hypothesis.trim()) return;
+    let snapshot: Pick<typeof log, "entries" | "autoInject"> | null = log;
+    // A log that is unread or out of date is read again, never taken for an empty one.
+    if (!log.loaded || log.readFailed) {
+      setRecordsRead("reading");
+      snapshot = await log.reload();
+    }
+    if (!snapshot) {
+      setRecordsRead("failed");
+      return;
+    }
+    setRecordsRead("idle");
+    deliver(snapshot.autoInject ? snapshot.entries : []);
   };
 
   const hasReadyDesign =
@@ -123,13 +144,53 @@ export function AiStudyDesigner(props: {
           type="button"
           size="compact"
           variant="secondary"
-          onClick={() => sendToInterview(true)}
+          onClick={() => deliver(composerConflict.records, true)}
         >
           {ko ? "기존 메시지 교체" : "Replace message"}
         </Button>
       </div>
     </div>
   ) : null;
+
+  const recordsNotice =
+    recordsRead === "reading" ? (
+      <p role="status" className="text-sm text-muted-foreground">
+        {ko ? "실험 기록을 확인하고 있어요." : "Reading the experiment log."}
+      </p>
+    ) : recordsRead === "failed" ? (
+      <div
+        role="alert"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm"
+      >
+        <span className="min-w-48 flex-1 wrap-anywhere">
+          {ko
+            ? "이 프로젝트의 실험 기록을 불러오지 못해서 아직 보내지 않았어요."
+            : "Not sent yet, because this project's experiment log could not be loaded."}{" "}
+          {log.error}
+        </span>
+        <div className="flex flex-wrap gap-1.5">
+          <Button
+            type="button"
+            size="compact"
+            variant="outline"
+            onClick={() => void sendToInterview()}
+          >
+            {ko ? "다시 시도" : "Try again"}
+          </Button>
+          <Button
+            type="button"
+            size="compact"
+            variant="secondary"
+            onClick={() => {
+              setRecordsRead("idle");
+              deliver([]);
+            }}
+          >
+            {ko ? "기록 없이 보내기" : "Send without records"}
+          </Button>
+        </div>
+      </div>
+    ) : null;
 
   const imported = hasChatExtract ? (
     <section className="border-t border-border/70 pt-4 text-sm">
@@ -177,7 +238,7 @@ export function AiStudyDesigner(props: {
           onKeyDown={(e) => {
             if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
             e.preventDefault();
-            sendToInterview(false);
+            void sendToInterview();
           }}
         />
         <div className="flex items-center justify-between gap-2 pt-2">
@@ -208,14 +269,17 @@ export function AiStudyDesigner(props: {
               className="shrink-0"
               aria-label={ko ? "보내기" : "Send"}
               title={ko ? "보내기" : "Send"}
-              disabled={!draft.question.trim() && !draft.hypothesis.trim()}
-              onClick={() => sendToInterview(false)}
+              disabled={
+                recordsRead === "reading" || (!draft.question.trim() && !draft.hypothesis.trim())
+              }
+              onClick={() => void sendToInterview()}
             >
               <ArrowRightIcon aria-hidden />
             </Button>
           ) : null}
         </div>
       </div>
+      {recordsNotice}
       {conflict}
     </div>
   );
