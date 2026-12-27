@@ -191,8 +191,8 @@ it("keeps Reports and workspace navigation above the lists and only settings in 
   const nav = screen.getByRole("navigation", { name: "App" });
   await expect.element(nav.getByRole("link", { name: "Reports" })).toHaveTextContent("Reports");
   expect(nav.getByRole("link", { name: "Home" }).query()).toBeNull();
-  const fleet = nav.getByRole("link", { name: /Devices & runs/ });
-  expect(fleet.element().textContent).toContain("Devices & runs");
+  const fleet = nav.getByRole("link", { name: /Servers/ });
+  expect(fleet.element().textContent).toContain("Servers");
   expect(fleet.element().textContent).toContain("9");
   await expect.element(fleet).toHaveAttribute("aria-current", "page");
   const footer = screen.getByRole("navigation", { name: "Settings" });

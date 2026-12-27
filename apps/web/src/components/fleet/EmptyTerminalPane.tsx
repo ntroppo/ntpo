@@ -143,8 +143,8 @@ export function EmptyTerminalPane({
         ) : (
           <p className="text-center text-muted-foreground">
             {ko
-              ? "장비 현황에서 원격 서버를 추가하면 여기서 바로 분할 터미널을 열 수 있어요."
-              : "Add a remote host in Fleet to open split terminals here."}
+              ? "서버 현황에서 원격 서버를 추가하면 여기서 바로 분할 터미널을 열 수 있어요."
+              : "Add a remote host in Servers to open split terminals here."}
           </p>
         )}
       </div>

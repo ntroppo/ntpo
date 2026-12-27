@@ -141,8 +141,8 @@ export function ConfiguredSshHost({
         {status && <FleetTmux ko={ko} aliases={[alias]} />}
         <p className="mt-2 text-2xs text-muted-foreground">
           {ko
-            ? "ntpo 서버를 연결하면 Claude·Codex 대화와 시각화 보고서를 바로 열 수 있어요."
-            : "Connect an ntpo server to open Claude & Codex chats and visual reports."}
+            ? "ntpo 서버를 연결하면 에이전트 대화와 시각화 보고서를 바로 열 수 있어요."
+            : "Connect an ntpo server to open agent chats and visual reports."}
         </p>
       </div>
     );

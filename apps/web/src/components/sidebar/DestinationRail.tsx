@@ -4,7 +4,7 @@ import { FileTextIcon } from "~/components/solar";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
 import { usePullRequestsSupported } from "../../state/environments";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, useGT, useLocale, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { FACE_MOTION_RANK, ntpoBotFaceSpoken } from "@ntpo/client-runtime/ntpoBot";
 import type { FleetMachineSummary } from "@ntpo/client-runtime/state/fleet";
@@ -102,7 +102,8 @@ function machineWork(machine: FleetMachineSummary, gt: ReturnType<typeof useGT>)
 
 const FleetRailItem = memo(function FleetRailItem({ active, labelled = false }: DestinationProps) {
   const gt = useGT();
-  const ko = useResearchLocale() === "ko";
+  const locale = useLocale();
+  const ko = locale === "ko";
   const summary = useFleetSummary();
   const live = summary.running + summary.attention;
   const ranked = [
@@ -110,7 +111,7 @@ const FleetRailItem = memo(function FleetRailItem({ active, labelled = false }: 
     ...summary.machines.filter((machine) => !machineBusy(machine)),
   ];
   const tooltipRows = ranked.slice(0, FLEET_TOOLTIP_ROWS);
-  const title = ko ? "장비 · 실행" : "Devices & runs";
+  const title = ko ? "서버 현황" : "Servers";
   const activity =
     live === 0
       ? null
@@ -139,7 +140,9 @@ const FleetRailItem = memo(function FleetRailItem({ active, labelled = false }: 
         <span className="flex flex-col gap-0.5">
           <span className="font-medium">
             {activity === null
-              ? gt("Fleet: nothing running")
+              ? locale === "en"
+                ? "Servers: nothing running"
+                : gt("Fleet: nothing running")
               : gt("{title}: {activity}", { title, activity })}
           </span>
           {summary.machines.length > 0

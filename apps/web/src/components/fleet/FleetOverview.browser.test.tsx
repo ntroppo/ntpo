@@ -154,6 +154,10 @@ it.each([1100, 390, 320])(
         </RegistryProvider>,
       );
       const button = (name: string | RegExp) => screen.getByRole("button", { name });
+      await expect
+        .element(screen.getByRole("heading", { name: "서버 현황", level: 1 }))
+        .toBeVisible();
+      await expect.element(screen.getByRole("tablist", { name: "서버 현황" })).toBeVisible();
       const connect = button("기기 연결");
       await expect.element(connect).toBeVisible();
       await expect

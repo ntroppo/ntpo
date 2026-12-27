@@ -325,24 +325,17 @@ it("names icon buttons, explains them on keyboard focus and starts their action"
   using _bridge = stubGlobal("desktopBridge", bridge);
   await using screen = await render(ui);
   const section = screen.getByRole("region", { name: "alpha" });
-  const claude = section.getByRole("button", { name: "alpha Claude 대화 시작" });
-  await expect.element(claude).toHaveTextContent("");
+  state.openServerChat.mockClear();
+  const chat = section.getByRole("button", { name: "alpha 새 대화" });
+  await expect.element(chat).toHaveTextContent("");
   await screen.getByRole("searchbox").fill("alpha");
   // The search, the filter, the refresh and the group's servers follow in this order.
-  for (let stop = 0; stop < 8 && document.activeElement !== claude.element(); stop++)
+  for (let stop = 0; stop < 8 && document.activeElement !== chat.element(); stop++)
     await userEvent.keyboard("{Tab}");
-  await expect.element(claude).toHaveFocus();
-  await expect.element(page.getByText("Claude 대화", { exact: true })).toBeVisible();
+  await expect.element(chat).toHaveFocus();
+  await expect.element(page.getByText("새 대화", { exact: true })).toBeVisible();
   await userEvent.keyboard("{Enter}");
-  expect(state.openServerChat).toHaveBeenLastCalledWith({
-    environmentId: "alpha",
-    driver: "claudeAgent",
-  });
-  await section.getByRole("button", { name: "alpha Codex 대화 시작" }).click();
-  expect(state.openServerChat).toHaveBeenLastCalledWith({
-    environmentId: "alpha",
-    driver: "codex",
-  });
+  expect(state.openServerChat).toHaveBeenCalledExactlyOnceWith({ environmentId: "alpha" });
   await section.getByRole("button", { name: "alpha 터미널 열기" }).click();
   expect(open).toHaveBeenCalledExactlyOnceWith({
     target: { alias: "alpha", mode: "shell" },

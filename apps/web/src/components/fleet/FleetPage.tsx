@@ -39,6 +39,7 @@ export function FleetPage() {
   const setPanel = (value: string) => setView({ panel: value === "graph" ? "graph" : "ssh" });
   const navigate = useNavigate();
   const ko = useResearchLocale() === "ko";
+  const title = ko ? "서버 현황" : "Servers";
   const openConnections = () => {
     void navigate({ to: "/settings/connections" });
   };
@@ -64,7 +65,7 @@ export function FleetPage() {
     <SidebarInset>
       <div className="flex h-dvh min-h-0 flex-col overflow-hidden">
         <WorkspacePageHeader electron={isElectron} className="gap-2">
-          <h1 className="shrink-0">{gt("Fleet")}</h1>
+          <h1 className="shrink-0">{title}</h1>
           <OpenWorkspaces />
         </WorkspacePageHeader>
         <main className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
@@ -78,7 +79,7 @@ export function FleetPage() {
               }}
             >
               <div className="@container mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-                <TabsList aria-label={gt("Fleet")} className="w-fit">
+                <TabsList aria-label={title} className="w-fit">
                   <TabsTab value="ssh">
                     <ServerIcon className="hidden size-4 shrink-0 @min-[20rem]:block" aria-hidden />
                     {ko ? "기기와 작업" : "Devices & tasks"}

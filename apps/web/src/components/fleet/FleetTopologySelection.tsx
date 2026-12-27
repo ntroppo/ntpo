@@ -1,7 +1,6 @@
 import { useAtomSet } from "@effect/atom-react";
 import type { DesktopTmuxPane, ScopedThreadRef } from "@ntpo/contracts";
 
-import { ClaudeAI, OpenAI } from "../Icons";
 import { FlaskConicalIcon, MessageSquareIcon, TerminalIcon } from "../solar";
 import { Button } from "../ui/button";
 import { readablePanes, useDeviceTasks } from "./deviceTasks";
@@ -160,26 +159,15 @@ export function FleetTopologySelection({
         ) : null}
         {primary === "attach" ? terminalButton : null}
         {available ? (
-          <>
-            <Button
-              size="compact"
-              variant={primary === null ? "default" : "outline"}
-              disabled={chatDisabled}
-              onClick={() => void chat("claudeAgent")}
-            >
-              <ClaudeAI aria-hidden className="size-3.5" />
-              {ko ? "Claude 대화" : "Claude chat"}
-            </Button>
-            <Button
-              size="compact"
-              variant="outline"
-              disabled={chatDisabled}
-              onClick={() => void chat("codex")}
-            >
-              <OpenAI aria-hidden className="size-3.5" />
-              {ko ? "Codex 대화" : "Codex chat"}
-            </Button>
-          </>
+          <Button
+            size="compact"
+            variant={primary === null ? "default" : "outline"}
+            disabled={chatDisabled}
+            onClick={() => void chat()}
+          >
+            <MessageSquareIcon aria-hidden className="size-3.5" />
+            {ko ? "새 대화" : "New chat"}
+          </Button>
         ) : null}
         {primary === "attach" ? null : terminalButton}
         <Button size="compact" variant="ghost-muted" onClick={onClear}>

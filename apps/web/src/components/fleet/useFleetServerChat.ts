@@ -21,13 +21,13 @@ export function useFleetServerChat({
   const overSsh = environmentId === null && sshAlias !== null;
   const target = environmentId ?? (overSsh ? primary : null);
 
-  async function chat(driver: QuickChatDriver) {
+  async function chat(driver?: QuickChatDriver) {
     if (target === null) return;
     setFailed(false);
     try {
       const opened = await openServerChat({
         environmentId: target,
-        driver,
+        ...(driver ? { driver } : {}),
         ...(overSsh
           ? {
               initialPrompt: ko

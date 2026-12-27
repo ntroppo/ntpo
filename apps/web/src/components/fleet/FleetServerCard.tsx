@@ -1,8 +1,7 @@
 import type { DesktopTmuxPane } from "@ntpo/contracts";
 import type { ReactNode } from "react";
 
-import { ClaudeAI, OpenAI } from "../Icons";
-import { EllipsisIcon, TerminalIcon } from "../solar";
+import { EllipsisIcon, MessageSquareIcon, TerminalIcon } from "../solar";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -151,24 +150,14 @@ export function FleetServerCard({
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {connected && server.available ? (
-            <>
-              <IconAction
-                label={ko ? `${label} Claude 대화 시작` : `Start Claude chat on ${label}`}
-                tip={ko ? "Claude 대화" : "Claude chat"}
-                disabled={server.opening}
-                onClick={() => void server.chat("claudeAgent")}
-              >
-                <ClaudeAI aria-hidden className="size-3.5" />
-              </IconAction>
-              <IconAction
-                label={ko ? `${label} Codex 대화 시작` : `Start Codex chat on ${label}`}
-                tip={ko ? "Codex 대화" : "Codex chat"}
-                disabled={server.opening}
-                onClick={() => void server.chat("codex")}
-              >
-                <OpenAI aria-hidden className="size-3.5" />
-              </IconAction>
-            </>
+            <IconAction
+              label={ko ? `${label} 새 대화` : `New chat on ${label}`}
+              tip={ko ? "새 대화" : "New chat"}
+              disabled={server.opening}
+              onClick={() => void server.chat()}
+            >
+              <MessageSquareIcon aria-hidden className="size-3.5" />
+            </IconAction>
           ) : null}
           {connected && alias !== undefined && terminals ? (
             <IconAction

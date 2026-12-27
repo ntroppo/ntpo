@@ -240,16 +240,8 @@ it("selects a server or its work, highlights the path and offers quick actions",
 
   await screen.getByRole("button", { name: /^gpu-02/ }).click();
   expect(onSelect).toHaveBeenLastCalledWith("gpu-02");
-  await footer.getByRole("button", { name: "Claude 대화" }).click();
-  expect(state.openServerChat).toHaveBeenLastCalledWith({
-    environmentId: "gpu-02",
-    driver: "claudeAgent",
-  });
-  await footer.getByRole("button", { name: "Codex 대화" }).click();
-  expect(state.openServerChat).toHaveBeenLastCalledWith({
-    environmentId: "gpu-02",
-    driver: "codex",
-  });
+  await footer.getByRole("button", { name: "새 대화" }).click();
+  expect(state.openServerChat).toHaveBeenCalledExactlyOnceWith({ environmentId: "gpu-02" });
   await footer.getByRole("button", { name: "터미널" }).click();
   expect(state.openTerminal).toHaveBeenCalledExactlyOnceWith({
     target: { alias: "gpu-02", mode: "shell" },
@@ -309,7 +301,7 @@ it("opens the selected thread or study before offering a new chat", async () => 
   expect(onOpenStudy).toHaveBeenCalledExactlyOnceWith("s1");
 
   await screen.rerender(<Harness servers={servers} />);
-  await expect.element(firstAction()).toHaveTextContent("Claude 대화");
+  await expect.element(firstAction()).toHaveTextContent("새 대화");
 });
 
 function ReadDevice({ alias }: { readonly alias: string }) {
@@ -386,10 +378,9 @@ it("shows an unchecked SSH config host by its full name, and drafts its chat on 
   );
 
   await server.click();
-  await screen.getByRole("button", { name: "Claude 대화" }).click();
-  expect(state.openServerChat).toHaveBeenCalledWith({
+  await screen.getByRole("button", { name: "새 대화" }).click();
+  expect(state.openServerChat).toHaveBeenCalledExactlyOnceWith({
     environmentId: "desk",
-    driver: "claudeAgent",
     initialPrompt: `SSH 서버 ${label}에 접속해서 작업해 주세요.\n`,
   });
 });
@@ -400,7 +391,7 @@ it("says when a chat could not be opened", async () => {
   await page.viewport(1200, 800);
   await using screen = await render(<Harness servers={topology({ id: "gpu-01" })} />);
   await screen.getByRole("button", { name: "gpu-01 대기" }).click();
-  await screen.getByRole("button", { name: "Codex 대화" }).click();
+  await screen.getByRole("button", { name: "새 대화" }).click();
   await expect
     .element(screen.getByRole("alert"))
     .toHaveTextContent("대화를 열지 못했어요. 서버 연결을 확인하고 다시 시도해 주세요.");

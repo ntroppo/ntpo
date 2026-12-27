@@ -85,26 +85,12 @@ function launch() {
   });
 }
 
-it("surfaces Claude and Codex chat launchers as primary actions on connected servers", async () => {
-  using _locale = researchLocaleScope("ko");
+it("opens a new chat on the connected server without choosing a provider", async () => {
+  using _locale = researchLocaleScope("en");
   state.openServerChat.mockClear();
   await using screen = await render(<RouterProvider router={launch()} />, { router: false });
-  const claudeBtn = screen.getByRole("button", { name: "gpu-01 Claude 대화 시작" });
-  const codexBtn = screen.getByRole("button", { name: "gpu-01 Codex 대화 시작" });
-  await expect.element(claudeBtn).toBeVisible();
-  await expect.element(codexBtn).toBeVisible();
-
-  await claudeBtn.click();
-  expect(state.openServerChat).toHaveBeenCalledWith({
-    environmentId: "gpu-01",
-    driver: "claudeAgent",
-  });
-
-  await codexBtn.click();
-  expect(state.openServerChat).toHaveBeenCalledWith({
-    environmentId: "gpu-01",
-    driver: "codex",
-  });
+  await screen.getByRole("button", { name: "New chat on gpu-01" }).click();
+  expect(state.openServerChat).toHaveBeenCalledExactlyOnceWith({ environmentId: "gpu-01" });
 });
 
 it("puts a server's work, chats and connection controls in one card, with idle shells folded", async () => {
