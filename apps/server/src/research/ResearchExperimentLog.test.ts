@@ -109,6 +109,38 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("rejects a revisioned edit of a missing entry without creating it", () =>
+  Effect.gen(function* () {
+    const log = yield* ExperimentLog.ResearchExperimentLog;
+    const error = yield* Effect.flip(
+      log.put({ ...draft, entryId: "missing", expectedRevision: 1 }),
+    );
+    expect(error.reason).toBe("not_found");
+    expect((yield* log.list(projectId)).entries).toEqual([]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("requires restoring a deleted entry before editing even at its current revision", () =>
+  Effect.gen(function* () {
+    const log = yield* ExperimentLog.ResearchExperimentLog;
+    const { entry } = yield* log.put(draft);
+    const key = { projectId, entryId: entry.entryId };
+    const deleted = yield* log.setDeleted({
+      ...key,
+      deleted: true,
+      expectedRevision: entry.revision,
+    });
+    const edit = { ...key, expectedRevision: deleted.entry.revision };
+    const error = yield* Effect.flip(log.put({ ...draft, ...edit, title: "Hidden edit" }));
+    expect(error).toMatchObject({
+      reason: "state_conflict",
+      message: expect.stringMatching(/restore/i),
+    });
+    const restored = yield* log.setDeleted({ ...edit, deleted: false });
+    expect(restored.entry).toEqual({ ...entry, revision: deleted.entry.revision + 1 });
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("serializes concurrent writers at the same revision without losing an edit", () =>
   Effect.gen(function* () {
     const log = yield* ExperimentLog.ResearchExperimentLog;
@@ -263,7 +295,7 @@ it.effect(
 );
 
 it.effect(
-  "search labels measured runs and personal warnings, excludes hostnames and honors deletion and per-project opt-outs",
+  "search limits retry warnings to failures, excludes hostnames and honors deletion and per-project opt-outs",
   () =>
     Effect.gen(function* () {
       const log = yield* ExperimentLog.ResearchExperimentLog;
@@ -277,7 +309,7 @@ it.effect(
         entryId: "measured",
         runId: "run",
         verdict: "success",
-        doNotRetry: false,
+        doNotRetry: true,
       });
       yield* log.put({ ...note, entryId: "manual", projectId: other });
       const hits = search({ query: "throttling", factsOnly: true }).pipe(Effect.map((r) => r.hits));
@@ -287,6 +319,7 @@ it.effect(
         runId: "run",
         text: expect.stringMatching(/measured run.*success/i),
       });
+      expect(found.find((h) => h.projectId === projectId)?.text).not.toContain("Do not retry");
       expect(found.find((h) => h.projectId === other)?.text).toMatch(
         /personal note.*failure.*do not retry/i,
       );

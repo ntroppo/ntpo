@@ -294,6 +294,11 @@ function splitByGpu(
 
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
+type ListedServer = FleetTopologyServer & {
+  readonly panes: readonly DesktopTmuxPane[] | null;
+  readonly paneAliases: ReadonlyMap<string, string>;
+};
+
 /** Every machine with its active work. The order depends on names alone, so nodes never move. */
 export function buildFleetTopology(input: {
   readonly hosts: ReadonlyArray<ExperimentHost>;
@@ -302,19 +307,24 @@ export function buildFleetTopology(input: {
   readonly connections: ReadonlyMap<string, FleetConnection>;
   readonly hostMetricsByMachineId?: ReadonlyMap<string, HostStatusMetrics | undefined> | undefined;
   readonly currentMachineId: string | null;
-}): ReadonlyArray<FleetTopologyServer> {
-  const servers = input.hosts.map((host): FleetTopologyServer => {
+}): ReadonlyArray<ListedServer> {
+  const servers = input.hosts.map((host): ListedServer => {
     const isLocal =
       input.currentMachineId === null ? host.local : host.id === input.currentMachineId;
     // Another machine's config can give the same alias to a different server.
     const aliases = [...host.localAliases];
-    const panes = new Map<string, DesktopTmuxPane>();
+    const panes: DesktopTmuxPane[] = [];
+    const paneAliases = new Map<string, string>();
     let listedAlias: string | undefined;
     for (const alias of aliases) {
       const list = readablePanes(input.deviceSnapshots.get(alias));
       if (list === null) continue;
-      listedAlias ??= alias;
-      for (const pane of list) if (!panes.has(pane.key)) panes.set(pane.key, pane);
+      if (listedAlias === undefined || (!panes.length && list.length)) listedAlias = alias;
+      for (const pane of list) {
+        if (paneAliases.has(pane.key)) continue;
+        paneAliases.set(pane.key, alias);
+        panes.push(pane);
+      }
     }
 
     const gpus = input.hostMetricsByMachineId?.get(host.id)?.gpus ?? [];
@@ -326,7 +336,7 @@ export function buildFleetTopology(input: {
     const items = [
       ...host.experiments.map(experimentItem),
       ...host.threads.map(threadItem),
-      ...[...panes.values()].map(paneItem),
+      ...panes.map(paneItem),
     ].filter((item) => item !== null);
     const phaseCounts = { waiting: 0, experiment: 0, iterating: 0, reporting: 0 };
     for (const item of items) phaseCounts[item.phase] += 1;
@@ -336,6 +346,8 @@ export function buildFleetTopology(input: {
       label: host.label,
       isLocal,
       environmentId: host.environmentId,
+      panes: listedAlias === undefined ? null : panes,
+      paneAliases,
       sshAlias: listedAlias ?? aliases[0] ?? null,
       connectionState: connectionStateOf(
         host,

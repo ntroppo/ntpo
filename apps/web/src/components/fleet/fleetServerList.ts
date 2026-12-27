@@ -50,6 +50,7 @@ type ServerWork = Pick<ExperimentHost, "id" | "label" | "environmentId"> & {
   /** This device's SSH route to the server. */
   readonly alias: string | undefined;
   readonly panes: readonly DesktopTmuxPane[];
+  readonly paneAliases?: ReadonlyMap<string, string>;
   readonly experiments: readonly FleetExperiment[];
   readonly threads: readonly FleetThread[];
 };
@@ -84,9 +85,10 @@ function distinctPanes(servers: ReadonlyArray<ServerWork>) {
   const seen = new Set<string>();
   return servers.flatMap((server) =>
     server.panes.flatMap((pane) => {
-      if (seen.has(pane.key)) return [];
-      seen.add(pane.key);
-      return [{ server, pane }];
+      const key = JSON.stringify(["pane", server.id, pane.key]);
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [{ server, pane, key }];
     }),
   );
 }
@@ -110,14 +112,14 @@ export function fleetAttentionItems(
       study,
       question,
     })),
-    ...distinctPanes(servers).flatMap(({ server, pane }) =>
+    ...distinctPanes(servers).flatMap(({ server, pane, key }) =>
       paneWaits(pane)
         ? [
             {
               kind: "pane" as const,
               tone: paneStatus(pane) === "unknown" ? ("failed" as const) : ("waiting" as const),
-              key: "pane:" + pane.key,
-              server,
+              key,
+              server: { ...server, alias: server.paneAliases?.get(pane.key) ?? server.alias },
               pane,
             },
           ]
@@ -178,13 +180,16 @@ export function fleetServerGroup({
   savedState,
   device,
   readsPanes,
+  environmentFailed,
 }: {
   readonly work: Pick<ExperimentHost, "experiments" | "threads">;
   readonly savedState: FleetConnectionState;
   readonly device: DeviceSnapshot | undefined;
   /** This device has an SSH route to the server and can list its sessions. */
   readonly readsPanes: boolean;
+  readonly environmentFailed?: boolean;
 }): FleetServerGroup {
+  if (savedState === "offline" || environmentFailed) return "check";
   const panes = readablePanes(device);
   if (
     work.experiments.length > 0 ||

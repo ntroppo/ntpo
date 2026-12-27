@@ -17,7 +17,8 @@ import {
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import "~/index.css";
-import { render } from "../../../test/render";
+import { render, stubGlobal } from "../../../test/render";
+import { useDeviceActions } from "./deviceTasks";
 import { researchLocaleScope } from "~/research/harness.testkit";
 import { chosenWorkspaceView } from "~/research/shell/workspaceView";
 import { presentFleetConnection } from "./fleetConnection";
@@ -34,7 +35,7 @@ const state = vi.hoisted(() => ({
   manage: vi.fn(),
   hosts: [
     { environmentId: "desk", label: "lab-desktop", sshAliases: [] },
-    { environmentId: "a", label: "GPU 서버 01", sshAliases: ["gpu-east"] },
+    { environmentId: "a", label: "GPU 서버 01", sshAliases: ["gpu-east", "gpu-alt"] },
     { environmentId: "b", label: "GPU 서버 02", sshAliases: ["gpu-west"] },
     { environmentId: "c", label: "분석 서버", sshAliases: ["analytics"], connected: false },
   ],
@@ -230,6 +231,83 @@ it("separates identical aliases across dispatchers and port overrides, and signa
   await screen.getByRole("button", { name: "새로고침" }).click();
   await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
   await expect.element(screen.getByText("이미지 분류")).not.toBeInTheDocument();
+});
+
+it("shows a server with a failed project read under connection checks until recovery", async () => {
+  using _locale = researchLocaleScope("ko");
+  state.read.mockImplementation(async ({ projectId }) =>
+    projectId === "p1" ? { ok: false } : { ok: true, value: { study: null } },
+  );
+  await using screen = await render(<RouterProvider router={launch()} />);
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await screen.getByRole("searchbox").fill("gpu-west");
+  await expect.element(screen.getByText("연결 확인 필요 1")).toBeVisible();
+  await expect.element(screen.getByText(/작업 없음/)).not.toBeInTheDocument();
+  state.read.mockResolvedValue({ ok: true, value: { study: null } });
+  await screen.getByRole("button", { name: "새로고침" }).click();
+  await expect.element(screen.getByText("작업 없음 1")).toBeVisible();
+});
+
+it("shows and filters the same running panes the summary counts across SSH aliases", async () => {
+  using _locale = researchLocaleScope("ko");
+  state.read.mockResolvedValue({ ok: true, value: { study: null } });
+  const train = {
+    key: "$1|1|42|%1",
+    session: "$1",
+    name: "train",
+    command: "python",
+    window: 0,
+    index: 0,
+    attached: 0,
+    dead: false,
+  };
+  const east: (typeof train)[] = [];
+  using _bridge = stubGlobal("desktopBridge", {
+    discoverSshHosts: async () =>
+      ["gpu-east", "gpu-alt"].map((alias) => ({ alias, source: "ssh-config" })),
+    readTmux: async ({ alias }: { alias: string }) => ({
+      kind: "list",
+      panes: alias === "gpu-east" ? [...east] : [train],
+    }),
+  });
+  function ReadAliases() {
+    const { refresh } = useDeviceActions();
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          void refresh("gpu-east");
+          void refresh("gpu-alt");
+        }}
+      >
+        Read aliases
+      </button>
+    );
+  }
+  await using screen = await render(
+    <RegistryContext value={AtomRegistry.make()}>
+      <ReadAliases />
+      <RouterProvider router={launch()} />
+    </RegistryContext>,
+  );
+  const server = screen.getByRole("region", { name: "GPU 서버 01" });
+  await expect.element(server.getByRole("button", { name: "작업 보기" })).toBeVisible();
+  const read = screen.getByRole("button", { name: "Read aliases" });
+  await read.click();
+  await expect.element(server.getByText("실험 중 1")).toBeVisible();
+  await expect.element(server.getByText("train", { exact: true })).toBeVisible();
+  await selectFilter("작업 중 1");
+  await expect.element(server.getByText("train", { exact: true })).toBeVisible();
+  east.push({ ...train, key: "$2|1|42|%2", name: "validate" });
+  await read.click();
+  await expect.element(server.getByText("실험 중 2")).toBeVisible();
+  await expect.element(server.getByText("validate", { exact: true })).toBeVisible();
+  await expect.element(server.getByText("train", { exact: true })).toBeVisible();
+  east.push(train);
+  await read.click();
+  await selectFilter("전체");
+  await selectFilter("작업 중 2");
+  expect(server.getByText("train", { exact: true }).all()).toHaveLength(1);
 });
 
 it("does not count disconnected measurements as confirmed running work", async () => {

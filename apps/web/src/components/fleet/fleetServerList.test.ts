@@ -58,9 +58,20 @@ describe("counts of the filter tabs", () => {
   it("counts a pane once when two aliases reach the same server", () => {
     const servers = [
       server("a", { panes: [waiting, working] }),
-      server("b", { panes: [waiting, working, pane("other", { agentState: "working" })] }),
+      {
+        ...server("a", { panes: [waiting, working, pane("other", { agentState: "working" })] }),
+        alias: "alternate",
+      },
     ];
     expect(fleetAttentionItems([], servers)).toHaveLength(1);
+    expect(fleetWorkingCount(servers)).toBe(2);
+  });
+
+  it("counts and identifies identical pane keys separately on different servers", () => {
+    const servers = ["a", "b"].map((id) => server(id, { panes: [waiting, working] }));
+    const items = fleetAttentionItems([], servers);
+    expect(items.map((item) => item.kind === "pane" && item.server.id)).toEqual(["a", "b"]);
+    expect(new Set(items.map((item) => item.key)).size).toBe(2);
     expect(fleetWorkingCount(servers)).toBe(2);
   });
 
@@ -128,11 +139,16 @@ describe("server groups", () => {
     expect(group({ savedState: "offline" })).toBe("check");
   });
 
-  it("keeps a server with known work active, whatever its connection is", () => {
+  it("requires a connection check even when SSH returned an empty list", () => {
+    expect(group({ readsPanes: true, device: list(), savedState: "offline" })).toBe("check");
+    expect(group({ readsPanes: true, device: list(), environmentFailed: true })).toBe("check");
+  });
+
+  it("keeps known work active unless the server is offline", () => {
     expect(group({ readsPanes: true, device: list(shell, working) })).toBe("active");
     expect(
       group({ savedState: "offline", work: { ...none, threads: [thread("t", "running")] } }),
-    ).toBe("active");
+    ).toBe("check");
   });
 
   it("does not move a server while its list is read again", () => {

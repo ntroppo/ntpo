@@ -20,11 +20,12 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collaps
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useRegisteredSshHosts } from "~/state/registeredSshHosts";
 
-import { paneStatus, readablePanes, useDeviceTasks } from "./deviceTasks";
+import { paneStatus, useDeviceTasks } from "./deviceTasks";
 import { isConfigHost } from "./configuredGraph";
 import { configuredAliases } from "./fleetDevices";
 import { FleetAttentionTray, FleetDecisionList } from "./FleetAttentionTray";
 import { FleetRunRow } from "./FleetRunRow";
+import { FleetTmux } from "./FleetTmux";
 import { FleetServerCard } from "./FleetServerCard";
 import type { FleetConnection } from "./fleetConnection";
 import {
@@ -59,8 +60,15 @@ export function FleetExperiments({
   const projects = useProjects();
   const environments = useAtomValue(fleetPageEnvironmentsAtom);
   const primary = usePrimaryEnvironmentId();
-  const { lastComplete, entries, loading, initialLoading, failures, refresh } =
-    useHomeStudies(projects);
+  const {
+    lastComplete,
+    entries,
+    loading,
+    initialLoading,
+    failures,
+    failedEnvironmentIds,
+    refresh,
+  } = useHomeStudies(projects);
   const [filter, setFilter] = useState<FleetWorkFilter>("all");
   const [idleChoice, setIdleChoice] = useState<boolean | null>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -71,7 +79,7 @@ export function FleetExperiments({
   const servers = new Map(
     buildFleetTopology({
       hosts,
-      deviceSnapshots: tasks.devices,
+      deviceSnapshots: new Map([...tasks.devices].filter(([alias]) => local.has(alias))),
       connections,
       currentMachineId: null,
     }).map((server) => [server.id, server]),
@@ -125,14 +133,16 @@ export function FleetExperiments({
     const matchHost = [host.label, host.via ?? "", ...host.aliases].some(matches);
     const matchPane = (pane: DesktopTmuxPane) =>
       matchHost || matches(pane.name) || matches(pane.command) || matches(pane.preview ?? "");
+    const server = servers.get(host.id);
+    if (!server) return [];
     const routes = [...host.localAliases].filter((alias) => local.has(alias));
-    const listed = (alias: string) => readablePanes(tasks.devices.get(alias));
-    // Every route reaches the same server, so one that was already read speaks for it.
     const alias =
       initialAlias && routes.includes(initialAlias)
         ? initialAlias
-        : (routes.find((route) => listed(route) !== null) ?? routes[0]);
-    const panes = (alias === undefined ? null : listed(alias))?.filter(matchPane) ?? [];
+        : server.sshAlias && local.has(server.sshAlias)
+          ? server.sshAlias
+          : routes[0];
+    const panes = server.panes?.filter(matchPane) ?? [];
     const experiments = host.experiments.filter(
       (exp) =>
         matchHost ||
@@ -153,7 +163,8 @@ export function FleetExperiments({
         panes,
         experiments,
         threads,
-        matchPane,
+        paneAliases: server.paneAliases,
+        phaseCounts: server.phaseCounts,
         savedState,
         // A search for the shell itself shows it; one for its server keeps idle shells folded.
         expandIdle: needle.length > 0 && !matchHost && panes.some((p) => paneStatus(p) === "idle"),
@@ -161,7 +172,9 @@ export function FleetExperiments({
         group: fleetServerGroup({
           work: host,
           savedState,
-          device: alias === undefined ? undefined : tasks.devices.get(alias),
+          environmentFailed:
+            host.environmentId !== null && failedEnvironmentIds.includes(host.environmentId),
+          device: server.panes === null ? undefined : { kind: "list", panes: server.panes },
           readsPanes: alias !== undefined && window.desktopBridge?.readTmux !== undefined,
         }),
       },
@@ -173,13 +186,16 @@ export function FleetExperiments({
   const attention = fleetAttentionItems(decisions, found);
   const keep = WORK_FILTERS[filter];
   const visible = found.flatMap((host) => {
-    if (filter === "all") return [host];
-    const experiments = host.experiments.filter(keep.run);
-    const threads = host.threads.filter(keep.thread);
-    const panes = host.panes.filter(keep.pane);
-    return experiments.length || threads.length || panes.length
-      ? [{ ...host, experiments, threads, panes }]
-      : [];
+    const experiments = filter === "all" ? host.experiments : host.experiments.filter(keep.run);
+    const threads = filter === "all" ? host.threads : host.threads.filter(keep.thread);
+    const panes = new Set(filter === "all" ? host.panes : host.panes.filter(keep.pane));
+    if (filter !== "all" && !experiments.length && !threads.length && !panes.size) return [];
+    // The card lists its own route. Only show additional panes on the route that supplied them.
+    const paneFilter = (alias: string | undefined) => (pane: DesktopTmuxPane) =>
+      panes.has(pane) && host.paneAliases.get(pane.key) === alias;
+    const otherAliases = new Set(host.paneAliases.values());
+    if (host.alias !== undefined) otherAliases.delete(host.alias);
+    return [{ ...host, experiments, threads, paneFilter, otherAliases }];
   });
   const active = visible.filter((host) => host.group === "active");
   const unchecked = visible.filter((host) => host.group === "check");
@@ -203,8 +219,8 @@ export function FleetExperiments({
       host={host}
       alias={host.alias}
       savedState={host.savedState}
-      phaseCounts={servers.get(host.id)?.phaseCounts}
-      paneFilter={(pane) => host.matchPane(pane) && keep.pane(pane)}
+      phaseCounts={host.phaseCounts}
+      paneFilter={host.paneFilter(host.alias)}
       expandIdle={host.expandIdle}
       onSettings={() => {
         if (isConfigHost(host) && onAddSsh) onAddSsh(host.label);
@@ -225,6 +241,16 @@ export function FleetExperiments({
           />
         );
       })}
+      {[...host.otherAliases].map((alias) => (
+        <FleetTmux
+          key={alias}
+          ko={ko}
+          secondary
+          aliases={[alias]}
+          paneFilter={host.paneFilter(alias)}
+          expandIdle={host.expandIdle}
+        />
+      ))}
     </FleetServerCard>
   );
   const idleLabel = `${ko ? "작업 없음" : "No work"} ${idle.length}`;

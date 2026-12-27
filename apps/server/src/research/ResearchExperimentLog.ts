@@ -84,7 +84,7 @@ const toEntry = (row: Row): ExperimentLogEntry => ({
   measured: Boolean(row.measured),
   createdAt: row.created_at,
   updatedAt: row.updated_at,
-  ...(row.deleted_at && { deletedAt: row.deleted_at }),
+  ...(row.deleted_at !== null && { deletedAt: row.deleted_at }),
 });
 
 export class ResearchExperimentLog extends Context.Service<
@@ -146,6 +146,10 @@ const make = Effect.gen(function* () {
       const entryId = input.entryId?.trim() ?? (yield* newResearchId("experiment"));
       if (!entryId) return yield* invalid("Entry ID is required.");
       const entry = input.entryId === undefined ? undefined : yield* find(projectId, entryId);
+      if (!entry && input.expectedRevision !== undefined)
+        return yield* notFound("Experiment log entry not found.");
+      if (entry?.deletedAt !== undefined)
+        return yield* stateConflict("Restore the deleted experiment log entry before editing it.");
       if (entry && input.expectedRevision !== entry.revision) return { entry, conflict: true };
       const values = fields(input);
       if (!values.title) return yield* invalid("Experiment title is required.");

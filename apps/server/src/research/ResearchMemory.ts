@@ -77,7 +77,7 @@ export const makeMemorySearch = (sql: SqlClient.SqlClient, root: string | undefi
         UNION ALL
         SELECT 'experiment:' || l.entry_id,'result',l.project_id,l.thread_id,l.run_id,NULL,NULL,l.created_at,
           substr('[' || iif(${measuredRun(sql)},'Measured run','Personal note') || ' · ' || l.verdict
-            || iif(l.do_not_retry,' · Do not retry','') || '] '
+            || iif(l.verdict='failure' AND l.do_not_retry=1,' · Do not retry','') || '] '
             || concat_ws(' · ',l.title,l.hypothesis,l.change_text,l.result,l.lesson),1,3000),
           NULL,NULL,l.study_id
         FROM research_experiment_log l LEFT JOIN research_experiment_log_settings settings USING(project_id)

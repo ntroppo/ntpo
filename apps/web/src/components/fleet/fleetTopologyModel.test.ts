@@ -201,6 +201,23 @@ describe("work items", () => {
     expect(server!.phaseCounts.experiment).toBe(2);
   });
 
+  it("uses the route with running work when the first alias lists no panes", () => {
+    const [server] = buildFleetTopology({
+      hosts: [host("lab", { localAliases: new Set(["lab-a", "lab-b"]) })],
+      deviceSnapshots: new Map([
+        ["lab-a", list()],
+        ["lab-b", list(pane("train"))],
+      ]),
+      connections: new Map(),
+      currentMachineId: null,
+    });
+    expect(server).toMatchObject({
+      sshAlias: "lab-b",
+      phaseCounts: { experiment: 1 },
+      workItems: [{ paneKey: "train" }],
+    });
+  });
+
   it("does not read an alias that only another machine's SSH config defines", () => {
     const [server] = buildFleetTopology({
       hosts: [host("lab", { aliases: new Set(["shared"]) })],
