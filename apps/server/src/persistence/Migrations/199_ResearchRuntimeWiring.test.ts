@@ -22,6 +22,14 @@ it.effect("upgrades a populated research database and records 199 once", () =>
       [208, "BotWorkspacePaths"],
       [209, "ResearchDesktopContinuity"],
       [210, "ResearchStudyEntries"],
+      [211, "ResearchWorkspaceState"],
+      [212, "ResearchStudyWorkspaceMode"],
+      [213, "ResearchLiveProgress"],
+      [214, "ResearchStudyStages"],
+      [215, "ResearchReviewWorkbench"],
+      [216, "NtpoclawTableNames"],
+      [217, "NtpoStoredNames"],
+      [218, "ResearchExperimentLog"],
     ]);
     assert.deepStrictEqual(yield* sql`SELECT report_id FROM research_reports`, [
       { report_id: "r" },

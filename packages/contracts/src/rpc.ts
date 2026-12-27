@@ -2517,6 +2517,7 @@ export const WsGlobalSkillsRpcGroup = GlobalSkillsRpcs.middleware(RpcScopeAuthor
 export const WsRemoteLaunchesRpcGroup = RemoteLaunchesRpcs.middleware(RpcScopeAuthorization);
 export const WsRpcGroup = WsCoreRpcGroup.merge(WsChannelRpcGroup)
   .merge(WsNotesRpcGroup)
+  .merge(WsExperimentLogRpcGroup)
   .merge(WsDecisionRpcGroup, ResearchRpcs.middleware(RpcScopeAuthorization))
   .merge(WsBrowserClaimsRpcGroup)
   .merge(WsGlobalSkillsRpcGroup)

@@ -34,6 +34,14 @@ it.effect(
           [208, "BotWorkspacePaths"],
           [209, "ResearchDesktopContinuity"],
           [210, "ResearchStudyEntries"],
+          [211, "ResearchWorkspaceState"],
+          [212, "ResearchStudyWorkspaceMode"],
+          [213, "ResearchLiveProgress"],
+          [214, "ResearchStudyStages"],
+          [215, "ResearchReviewWorkbench"],
+          [216, "NtpoclawTableNames"],
+          [217, "NtpoStoredNames"],
+          [218, "ResearchExperimentLog"],
         ]);
         assert.deepStrictEqual(yield* sql`SELECT * FROM research_reports`, [
           { report_id: "prior", project_id: "project", created_at: "2026-12-05" },
@@ -72,6 +80,14 @@ it.effect(
             [208, "BotWorkspacePaths"],
             [209, "ResearchDesktopContinuity"],
             [210, "ResearchStudyEntries"],
+            [211, "ResearchWorkspaceState"],
+            [212, "ResearchStudyWorkspaceMode"],
+            [213, "ResearchLiveProgress"],
+            [214, "ResearchStudyStages"],
+            [215, "ResearchReviewWorkbench"],
+            [216, "NtpoclawTableNames"],
+            [217, "NtpoStoredNames"],
+            [218, "ResearchExperimentLog"],
           ],
         );
         assert.deepStrictEqual(

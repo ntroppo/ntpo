@@ -32,6 +32,14 @@ it.effect("upgrades a 200 allocation without creating an owner, then reopens ide
           [208, "BotWorkspacePaths"],
           [209, "ResearchDesktopContinuity"],
           [210, "ResearchStudyEntries"],
+          [211, "ResearchWorkspaceState"],
+          [212, "ResearchStudyWorkspaceMode"],
+          [213, "ResearchLiveProgress"],
+          [214, "ResearchStudyStages"],
+          [215, "ResearchReviewWorkbench"],
+          [216, "NtpoclawTableNames"],
+          [217, "NtpoStoredNames"],
+          [218, "ResearchExperimentLog"],
         ]);
         const sql = yield* SqlClient.SqlClient;
         assert.deepEqual(yield* sql`SELECT * FROM research_allocation_owners`, []);

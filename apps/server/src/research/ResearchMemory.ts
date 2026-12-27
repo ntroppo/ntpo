@@ -8,6 +8,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
+import { measuredRun } from "./ResearchExperimentLog.ts";
 import { outline } from "./workbench/reportPreview.ts";
 import { archiveSummaries } from "./workbench/archiveMemory.ts";
 
@@ -73,6 +74,14 @@ export const makeMemorySearch = (sql: SqlClient.SqlClient, root: string | undefi
             WHERE s.project_id=e.project_id AND s.thread_id=e.thread_id AND json_extract(j.body,'$.source')='agent-run:'||e.run_id
             HAVING count(DISTINCT s.study_id)=1))
         FROM research_evidence e
+        UNION ALL
+        SELECT 'experiment:' || l.entry_id,'result',l.project_id,l.thread_id,l.run_id,NULL,NULL,l.created_at,
+          substr('[' || iif(${measuredRun(sql)},'Measured run','Personal note') || ' · ' || l.verdict
+            || iif(l.do_not_retry,' · Do not retry','') || '] '
+            || concat_ws(' · ',l.title,l.hypothesis,l.change_text,l.result,l.lesson),1,3000),
+          NULL,NULL,l.study_id
+        FROM research_experiment_log l LEFT JOIN research_experiment_log_settings settings USING(project_id)
+        WHERE l.deleted_at IS NULL AND coalesce(settings.auto_inject,1)=1
         UNION ALL
         SELECT d.decision_id,'decision',d.project_id,d.thread_id,NULL,NULL,NULL,d.locked_at,
           trim(d.question || ' → ' || json_extract(d.choice_json,'$.label') || ' ' || coalesce(json_extract(d.choice_json,'$.rationale'),'')),

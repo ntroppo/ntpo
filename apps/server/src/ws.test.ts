@@ -832,6 +832,7 @@ it.effect(
       const snapshot = yield* Queue.take(responses);
       assert.equal(snapshot.type, "snapshot");
       if (snapshot.type !== "snapshot") return yield* Effect.die("Missing initial snapshot");
+      assert.isTrue(snapshot.config.experimentLog);
       assert.isFalse(snapshot.config.settings.defaultAutoPull);
       assert.deepEqual(snapshot.config.directEndpoints, []);
       assert.deepEqual(snapshot.config.keybindings, initialKeybindings);

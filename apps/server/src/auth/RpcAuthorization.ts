@@ -45,6 +45,7 @@ import type * as RpcGroup from "effect/rpc/RpcGroup";
 
 import { captureMemoryGrantCeiling } from "../memory/MemoryAccess.ts";
 
+import type { AuthenticatedSession } from "./EnvironmentAuth.ts";
 import { DESKTOP_BOOTSTRAP_SUBJECT } from "./PairingGrantStore.ts";
 import { makeInFlightLimit } from "./RpcInFlightLimit.ts";
 
@@ -462,6 +463,15 @@ export const requiredScopeForDeviceList = (input: DeviceListInput): AuthEnvironm
   input.retryHostId || input.updateTool
     ? AuthOrchestrationOperateScope
     : AuthOrchestrationReadScope;
+
+export const isDirectResearchSession = (session: AuthenticatedSession | null) =>
+  session?.principalKind === "person" &&
+  !session.penBinding &&
+  session.connectAccessGeneration === undefined &&
+  ((session.method === "bearer-access-token" && session.subject === DESKTOP_BOOTSTRAP_SUBJECT) ||
+    (session.method === "browser-session-cookie" &&
+      session.subject !== "reusable-dev-token" &&
+      session.subject !== "reusable-dev-token-child"));
 
 /** Hosting is reserved to the owning desktop's trusted bootstrap grant. */
 export const requireConnectionCatalogHost = (session: {

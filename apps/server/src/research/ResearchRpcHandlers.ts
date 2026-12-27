@@ -18,6 +18,8 @@ import {
   type ResearchWorkspaceStateResult,
   type ResearchWorkspaceStateSetInput,
   RESEARCH_WS_METHODS,
+  WS_METHODS,
+  WsExperimentLogRpcGroup,
   ResearchRpcs,
   RpcScopeAuthorization,
 } from "@ntpo/contracts";
@@ -26,6 +28,8 @@ import * as Option from "effect/Option";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeOS from "node:os";
+import { isDirectResearchSession } from "../auth/RpcAuthorization.ts";
+import * as ExperimentLog from "./ResearchExperimentLog.ts";
 import { SocketSession } from "../auth/SessionSocketLifetime.ts";
 import { ServerConfig } from "../config.ts";
 import { ServerEnvironment, ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
@@ -231,16 +235,12 @@ export const makeResearchRpcHandlers = Effect.fn("Research.handlers")(function* 
       ...research,
       memorySearch: Effect.fn("Research.localMemory")(function* (input: ResearchMemorySearchInput) {
         if (
-          !session?.scopes.includes(AuthOrchestrationReadScope) ||
-          session.penBinding ||
-          session.connectAccessGeneration !== undefined
+          !isDirectResearchSession(session) ||
+          !session?.scopes.includes(AuthOrchestrationReadScope)
         )
           return yield* unavailable();
-        const desktop =
-          session.method === "bearer-access-token" &&
-          session.subject === "desktop-bootstrap" &&
-          session.principalKind === "person";
-        if (!desktop) yield* directPersonSession(session).pipe(Effect.mapError(unavailable));
+        if (session.method === "browser-session-cookie")
+          yield* directPersonSession(session).pipe(Effect.mapError(unavailable));
         return yield* research.memorySearch(input);
       }),
       reviewGet: (input) => guard(input, research.reviewGet(input)),
@@ -357,3 +357,26 @@ export const makeResearchRpcHandlers = Effect.fn("Research.handlers")(function* 
 export const makeResearchRpcLayer = Effect.fn("Research.rpcLayer")(function* () {
   return ServerWsResearchRpcGroup.toLayer(yield* makeResearchRpcHandlers());
 });
+
+export const ServerWsExperimentLogRpcGroup = WsExperimentLogRpcGroup.middleware(RpcInstrumentation);
+
+export const makeExperimentLogRpcLayer = Effect.fn("Research.experimentLogHandlers")(function* () {
+  const session = yield* SocketSession;
+  const log = yield* ExperimentLog.ResearchExperimentLog;
+  const direct = <A>(action: Effect.Effect<A, ResearchError>) =>
+    isDirectResearchSession(session)
+      ? action
+      : Effect.fail(
+          new ResearchError({
+            reason: "not_found",
+            message: "Private experiment log unavailable.",
+          }),
+        );
+  return ServerWsExperimentLogRpcGroup.toLayer({
+    [WS_METHODS.researchExperimentLogList]: ({ projectId }) => direct(log.list(projectId)),
+    [WS_METHODS.researchExperimentLogPut]: (input) => direct(log.put(input)),
+    [WS_METHODS.researchExperimentLogSetDeleted]: (input) => direct(log.setDeleted(input)),
+    [WS_METHODS.researchExperimentLogSettingsSet]: (input) => direct(log.setSettings(input)),
+    [WS_METHODS.researchExperimentLogImport]: (input) => direct(log.importBatch(input)),
+  });
+}, Effect.provide(ExperimentLog.layer));
