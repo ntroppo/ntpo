@@ -15,7 +15,8 @@ import {
   canOpenTerminalWorkspaces,
   useTerminalWorkspaceLauncher,
 } from "./terminalWorkspaceRequest";
-import { tmuxAgentDriver } from "./tmuxChatTakeover";
+import { tmuxAgentDriver, tmuxContinueLabel } from "./tmuxChatTakeover";
+import { TmuxTakeoverChoice } from "./TmuxTakeoverChoice";
 import { useFleetServerChat } from "./useFleetServerChat";
 import { useResumeTmuxInChat } from "./useResumeTmuxInChat";
 
@@ -86,7 +87,7 @@ export function FleetTopologySelection({
             onClick={() => void takeover.resumePane(selectedPane)}
           >
             <MessageSquareIcon aria-hidden className="size-3.5" />
-            {ko ? "채팅으로 이어받기" : "Continue in chat"}
+            {tmuxContinueLabel(takeover.continueMode, ko)}
           </Button>
         ) : null}
         {available ? (
@@ -125,6 +126,16 @@ export function FleetTopologySelection({
         <p role="alert" className="w-full text-sm text-destructive">
           {takeover.error}
         </p>
+      ) : null}
+      {takeover.pendingChoice !== null ? (
+        <div className="w-full">
+          <TmuxTakeoverChoice
+            choice={takeover.pendingChoice}
+            ko={ko}
+            onSelect={takeover.selectCandidate}
+            onCancel={takeover.clearChoice}
+          />
+        </div>
       ) : null}
     </div>
   );

@@ -1,7 +1,14 @@
 import { useId, useState } from "react";
 import type { ResearchStudyRun, StudyView } from "@ntpo/contracts";
 import { Button } from "~/components/ui/button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "~/components/ui/menu";
 import {
   ChevronDownIcon,
   CopyIcon,
@@ -59,14 +66,18 @@ export function StudyExportBar({
   readonly secondaryMetrics: ReadonlyArray<SecondaryMetricView>;
   readonly lowerIsBetter?: boolean | undefined;
   readonly markdown?: string | undefined;
-  /** Adds this project's pinned visuals and experiment log to the HTML and PDF report. */
+  /** Adds this project's pinned visuals to the HTML and PDF report, and offers its experiment log. */
   readonly projectKey?: string | undefined;
   readonly ko: boolean;
 }) {
   const [status, setStatus] = useState<ExportStatus | "">("");
+  // The log also covers other studies, so a shared report carries it only on request.
+  const [includeProjectLog, setIncludeProjectLog] = useState(false);
   const htmlHintId = useId();
   const pins = usePinnedVisualsStore((state) => state.items);
   const memories = useExperimentMemoryStore((state) => state.entries);
+  const projectMemories =
+    projectKey === undefined ? [] : selectProjectExperimentMemories(memories, projectKey);
 
   const flash = (next: ExportStatus) => {
     setStatus(next);
@@ -92,8 +103,7 @@ export function StudyExportBar({
       secondaryMetrics,
       lowerIsBetter,
       pinnedVisuals: projectKey === undefined ? [] : pinnedVisualsFor(pins, projectKey),
-      decisionEntries:
-        projectKey === undefined ? [] : selectProjectExperimentMemories(memories, projectKey),
+      decisionEntries: includeProjectLog ? projectMemories : [],
       ko,
     });
 
@@ -196,6 +206,20 @@ export function StudyExportBar({
             <FileSpreadsheetIcon aria-hidden />
             {ko ? "CSV 데이터" : "CSV data"}
           </MenuItem>
+          {projectMemories.length > 0 ? (
+            <>
+              <MenuSeparator />
+              <MenuCheckboxItem
+                variant="switch"
+                checked={includeProjectLog}
+                onCheckedChange={setIncludeProjectLog}
+              >
+                {ko
+                  ? `프로젝트 실험 기록 포함 (${projectMemories.length}건)`
+                  : `Include project log (${projectMemories.length})`}
+              </MenuCheckboxItem>
+            </>
+          ) : null}
         </MenuPopup>
       </Menu>
       <Menu>

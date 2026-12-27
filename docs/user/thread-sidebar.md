@@ -251,8 +251,9 @@ A direct link still opens its destination.
 running or need you across every connected machine. Hover over it for a count per machine.
 Open Fleet from the rail or command palette to see the **Threads** list grouped by machine.
 Choose **Fleet graph** to see each server and the threads, study runs and tmux tasks on it, marked
-as experiment, iterating, waiting for your reply, or reporting a result. A server running separate
-GPU experiments shows one row per GPU. Select a server to filter the list and to open a Claude or
+as experiment, iterating, waiting for your reply, or reporting a result. When experiments
+name their GPUs, as with `CUDA_VISIBLE_DEVICES`, the server shows a row for each; other work stays
+directly under the server. Select a server to filter the list and to open a Claude or
 Codex chat or a terminal there, or choose **Show all** to clear the filter. For a server without
 ntpo, the chat starts on this device with a draft message that names the SSH host. Use
 **Connections** to manage machines.

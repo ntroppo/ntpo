@@ -55,7 +55,7 @@ export interface FleetTopologyWorkItem {
   readonly kind: "agent" | "experiment" | "job";
   /** The agent or scheduler doing the work, such as "claude", "codex" or "qsub". */
   readonly provider?: string | undefined;
-  /** Set only by an explicit GPU hint or the split across active GPUs. */
+  /** Set only when the work itself names its GPUs. */
   readonly gpuIndices?: ReadonlyArray<number> | undefined;
   readonly threadId?: string | undefined;
   readonly paneKey?: string | undefined;
@@ -236,40 +236,27 @@ function connectionStateOf(
   return isFleetConnectionWait(state) ? "connecting" : "offline";
 }
 
-/** Puts work on GPU lanes: explicit claims first, then unclaimed experiments on free active GPUs. */
+/** Puts work that names its GPUs on lanes. A busy GPU does not say whose work it runs. */
 function splitByGpu(
   serverId: string,
   items: ReadonlyArray<FleetTopologyWorkItem>,
   activeGpus: ReadonlySet<number>,
   totalGpus: number,
 ): Pick<FleetTopologyServer, "gpuLanes" | "workItems"> {
-  const claimed = new Set(items.flatMap((item) => item.gpuIndices ?? []));
-  const experiments = items.filter((item) => item.phase === "experiment");
-  const free =
-    activeGpus.size >= 2 && experiments.length >= 2
-      ? [...activeGpus].filter((index) => !claimed.has(index)).sort((a, b) => a - b)
-      : [];
-  const unclaimed = experiments.filter((item) => item.gpuIndices === undefined);
-  const assigned = new Map(
-    unclaimed
-      .slice(0, free.length)
-      .map((item, position) => [item.id, free.slice(position, position + 1)]),
-  );
-
   const lanes = new Map<
     string,
     { gpuIndices: ReadonlyArray<number>; items: FleetTopologyWorkItem[] }
   >();
   const rest: FleetTopologyWorkItem[] = [];
   for (const item of items) {
-    const gpuIndices = item.gpuIndices ?? assigned.get(item.id);
+    const { gpuIndices } = item;
     if (gpuIndices === undefined) {
       rest.push(item);
       continue;
     }
     const key = gpuIndices.join("+");
     const lane = lanes.get(key) ?? { gpuIndices, items: [] };
-    lane.items.push({ ...item, gpuIndices });
+    lane.items.push(item);
     lanes.set(key, lane);
   }
   // One GPU alone separates nothing, so the server stays a single compact node.

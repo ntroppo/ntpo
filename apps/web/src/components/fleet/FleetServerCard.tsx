@@ -14,6 +14,7 @@ import type { FleetConnectionState } from "./fleetConnection";
 import { fleetPhaseSummary, type FleetWorkPhase } from "./fleetTopologyModel";
 import type { ExperimentHost } from "./groupFleetExperiments";
 import { ObservationPin, useObservationPin } from "./ObservationPin";
+import { TmuxTakeoverChoice } from "./TmuxTakeoverChoice";
 import { useFleetServerChat } from "./useFleetServerChat";
 import { useResumeTmuxInChat } from "./useResumeTmuxInChat";
 
@@ -232,6 +233,16 @@ export function FleetServerCard({
             {takeover.error}
           </p>
         ) : null}
+        {takeover.pendingChoice !== null ? (
+          <div className="px-4 py-2.5">
+            <TmuxTakeoverChoice
+              choice={takeover.pendingChoice}
+              ko={ko}
+              onSelect={takeover.selectCandidate}
+              onCancel={takeover.clearChoice}
+            />
+          </div>
+        ) : null}
         {alias !== undefined && panes && pin.shown ? (
           <div className="px-4 py-2.5">
             <ObservationPin pin={pin} alias={alias} panes={panes.filter((p) => !p.dead)} ko={ko} />
@@ -253,6 +264,7 @@ export function FleetServerCard({
             onContinueInChat={
               takeover.canContinue ? (pane) => void takeover.resumePane(pane) : undefined
             }
+            continueMode={takeover.continueMode}
             resumingKey={takeover.resumingKey}
           />
         ) : null}

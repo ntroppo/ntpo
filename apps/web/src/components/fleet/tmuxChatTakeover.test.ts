@@ -3,9 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildSshHandoffPrompt,
-  canSafelyCloseTmuxPane,
+  listResumedThreadCandidates,
   matchProjectForTmuxCwd,
-  pickResumedThreadForPane,
   tmuxAgentDriver,
   tmuxCwdLabel,
 } from "./tmuxChatTakeover";
@@ -38,27 +37,6 @@ describe("tmuxAgentDriver", () => {
   it("offers nothing for an ended pane or a background job", () => {
     expect(tmuxAgentDriver(pane({ dead: true }))).toBeNull();
     expect(tmuxAgentDriver(pane({ jobState: "running" }))).toBeNull();
-  });
-});
-
-describe("canSafelyCloseTmuxPane", () => {
-  it.each([
-    ["waiting_input", true],
-    ["idle", true],
-    ["needs_approval", false],
-    ["working", false],
-    ["running", false],
-  ] as const)("answers a live %s pane with %s", (agentState, safe) => {
-    expect(canSafelyCloseTmuxPane(pane({ agentState }))).toBe(safe);
-  });
-
-  it("refuses a pane whose state is unknown, an ended pane, and every background job", () => {
-    expect(canSafelyCloseTmuxPane(pane())).toBe(false);
-    for (const agentState of ["waiting_input", "idle"] as const) {
-      expect(canSafelyCloseTmuxPane(pane({ agentState, dead: true }))).toBe(false);
-      for (const jobState of ["running", "done", "failed", "unknown"] as const)
-        expect(canSafelyCloseTmuxPane(pane({ agentState, jobState }))).toBe(false);
-    }
   });
 });
 
@@ -100,7 +78,7 @@ describe("matchProjectForTmuxCwd", () => {
   });
 });
 
-describe("pickResumedThreadForPane", () => {
+describe("listResumedThreadCandidates", () => {
   const thread = (id: string, instance: string, day: number, model = "") => ({
     id: ThreadId.make(id),
     providerInstanceId: ProviderInstanceId.make(instance),
@@ -110,20 +88,34 @@ describe("pickResumedThreadForPane", () => {
   });
   const none = new Set<string>();
 
-  it("prefers what this import added, then the latest activity", () => {
+  it("lists every match, what this import added first and then the latest activity", () => {
     const threads = [
       thread("import:claude:known", "claude", 20),
       thread("import:claude:new-old", "claude", 5),
       thread("import:claude:new-late", "claude", 10),
     ];
-    const pick = (beforeIds: ReadonlySet<string>) =>
-      pickResumedThreadForPane(threads, {
+    const list = (beforeIds: ReadonlySet<string>) =>
+      listResumedThreadCandidates(threads, {
         driver: "claudeAgent",
         matchingInstanceIds: new Set(["claude"]),
         beforeIds,
-      })?.id;
-    expect(pick(new Set(["import:claude:known"]))).toBe("import:claude:new-late");
-    expect(pick(new Set(threads.map(({ id }) => id)))).toBe("import:claude:known");
+      }).map(({ id }) => id);
+    expect(list(new Set(["import:claude:known"]))).toEqual([
+      "import:claude:new-late",
+      "import:claude:new-old",
+      "import:claude:known",
+    ]);
+    // An older conversation this import added still comes before a later known one.
+    expect(list(new Set(["import:claude:known", "import:claude:new-late"]))).toEqual([
+      "import:claude:new-old",
+      "import:claude:known",
+      "import:claude:new-late",
+    ]);
+    expect(list(new Set(threads.map(({ id }) => id)))).toEqual([
+      "import:claude:known",
+      "import:claude:new-late",
+      "import:claude:new-old",
+    ]);
   });
 
   it("ignores archived threads, threads started in ntpo, and other providers", () => {
@@ -133,12 +125,12 @@ describe("pickResumedThreadForPane", () => {
       thread("import:codex:other", "codex", 20),
     ];
     expect(
-      pickResumedThreadForPane(threads, {
+      listResumedThreadCandidates(threads, {
         driver: "claudeAgent",
         matchingInstanceIds: new Set(["claude"]),
         beforeIds: none,
       }),
-    ).toBeNull();
+    ).toEqual([]);
   });
 
   it("trusts the server's provider instances over names", () => {
@@ -147,12 +139,12 @@ describe("pickResumedThreadForPane", () => {
       thread("import:claude:b", "claude", 20),
     ];
     expect(
-      pickResumedThreadForPane(threads, {
+      listResumedThreadCandidates(threads, {
         driver: "claudeAgent",
         matchingInstanceIds: new Set(["work"]),
         beforeIds: none,
-      })?.id,
-    ).toBe("import:work:a");
+      }),
+    ).toEqual([threads[0]]);
   });
 
   it("falls back to the instance or model name when the server lists no instance", () => {
@@ -161,11 +153,14 @@ describe("pickResumedThreadForPane", () => {
       thread("import:lab:gpt", "lab", 6, "gpt-5.4"),
       thread("import:codex-2:x", "codex-2", 4),
     ];
-    const pick = (driver: "claudeAgent" | "codex", list = threads) =>
-      pickResumedThreadForPane(list, { driver, matchingInstanceIds: none, beforeIds: none })?.id;
-    expect(pick("claudeAgent")).toBe("import:work:claude");
-    expect(pick("codex")).toBe("import:lab:gpt");
-    expect(pick("codex", threads.slice(2))).toBe("import:codex-2:x");
+    const list = (driver: "claudeAgent" | "codex") =>
+      listResumedThreadCandidates(threads, {
+        driver,
+        matchingInstanceIds: none,
+        beforeIds: none,
+      }).map(({ id }) => id);
+    expect(list("claudeAgent")).toEqual(["import:work:claude"]);
+    expect(list("codex")).toEqual(["import:lab:gpt", "import:codex-2:x"]);
   });
 });
 

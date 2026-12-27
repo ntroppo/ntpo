@@ -2,19 +2,15 @@ import { scopeProjectRef, scopedThreadKey, scopeThreadRef } from "@ntpo/client-r
 import {
   AuthOrchestrationOperateScope,
   CommandId,
-  type DesktopBridge,
   type DesktopTmuxPane,
   type EnvironmentId,
 } from "@ntpo/contracts";
+import type { EnvironmentThreadShell } from "@ntpo/client-runtime/state/shell";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { toastManager } from "~/components/ui/toast";
-import {
-  resolvePreferredProjectForServer,
-  useOpenServerChat,
-  type QuickChatDriver,
-} from "~/hooks/useOpenServerChat";
+import { useOpenServerChat, type QuickChatDriver } from "~/hooks/useOpenServerChat";
 import { newProjectId } from "~/lib/utils";
 import { setWorkspaceView } from "~/research/shell/workspaceView";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -28,18 +24,24 @@ import { environmentThreadShells } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import { useDeviceTasks } from "./deviceTasks";
 import {
   buildSshHandoffPrompt,
-  canSafelyCloseTmuxPane,
+  listResumedThreadCandidates,
   matchProjectForTmuxCwd,
-  pickResumedThreadForPane,
   tmuxAgentDriver,
   tmuxCwdLabel,
+  type TmuxContinueMode,
 } from "./tmuxChatTakeover";
 
 const IMPORT_WINDOW_DAYS = 30;
 const IMPORTED_THREAD_TIMEOUT_MS = 4_000;
+
+/** Imported conversations of a pane's folder, when nothing says which one the pane runs. */
+export interface PendingTakeoverChoice {
+  readonly pane: DesktopTmuxPane;
+  readonly environmentId: EnvironmentId;
+  readonly candidates: ReadonlyArray<EnvironmentThreadShell>;
+}
 
 /** Continues the agent of a tmux pane as a chat on the server the pane runs on. */
 export function useResumeTmuxInChat({
@@ -56,13 +58,15 @@ export function useResumeTmuxInChat({
   const navigate = useNavigate();
   const { openServerChat } = useOpenServerChat();
   const primary = usePrimaryEnvironmentId();
-  const { refresh } = useDeviceTasks();
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
   const importThreads = useAtomCommand(agentSessionImport, { reportFailure: false });
   const [resumingKey, setResumingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pendingChoice, setPendingChoice] = useState<PendingTakeoverChoice | null>(null);
 
-  const canContinue = (environmentId !== null && linked) || (sshAlias !== null && primary !== null);
+  const server = linked ? environmentId : null;
+  const continueMode: TmuxContinueMode = server !== null ? "server" : "ssh";
+  const canContinue = server !== null || (sshAlias !== null && primary !== null);
   const openFailed = ko
     ? "대화를 열지 못했어요. 서버 연결을 확인하고 다시 시도해 주세요."
     : "Could not open the chat. Check the server connection and try again.";
@@ -87,67 +91,17 @@ export function useResumeTmuxInChat({
     return created._tag === "Success" ? waitForProject(scopeProjectRef(target, nextId)) : null;
   }
 
-  async function closeOldPane(
-    close: NonNullable<DesktopBridge["closeTmuxPane"]>,
-    alias: string,
-    pane: DesktopTmuxPane,
-  ) {
-    const failed = ko ? "기존 tmux 창을 닫지 못했어요" : "Could not close old tmux pane";
-    try {
-      const result = await close({ alias, pane: pane.key });
-      if (result.kind === "closed") {
-        void refresh(alias);
-        toastManager.add({
-          type: "success",
-          title: ko ? "기존 tmux 창을 닫았어요" : "Closed old tmux pane",
-        });
-        return;
-      }
-      const stale = ko ? "창이 이미 바뀌었거나 닫혔어요." : "The pane already changed or closed.";
-      const manual = ko ? "터미널에서 직접 닫아 주세요." : "Please close it in the terminal.";
-      toastManager.add({
-        type: "error",
-        title: failed,
-        description: result.code === "stale" ? stale : manual,
-      });
-    } catch {
-      toastManager.add({ type: "error", title: failed });
-    }
-  }
-
-  /** Reports the takeover, and offers to close the old pane only when nothing runs in it. */
-  function announceTakeover(pane: DesktopTmuxPane) {
-    const title = ko ? "채팅으로 이어받았어요" : "Continued in chat";
-    const closeFn = window.desktopBridge?.closeTmuxPane;
-    if (canSafelyCloseTmuxPane(pane) && sshAlias !== null && closeFn !== undefined) {
-      const toastId = toastManager.add({
-        type: "success",
-        title,
-        timeout: 0,
-        description: ko
-          ? `기존 tmux 창(${pane.name})을 닫을까요? 차트, 결과 파일, 실험 기록은 ntpo에서 이어서 쓸 수 있어요.`
-          : `Close the old tmux pane (${pane.name})? Charts, result files, and experiment logs continue in ntpo.`,
-        actionProps: {
-          children: ko ? "기존 tmux 창 닫기" : "Close old tmux pane",
-          onClick: () => {
-            toastManager.close(toastId);
-            void closeOldPane(closeFn, sshAlias, pane);
-          },
-        },
-      });
-      return;
-    }
-    const active =
-      pane.agentState === "working" ||
-      pane.agentState === "running" ||
-      pane.agentState === "needs_approval";
-    const stillActive = ko
-      ? "기존 tmux 창이 아직 작업 중이에요. 완료 후 닫아 주세요."
-      : "The old tmux pane is still active. Close it when finished.";
-    const available = ko
-      ? "이제 차트, 결과 파일, 실험 기록을 함께 쓸 수 있어요."
-      : "Charts, result files, and experiment logs are available here.";
-    toastManager.add({ type: "success", title, description: active ? stillActive : available });
+  function openThread(target: EnvironmentId, thread: EnvironmentThreadShell) {
+    const ref = scopeThreadRef(target, thread.id);
+    setWorkspaceView(scopedThreadKey(ref), "chat");
+    void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
+    toastManager.add({
+      type: "success",
+      title: ko ? "채팅으로 이어받았어요" : "Continued in chat",
+      description: ko
+        ? "차트, 결과 파일, 실험 기록을 ntpo에서 이어서 쓸 수 있어요."
+        : "Charts, result files, and experiment logs are available here.",
+    });
   }
 
   async function resumeOnServer(
@@ -165,57 +119,67 @@ export function useResumeTmuxInChat({
     }
 
     const project = await projectForPane(target, pane);
-    const projectRef = project && scopeProjectRef(target, project.id);
-    if (project && projectRef) {
-      const threadsAtom = environmentThreadShells.threadShellsForProjectRefsAtom([projectRef]);
-      const beforeIds = new Set<string>(appAtomRegistry.get(threadsAtom).map(({ id }) => id));
-      const imported = await importThreads({
-        environmentId: target,
-        input: {
-          projectId: projectRef.projectId,
-          expectedWorkspaceRoot: project.workspaceRoot,
-          includePi: false,
-          windowDays: IMPORT_WINDOW_DAYS,
-        },
-      });
-      const providers = appAtomRegistry.get(serverEnvironment.providersValueAtom(target)) ?? [];
-      const matchingInstanceIds = new Set<string>(
+    if (project === null) {
+      setError(
+        ko
+          ? "이 세션의 작업 폴더를 확인하지 못해 대화를 이어받을 수 없어요. 터미널로 직접 확인해 주세요."
+          : "Could not match this session's folder. Open it in the terminal instead.",
+      );
+      return false;
+    }
+    const projectRef = scopeProjectRef(target, project.id);
+    const threadsAtom = environmentThreadShells.threadShellsForProjectRefsAtom([projectRef]);
+    const beforeIds = new Set<string>(appAtomRegistry.get(threadsAtom).map(({ id }) => id));
+    const isAdded = (thread: EnvironmentThreadShell) => !beforeIds.has(thread.id);
+    const imported = await importThreads({
+      environmentId: target,
+      input: {
+        projectId: projectRef.projectId,
+        expectedWorkspaceRoot: project.workspaceRoot,
+        includePi: false,
+        windowDays: IMPORT_WINDOW_DAYS,
+      },
+    });
+    // Until every imported thread has synced, the ones already here can look like the only match.
+    const synced =
+      imported._tag === "Success" &&
+      (await waitForAtomValue({
+        registry: appAtomRegistry,
+        atom: threadsAtom,
+        predicate: (threads) => threads.filter(isAdded).length >= imported.value.importedCount,
+        timeoutMs: IMPORTED_THREAD_TIMEOUT_MS,
+      }));
+    if (!synced) {
+      setError(
+        ko
+          ? "대화 기록을 불러오지 못했어요. 서버 연결을 확인하거나 터미널로 열어 주세요."
+          : "Could not load session history. Check the server connection or open a terminal.",
+      );
+      return false;
+    }
+
+    const providers = appAtomRegistry.get(serverEnvironment.providersValueAtom(target)) ?? [];
+    const candidates = listResumedThreadCandidates(appAtomRegistry.get(threadsAtom), {
+      driver,
+      matchingInstanceIds: new Set<string>(
         providers
           .filter((provider) => provider.driver === driver)
           .map((provider) => provider.instanceId),
-      );
-      if (imported._tag === "Success" && imported.value.importedCount > 0) {
-        await waitForAtomValue({
-          registry: appAtomRegistry,
-          atom: threadsAtom,
-          predicate: (threads) => threads.some((thread) => !beforeIds.has(thread.id)),
-          timeoutMs: IMPORTED_THREAD_TIMEOUT_MS,
-        });
-      }
-      const thread = pickResumedThreadForPane(appAtomRegistry.get(threadsAtom), {
-        driver,
-        matchingInstanceIds,
-        beforeIds,
-      });
-      if (thread !== null) {
-        const ref = scopeThreadRef(target, thread.id);
-        setWorkspaceView(scopedThreadKey(ref), "chat");
-        void navigate({
-          to: "/$environmentId/$threadId",
-          params: buildThreadRouteParams(ref),
-        });
-        announceTakeover(pane);
-        return true;
-      }
+      ),
+      beforeIds,
+    });
+    const added = candidates.filter(isAdded);
+    const [only] = added.length === 1 ? added : candidates.length === 1 ? candidates : [];
+    if (only !== undefined) {
+      openThread(target, only);
+      return true;
+    }
+    if (candidates.length > 0) {
+      setPendingChoice({ pane, environmentId: target, candidates });
+      return false;
     }
 
-    // Another project's transcripts are not this session's, so nothing is imported there.
-    const chatRef = projectRef ?? resolvePreferredProjectForServer(readProjects(), target);
-    const opened = await openServerChat({
-      environmentId: target,
-      driver,
-      ...(chatRef ? { projectRef: chatRef } : {}),
-    });
+    const opened = await openServerChat({ environmentId: target, driver, projectRef });
     if (!opened) {
       setError(openFailed);
       return false;
@@ -223,13 +187,9 @@ export function useResumeTmuxInChat({
     toastManager.add({
       type: "info",
       title: ko ? "새 대화로 열었어요" : "Opened a new chat",
-      description: projectRef
-        ? ko
-          ? "가져올 기존 대화 기록이 없어 이 폴더에서 새 대화를 시작했어요."
-          : "No previous transcript was found, so a new chat opened in this folder."
-        : ko
-          ? "이 세션의 폴더를 확인하지 못해 새 대화를 열었어요."
-          : "Could not match this session's folder, so a new chat opened.",
+      description: ko
+        ? "가져올 기존 대화 기록이 없어 이 폴더에서 새 대화를 시작했어요."
+        : "No previous transcript was found, so a new chat opened in this folder.",
     });
     return true;
   }
@@ -252,9 +212,10 @@ export function useResumeTmuxInChat({
     if (driver === null || resumingKey !== null) return false;
     setResumingKey(pane.key);
     setError(null);
+    setPendingChoice(null);
     try {
-      return await (environmentId !== null && linked
-        ? resumeOnServer(environmentId, pane, driver)
+      return await (server !== null
+        ? resumeOnServer(server, pane, driver)
         : resumeOverSsh(pane, driver));
     } catch {
       setError(openFailed);
@@ -264,5 +225,21 @@ export function useResumeTmuxInChat({
     }
   }
 
-  return { canContinue, resumingKey, error, resumePane };
+  /** Opens the conversation the person picked from `pendingChoice`. */
+  function selectCandidate(thread: EnvironmentThreadShell) {
+    if (pendingChoice === null) return;
+    setPendingChoice(null);
+    openThread(pendingChoice.environmentId, thread);
+  }
+
+  return {
+    canContinue,
+    continueMode,
+    resumingKey,
+    error,
+    pendingChoice,
+    resumePane,
+    selectCandidate,
+    clearChoice: () => setPendingChoice(null),
+  };
 }

@@ -1,9 +1,10 @@
 import "~/index.css";
 import type { StudyView } from "@ntpo/contracts";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { experimentMemoryScope } from "../memory/experimentMemory.testkit";
+import { captureBoard } from "../shell/researchBoard.testkit";
 import { usePinnedVisualsStore } from "../study/pinnedVisualsStore";
 import { StudyExportBar } from "./StudyExportBar";
 
@@ -26,6 +27,9 @@ const view = {
 } as unknown as StudyView;
 
 const bar = <StudyExportBar view={view} runs={[]} secondaryMetrics={[]} ko />;
+const projectBar = (
+  <StudyExportBar view={view} runs={[]} secondaryMetrics={[]} projectKey="mine" ko />
+);
 
 // The report prints from its own frame, so the test replaces print on that frame's window.
 function framePrint(print: () => void) {
@@ -85,7 +89,7 @@ it("says so when a copy is refused", async () => {
     .toHaveTextContent("클립보드에 복사하지 못했어요.");
 });
 
-it("prints this project's pins and experiment log and leaves other projects' out", async () => {
+it("prints this project's pins, and its experiment log only once it is asked for", async () => {
   using _memory = experimentMemoryScope([
     { title: "우리 실험" },
     { title: "다른 실험", projectKey: "other" },
@@ -105,16 +109,65 @@ it("prints this project's pins and experiment log and leaves other projects' out
   pin("우리 구조도", "mine");
   pin("다른 구조도", "other");
   const print = vi.fn();
-  await using screen = await render(
-    <StudyExportBar view={view} runs={[]} secondaryMetrics={[]} projectKey="mine" ko />,
-  );
+  await using screen = await render(projectBar);
   using _append = framePrint(print);
-  await screen.getByRole("button", { name: "인쇄 / PDF" }).click();
-  await vi.waitFor(() => expect(print).toHaveBeenCalledOnce());
-  const frame = document.querySelector<HTMLIFrameElement>("iframe[srcdoc]");
-  const figures = [...(frame?.contentDocument?.querySelectorAll("figure svg") ?? [])];
-  expect(figures.map((figure) => figure.textContent)).toEqual(["우리 구조도"]);
-  const steps = [...(frame?.contentDocument?.querySelectorAll(".flow li strong") ?? [])];
-  expect(steps.map((step) => step.textContent)).toEqual(["우리 실험"]);
-  frame?.contentWindow?.dispatchEvent(new Event("afterprint"));
+  const printed = async () => {
+    print.mockClear();
+    await screen.getByRole("button", { name: "인쇄 / PDF" }).click();
+    await vi.waitFor(() => expect(print).toHaveBeenCalledOnce());
+    const frame = document.querySelector<HTMLIFrameElement>("iframe[srcdoc]");
+    const texts = (selector: string) =>
+      [...(frame?.contentDocument?.querySelectorAll(selector) ?? [])].map(
+        (node) => node.textContent,
+      );
+    const report = { figures: texts("figure svg"), steps: texts(".flow li strong") };
+    frame?.contentWindow?.dispatchEvent(new Event("afterprint"));
+    return report;
+  };
+  expect(await printed()).toEqual({ figures: ["우리 구조도"], steps: [] });
+  await screen.getByRole("button", { name: "내보내기" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "프로젝트 실험 기록 포함 (1건)" }).click();
+  await userEvent.keyboard("{Escape}");
+  expect(await printed()).toEqual({ figures: ["우리 구조도"], steps: ["우리 실험"] });
+});
+
+it("leaves the project's experiment log out of a shared HTML file until it is opted in", async () => {
+  using _memory = experimentMemoryScope([
+    { title: "우리 실험" },
+    { title: "다른 실험", projectKey: "other" },
+  ]);
+  const files: Blob[] = [];
+  await using screen = await render(projectBar);
+  using _url = vi.spyOn(URL, "createObjectURL").mockImplementation((file) => {
+    if (file instanceof Blob) files.push(file);
+    return "blob:report";
+  });
+  using _click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  const menu = screen.getByRole("button", { name: /^(내보내기|저장됨)$/ });
+  const html = page.getByRole("menuitem", { name: "HTML 보고서" });
+  const optIn = page.getByRole("menuitemcheckbox", { name: "프로젝트 실험 기록 포함 (1건)" });
+
+  await menu.click();
+  await expect.element(optIn).not.toBeChecked();
+  await captureBoard("export-project-log");
+  await html.click();
+  await vi.waitFor(() => expect(files).toHaveLength(1));
+  expect(await files[0]?.text()).not.toContain("우리 실험");
+
+  await menu.click();
+  await optIn.click();
+  await expect.element(optIn).toBeChecked();
+  await html.click();
+  await vi.waitFor(() => expect(files).toHaveLength(2));
+  const shared = await files[1]?.text();
+  expect(shared).toContain("우리 실험");
+  expect(shared).not.toContain("다른 실험");
+});
+
+it("offers no experiment log for a project that has none", async () => {
+  using _memory = experimentMemoryScope([{ title: "다른 실험", projectKey: "other" }]);
+  await using screen = await render(projectBar);
+  await screen.getByRole("button", { name: "내보내기" }).click();
+  await expect.element(page.getByRole("menuitem", { name: "HTML 보고서" })).toBeVisible();
+  await expect.element(page.getByRole("menuitemcheckbox")).not.toBeInTheDocument();
 });

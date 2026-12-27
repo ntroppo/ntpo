@@ -352,8 +352,14 @@ describe("connection state", () => {
 });
 
 describe("GPU lanes", () => {
-  it("splits independent experiments across the active GPUs by their reported index", () => {
-    const server = lab([pane("a"), pane("b")], [gpu(0, 4), gpu(90, 5), gpu(5, 6)]);
+  it("gives experiments that name different GPUs a lane each", () => {
+    const server = lab(
+      [
+        pane("a", { preview: "CUDA_VISIBLE_DEVICES=5 python train.py" }),
+        pane("b", { preview: "CUDA_VISIBLE_DEVICES=6 python train.py" }),
+      ],
+      [gpu(0, 4), gpu(90, 5), gpu(5, 6)],
+    );
     expect(lanesOf(server)).toEqual([
       ["GPU 5", ["a"]],
       ["GPU 6", ["b"]],
@@ -373,9 +379,11 @@ describe("GPU lanes", () => {
   });
 
   it("uses list positions for a host that reports no index", () => {
-    expect(lanesOf(lab([pane("a"), pane("b")], [gpu(50), gpu(4), gpu(50)]))).toEqual([
-      ["GPU 0", ["a"]],
-      ["GPU 2", ["b"]],
+    const server = lab([pane("gpu0"), pane("gpu1"), pane("gpu2")], [gpu(50), gpu(4), gpu(50)]);
+    expect(server.gpuLanes.map((lane) => [lane.gpuLabel, lane.busy])).toEqual([
+      ["GPU 0", true],
+      ["GPU 1", false],
+      ["GPU 2", true],
     ]);
   });
 
@@ -387,21 +395,29 @@ describe("GPU lanes", () => {
     expect(lanesOf(server)).toEqual([["GPU 0+1", ["a"]]]);
   });
 
-  it("gives unclaimed experiments only the GPUs nobody claimed", () => {
-    const server = lab(
-      [pane("a"), pane("b gpu0"), pane("c"), pane("chat", { command: "claude" })],
-      [gpu(90), gpu(90)],
-    );
-    expect(lanesOf(server)).toEqual([
-      ["GPU 0", ["b gpu0"]],
-      ["GPU 1", ["a"]],
-    ]);
-    expect(titles(server)).toEqual(["c", "chat"]);
-    expect(server.phaseCounts).toMatchObject({ experiment: 3, iterating: 1 });
+  it("keeps experiments that name no GPU under the server, in whatever order they arrive", () => {
+    const panes = [
+      pane("a"),
+      pane("b gpu0"),
+      pane("c"),
+      pane("d gpu1"),
+      pane("chat", { command: "claude" }),
+    ];
+    for (const ordered of [panes, panes.toReversed()]) {
+      const server = lab(ordered, [gpu(90), gpu(90), gpu(90), gpu(90)]);
+      expect(lanesOf(server)).toEqual([
+        ["GPU 0", ["b gpu0"]],
+        ["GPU 1", ["d gpu1"]],
+      ]);
+      expect(titles(server).toSorted()).toEqual(["a", "c", "chat"]);
+      expect(server.workItems.every((item) => item.gpuIndices === undefined)).toBe(true);
+      expect(server.phaseCounts).toMatchObject({ experiment: 4, iterating: 1 });
+    }
   });
 
   it.each([
     ["one experiment on two active GPUs", [pane("a")], [gpu(90), gpu(90)]],
+    ["two experiments on two active GPUs", [pane("a"), pane("b")], [gpu(90), gpu(90)]],
     ["two experiments on one active GPU", [pane("a"), pane("b")], [gpu(90), gpu(4)]],
     ["two experiments without a GPU", [pane("a"), pane("b")], []],
     ["one experiment that names one GPU", [pane("gpu0")], [gpu(90), gpu(90)]],

@@ -22,13 +22,12 @@ export function tmuxAgentDriver(pane: DesktopTmuxPane): QuickChatDriver | null {
   return driver === "claudeAgent" || driver === "codex" ? driver : null;
 }
 
-/** Whether closing the pane loses no running work: a live terminal waiting on the person. */
-export function canSafelyCloseTmuxPane(pane: DesktopTmuxPane): boolean {
-  return (
-    !pane.dead &&
-    !pane.jobState &&
-    (pane.agentState === "waiting_input" || pane.agentState === "idle")
-  );
+/** Where a takeover lands: the pane's own server, or a draft here that reaches it over SSH. */
+export type TmuxContinueMode = "server" | "ssh";
+
+export function tmuxContinueLabel(mode: TmuxContinueMode, ko: boolean): string {
+  if (mode === "ssh") return ko ? "SSH 요청 작성" : "Draft SSH task";
+  return ko ? "채팅으로 이어받기" : "Continue in chat";
 }
 
 export function tmuxCwdLabel(cwd: string | undefined, paneName: string): string | null {
@@ -61,8 +60,11 @@ function looksLikeDriver(thread: TakeoverThread, driver: QuickChatDriver): boole
   return names.some((name) => marks.some((mark) => name.includes(mark)));
 }
 
-/** The imported conversation to continue: one this import added first, then the latest. */
-export function pickResumedThreadForPane<T extends TakeoverThread>(
+/**
+ * The imported conversations a pane's agent may be running: those this import added first, then the
+ * latest. A pane does not say which one is its own, so more than one is for the person to settle.
+ */
+export function listResumedThreadCandidates<T extends TakeoverThread>(
   threads: ReadonlyArray<T>,
   {
     driver,
@@ -73,22 +75,21 @@ export function pickResumedThreadForPane<T extends TakeoverThread>(
     readonly matchingInstanceIds: ReadonlySet<string>;
     readonly beforeIds: ReadonlySet<string>;
   },
-): T | null {
-  const candidates = threads.filter(
-    (thread) =>
-      thread.archivedAt == null &&
-      thread.id.startsWith("import:") &&
-      (matchingInstanceIds.size > 0
-        ? matchingInstanceIds.has(thread.providerInstanceId)
-        : looksLikeDriver(thread, driver)),
-  );
-  return (
-    candidates.toSorted(
+): ReadonlyArray<T> {
+  return threads
+    .filter(
+      (thread) =>
+        thread.archivedAt == null &&
+        thread.id.startsWith("import:") &&
+        (matchingInstanceIds.size > 0
+          ? matchingInstanceIds.has(thread.providerInstanceId)
+          : looksLikeDriver(thread, driver)),
+    )
+    .toSorted(
       (a, b) =>
         Number(beforeIds.has(a.id)) - Number(beforeIds.has(b.id)) ||
         Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
-    )[0] ?? null
-  );
+    );
 }
 
 /** The first message for an agent on this device that reaches the pane's server over SSH. */

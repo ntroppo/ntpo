@@ -22,7 +22,12 @@ import {
   paneWorkPhase,
   programOf,
 } from "./fleetTopologyModel";
-import { tmuxAgentDriver, tmuxCwdLabel } from "./tmuxChatTakeover";
+import {
+  tmuxAgentDriver,
+  tmuxContinueLabel,
+  tmuxCwdLabel,
+  type TmuxContinueMode,
+} from "./tmuxChatTakeover";
 
 /** What a pane without a research phase is doing. */
 const quietLabels: Partial<Record<PaneStatus, readonly [string, string]>> = {
@@ -72,6 +77,7 @@ export function TmuxSessions({
   close,
   attach,
   onContinueInChat,
+  continueMode = "server",
   resumingKey,
 }: {
   /** Flat rows for a server card that already names the server, with idle shells folded. */
@@ -87,7 +93,9 @@ export function TmuxSessions({
   attach: ((pane: DesktopTmuxPane) => void) | undefined;
   /** Continues a live Claude or Codex pane as a chat. */
   onContinueInChat?: ((pane: DesktopTmuxPane) => void) | undefined;
-  /** The pane whose conversation is being imported. */
+  /** Over SSH a takeover only drafts a request on this device, so it is named that way. */
+  continueMode?: TmuxContinueMode | undefined;
+  /** The pane whose takeover is under way. */
   resumingKey?: string | null | undefined;
 }) {
   const [idleShown, showIdle] = useState(false);
@@ -155,7 +163,16 @@ export function TmuxSessions({
       </>
     );
     if (agentDriver !== null && !logOnly && onContinueInChat !== undefined) {
-      const importing = resumingKey === p.key;
+      const resuming = resumingKey === p.key;
+      const overSsh = continueMode === "ssh";
+      const continueLabel = tmuxContinueLabel(continueMode, ko);
+      const resumingLabel = overSsh
+        ? ko
+          ? "작성 중…"
+          : "Drafting…"
+        : ko
+          ? "불러오는 중…"
+          : "Importing…";
       return (
         <div
           key={p.key}
@@ -171,18 +188,18 @@ export function TmuxSessions({
               size="compact"
               variant="outline"
               disabled={busy || (resumingKey !== null && resumingKey !== undefined)}
-              aria-busy={importing}
-              aria-label={ko ? `${p.name} 채팅으로 이어받기` : `Continue ${p.name} in chat`}
+              aria-busy={resuming}
+              aria-label={
+                ko
+                  ? `${p.name} ${continueLabel}`
+                  : overSsh
+                    ? `${continueLabel} for ${p.name}`
+                    : `Continue ${p.name} in chat`
+              }
               onClick={() => onContinueInChat(p)}
             >
               <MessageSquareIcon aria-hidden className="size-3.5" />
-              {importing
-                ? ko
-                  ? "불러오는 중…"
-                  : "Importing…"
-                : ko
-                  ? "채팅으로 이어받기"
-                  : "Continue in chat"}
+              {resuming ? resumingLabel : continueLabel}
             </Button>
             {attach ? (
               <Tooltip>

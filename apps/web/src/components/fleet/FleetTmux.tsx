@@ -19,6 +19,7 @@ import { useDeviceTerminalTabs } from "./deviceTerminalTabs";
 import { deviceTerminalErrors as errors } from "./deviceTerminalErrors";
 import { ObservationPin, useObservationPin } from "./ObservationPin";
 import { TmuxSessions, type PaneLog } from "./TmuxSessions";
+import type { TmuxContinueMode } from "./tmuxChatTakeover";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 type Read = NonNullable<DesktopBridge["readTmux"]>;
 /**
@@ -34,6 +35,7 @@ export function FleetTmux({
   expandIdle = false,
   paneFilter,
   onContinueInChat,
+  continueMode,
   resumingKey,
 }: {
   ko: boolean;
@@ -44,6 +46,7 @@ export function FleetTmux({
   expandIdle?: boolean;
   paneFilter?: ((pane: DesktopTmuxPane) => boolean) | undefined;
   onContinueInChat?: ((pane: DesktopTmuxPane) => void) | undefined;
+  continueMode?: TmuxContinueMode | undefined;
   resumingKey?: string | null | undefined;
 }) {
   const [selected, choose] = useState("");
@@ -76,6 +79,7 @@ export function FleetTmux({
       choose={choose}
       read={read}
       onContinueInChat={onContinueInChat}
+      continueMode={continueMode}
       resumingKey={resumingKey}
     />
   );
@@ -175,6 +179,7 @@ function PaneList({
   heading,
   settings,
   onContinueInChat,
+  continueMode,
   resumingKey,
 }: {
   ko: boolean;
@@ -188,6 +193,7 @@ function PaneList({
   heading: ReactNode;
   settings: (() => void) | undefined;
   onContinueInChat: ((pane: DesktopTmuxPane) => void) | undefined;
+  continueMode: TmuxContinueMode | undefined;
   resumingKey: string | null | undefined;
 }) {
   const { devices, refresh, clear, disconnect: disconnectDevice } = useDeviceTasks();
@@ -457,6 +463,7 @@ function PaneList({
               : undefined
           }
           onContinueInChat={onContinueInChat}
+          continueMode={continueMode}
           resumingKey={resumingKey}
         />
       ) : null}

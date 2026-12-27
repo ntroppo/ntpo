@@ -129,6 +129,11 @@ const mixed = [
   pane("eval_done", { command: "", jobState: "done" }),
 ];
 
+const split = [
+  pane("a", { preview: "CUDA_VISIBLE_DEVICES=0 python train.py" }),
+  pane("b", { preview: "CUDA_VISIBLE_DEVICES=1 python train.py" }),
+];
+
 const lanes = (container: HTMLElement) =>
   [...container.querySelectorAll<HTMLElement>("[data-gpu-lane]")].map(
     (lane) => lane.dataset.gpuLane,
@@ -179,7 +184,7 @@ it("gives independent GPU experiments a lane and a branch each", async () => {
   using _locale = researchLocaleScope("ko");
   await page.viewport(1200, 800);
   await using screen = await render(
-    <Harness servers={topology({ id: "gpu-01", panes: [pane("a"), pane("b")], gpus: [90, 90] })} />,
+    <Harness servers={topology({ id: "gpu-01", panes: split, gpus: [90, 90] })} />,
   );
   await vi.waitFor(() =>
     expect(edges(screen.container)).toEqual([
@@ -211,7 +216,7 @@ it("selects a server or its work, highlights the path and offers quick actions",
   await using screen = await render(
     <Harness
       servers={topology(
-        { id: "gpu-01", panes: [pane("a"), pane("b")], gpus: [90, 90] },
+        { id: "gpu-01", panes: split, gpus: [90, 90] },
         { id: "gpu-02", panes: mixed },
       )}
       onSelect={onSelect}

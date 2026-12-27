@@ -161,7 +161,7 @@ it.each([1100, 390, 320])(
       expect(readTmux).not.toHaveBeenCalled();
       await captureBoard("fleet-unconnected-" + width);
       await connect.click();
-      await expect.element(button("dev 채팅으로 이어받기").first()).toBeVisible();
+      await expect.element(button("dev SSH 요청 작성").first()).toBeVisible();
       await expect.element(screen.getByText("Ready for next prompt.")).toBeVisible();
       await captureBoard("fleet-after-" + width);
       if (width < 900) {
