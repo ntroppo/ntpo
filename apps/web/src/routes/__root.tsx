@@ -24,6 +24,7 @@ import { CommandPalette } from "../components/CommandPalette";
 import { CustomSnoozeDialogHost } from "../components/CustomSnoozeDialog";
 import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
+import { TmuxTakeoverDialogHost } from "../components/fleet/TmuxTakeoverDialog";
 import { KeybindingsConfigWarning } from "../components/KeybindingsConfigWarning";
 import { FirstRunGate } from "../components/onboarding/FirstRunGate";
 import { ConnectOnboardingDialog } from "../components/cloud/ConnectOnboardingDialog";
@@ -206,6 +207,7 @@ function RootRouteBranch() {
           <DesktopWebLinkCoordinator />
         ) : null}
         <ConfirmDialogHost />
+        <TmuxTakeoverDialogHost />
         <CustomSnoozeDialogHost />
         <CommandPalette>
           <AppSidebarLayout>
@@ -261,6 +263,7 @@ function RootRouteBranch() {
         <WorktreeCleanupNotice />
         <ReopenClosedViewShortcut />
         <ConfirmDialogHost />
+        <TmuxTakeoverDialogHost />
         <CustomSnoozeDialogHost />
         <SlowRpcRequestToastCoordinator />
         {isElectron ? <ConnectionCatalogUnreadableToast /> : null}

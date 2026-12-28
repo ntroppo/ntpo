@@ -51,6 +51,7 @@ export function FleetTopologySelection({
   const takeover = useResumeTmuxInChat({
     environmentId,
     sshAlias,
+    serverLabel: server.label,
     linked: server.connectionState === "connected" && environmentId !== null,
     ko,
   });

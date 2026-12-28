@@ -214,7 +214,13 @@ function PaneRow({
   const { studyRunStatus } = useResearchText();
   const tabs = useDeviceTerminalTabs();
   const { environmentId, alias, label } = server;
-  const takeover = useResumeTmuxInChat({ environmentId, sshAlias: alias ?? null, linked, ko });
+  const takeover = useResumeTmuxInChat({
+    environmentId,
+    sshAlias: alias ?? null,
+    serverLabel: label,
+    linked,
+    ko,
+  });
   const status = paneStatus(pane);
   const resuming = takeover.resumingKey !== null;
   const continues = tmuxAgentDriver(pane) !== null && takeover.canContinue;

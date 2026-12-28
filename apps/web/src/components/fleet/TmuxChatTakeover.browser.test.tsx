@@ -12,6 +12,7 @@ import { render, stubGlobal, type Screen } from "../../../test/render";
 import { FleetServerCard } from "./FleetServerCard";
 import { FleetTopologySelection } from "./FleetTopologySelection";
 import { TmuxSessions } from "./TmuxSessions";
+import { resetTmuxTakeoverGuideForTest, TmuxTakeoverDialogHost } from "./TmuxTakeoverDialog";
 
 const state = vi.hoisted(() => ({
   openServerChat: vi.fn(async (_input: unknown) => true),
@@ -202,25 +203,31 @@ const imported = (importedCount: number) => ({
 /** A server's card listing `target`, with the projects and conversations that server holds. */
 function setupCard({
   target = review,
+  extraPanes = [],
   projects = [project("bench", "/data/bench")],
   threads = [],
   linked = true,
+  closeTmuxPane = vi.fn().mockResolvedValue({ kind: "closed" }),
 }: {
   readonly target?: DesktopTmuxPane;
+  readonly extraPanes?: ReadonlyArray<DesktopTmuxPane>;
   readonly projects?: unknown[];
   readonly threads?: ReadonlyArray<ReturnType<typeof thread>>;
   readonly linked?: boolean;
+  readonly closeTmuxPane?: ReturnType<typeof vi.fn>;
 } = {}) {
   vi.clearAllMocks();
+  resetTmuxTakeoverGuideForTest();
   state.importThreads.mockResolvedValue(imported(0));
   state.projects = projects;
   appAtomRegistry.set(state.threadsAtom, threads);
   const bridge = {
-    readTmux: vi.fn().mockResolvedValue({ kind: "list", panes: [target] }),
-    closeTmuxPane: vi.fn(),
+    readTmux: vi.fn().mockResolvedValue({ kind: "list", panes: [target, ...extraPanes] }),
+    closeTmuxPane,
   };
   const card = (
     <ToastProvider>
+      <TmuxTakeoverDialogHost />
       <FleetServerCard
         host={{
           id: "gpu-01",
@@ -291,7 +298,7 @@ it.each([
   expect(pathOf(screen)).toBe("/");
 });
 
-it("continues the folder's only conversation and never offers to close the tmux pane", async () => {
+it("opens the post-takeover modal with keep-open focused and never closes on keep open", async () => {
   await page.viewport(900, 600);
   const { ui, bridge, takeOver } = setupCard({
     threads: [thread("one", 20), thread("other-agent", 21, "codex")],
@@ -299,14 +306,118 @@ it("continues the folder's only conversation and never offers to close the tmux 
   using _bridge = stubGlobal("desktopBridge", bridge);
   await using screen = await render(ui);
   await takeOver(screen);
-  await expect
-    .element(page.getByText("차트, 결과 파일, 실험 기록을 ntpo에서 이어서 쓸 수 있어요."))
-    .toBeVisible();
   expect(pathOf(screen)).toBe("/gpu-01/import:claude:one");
-  await expect
-    .element(page.getByRole("button", { name: "기존 tmux 창 닫기" }))
-    .not.toBeInTheDocument();
+  const dialog = page.getByRole("dialog", { name: "이제 tmux 없이도 대화가 유지돼요" });
+  await expect.element(dialog).toBeVisible();
+  const keepOpen = dialog.getByRole("button", { name: "열어 두기" });
+  await expect.element(keepOpen).toHaveFocus();
+  await expect.element(dialog.getByRole("button", { name: "tmux 창 닫기" })).toBeVisible();
+  await keepOpen.click();
+  await expect.element(dialog).not.toBeInTheDocument();
   expect(bridge.closeTmuxPane).not.toHaveBeenCalled();
+});
+
+it("re-checks pane state before closing and confirms close with a toast", async () => {
+  await page.viewport(900, 600);
+  const { ui, bridge, takeOver } = setupCard({ threads: [thread("one", 20)] });
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(ui);
+  await takeOver(screen);
+  const dialog = page.getByRole("dialog", { name: "이제 tmux 없이도 대화가 유지돼요" });
+  await expect.element(dialog).toBeVisible();
+  const readsBefore = bridge.readTmux.mock.calls.length;
+  await dialog.getByRole("button", { name: "tmux 창 닫기" }).click();
+  await vi.waitFor(() =>
+    expect(bridge.closeTmuxPane).toHaveBeenCalledExactlyOnceWith({
+      alias: "lab-host",
+      pane: review.key,
+    }),
+  );
+  expect(bridge.readTmux.mock.calls.length).toBeGreaterThan(readsBefore);
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect.element(page.getByText("대화는 여기서 계속됩니다.")).toBeVisible();
+});
+
+it("refuses to close when the pane resumed working before confirmation", async () => {
+  await page.viewport(900, 600);
+  const { ui, bridge, takeOver } = setupCard({ threads: [thread("one", 20)] });
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(ui);
+  await takeOver(screen);
+  const dialog = page.getByRole("dialog", { name: "이제 tmux 없이도 대화가 유지돼요" });
+  await expect.element(dialog).toBeVisible();
+  bridge.readTmux.mockResolvedValueOnce({
+    kind: "list",
+    panes: [{ ...review, agentState: "working" }],
+  });
+  await dialog.getByRole("button", { name: "tmux 창 닫기" }).click();
+  const activeDialog = page.getByRole("dialog", { name: "tmux에서 아직 작업 중이에요" });
+  await expect
+    .element(activeDialog.getByRole("alert"))
+    .toHaveTextContent("tmux에서 작업이 다시 시작돼 창을 닫지 않았어요.");
+  expect(bridge.closeTmuxPane).not.toHaveBeenCalled();
+  await expect
+    .element(activeDialog.getByRole("button", { name: "tmux 창 닫기" }))
+    .not.toBeInTheDocument();
+});
+
+it("warns without a close button when the taken-over pane is still working", async () => {
+  await page.viewport(900, 600);
+  const { ui, bridge, takeOver } = setupCard({
+    target: refactor,
+    projects: [project("refactor", "/data/refactor")],
+    threads: [thread("work", 20, "codex")],
+  });
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(ui);
+  await takeOver(screen);
+  const dialog = page.getByRole("dialog", { name: "tmux에서 아직 작업 중이에요" });
+  await expect.element(dialog).toBeVisible();
+  await expect.element(dialog.getByRole("button", { name: "채팅 계속하기" })).toHaveFocus();
+  await expect.element(dialog.getByRole("button", { name: /닫기/ })).not.toBeInTheDocument();
+  await expect.element(dialog.getByRole("checkbox")).not.toBeInTheDocument();
+});
+
+it("skips future idle modals when opted out, but still warns for working panes", async () => {
+  await page.viewport(900, 600);
+  const { ui, bridge, takeOver } = setupCard({
+    projects: [project("bench", "/data/bench"), project("refactor", "/data/refactor")],
+    threads: [thread("one", 20)],
+  });
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(ui);
+  await takeOver(screen);
+  const idleDialog = page.getByRole("dialog", { name: "이제 tmux 없이도 대화가 유지돼요" });
+  await idleDialog.getByRole("checkbox", { name: "대기 중일 때 다시 보지 않기" }).click();
+  await idleDialog.getByRole("button", { name: "열어 두기" }).click();
+  await expect.element(idleDialog).not.toBeInTheDocument();
+
+  await screen.getByRole("button", { name: "review 채팅으로 이어받기" }).click();
+  await expect.element(idleDialog).not.toBeInTheDocument();
+  await expect.element(page.getByText("채팅으로 이어받았어요")).toBeVisible();
+
+  bridge.readTmux.mockResolvedValue({ kind: "list", panes: [refactor] });
+  await screen.getByRole("button", { name: "gpu-01 더보기" }).click();
+  await page.getByRole("menuitem", { name: "새로고침" }).click();
+  appAtomRegistry.set(state.threadsAtom, [thread("work", 21, "codex")]);
+  await screen.getByRole("button", { name: "refactor 채팅으로 이어받기" }).click();
+  await expect
+    .element(page.getByRole("dialog", { name: "tmux에서 아직 작업 중이에요" }))
+    .toBeVisible();
+});
+
+it("names the close action as a panel when the tmux session is split", async () => {
+  await page.viewport(900, 600);
+  const sibling = pane("logs", "bash", { session: review.session, index: 1 });
+  const { ui, bridge, takeOver } = setupCard({
+    extraPanes: [sibling],
+    threads: [thread("one", 20)],
+  });
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(ui);
+  await takeOver(screen);
+  const dialog = page.getByRole("dialog", { name: "이제 tmux 없이도 대화가 유지돼요" });
+  await expect.element(dialog.getByRole("button", { name: "이 tmux 패널 닫기" })).toBeVisible();
 });
 
 it("continues the one conversation this import added among older ones", async () => {

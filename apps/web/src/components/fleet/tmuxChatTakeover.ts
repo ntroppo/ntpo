@@ -23,6 +23,15 @@ export function tmuxAgentDriver(pane: DesktopTmuxPane): TmuxTakeoverDriver | nul
   return driver === "claudeAgent" || driver === "codex" ? driver : null;
 }
 
+/** True only when the pane is live, not a background job, and explicitly idle or waiting on input. */
+export function canSafelyCloseTmuxPane(pane: DesktopTmuxPane): boolean {
+  return (
+    !pane.dead &&
+    !pane.jobState &&
+    (pane.agentState === "waiting_input" || pane.agentState === "idle")
+  );
+}
+
 /** Where a takeover lands: the pane's own server, or a draft here that reaches it over SSH. */
 export type TmuxContinueMode = "server" | "ssh";
 

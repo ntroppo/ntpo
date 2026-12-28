@@ -139,7 +139,13 @@ export function FleetServerCard({
   const panes = readablePanes(device);
   const loading = device?.kind === "loading";
   const linked = savedState === "connected";
-  const takeover = useResumeTmuxInChat({ environmentId, sshAlias: alias ?? null, linked, ko });
+  const takeover = useResumeTmuxInChat({
+    environmentId,
+    sshAlias: alias ?? null,
+    serverLabel: label,
+    linked,
+    ko,
+  });
   const connection = serverConnection(savedState, device);
   const connected = connection === "connected";
   const route = window.desktopBridge?.readTmux ? alias : undefined;

@@ -24,6 +24,7 @@ import { environmentThreadShells } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
 import { buildThreadRouteParams } from "~/threadRoutes";
+import { useDeviceActions } from "./deviceTasks";
 import {
   buildSshHandoffPrompt,
   listResumedThreadCandidates,
@@ -33,6 +34,7 @@ import {
   type TmuxContinueMode,
   type TmuxTakeoverDriver,
 } from "./tmuxChatTakeover";
+import { openTmuxTakeoverGuide } from "./TmuxTakeoverDialog";
 
 const IMPORT_WINDOW_DAYS = 30;
 const IMPORTED_THREAD_TIMEOUT_MS = 4_000;
@@ -48,16 +50,19 @@ export interface PendingTakeoverChoice {
 export function useResumeTmuxInChat({
   environmentId,
   sshAlias,
+  serverLabel,
   linked,
   ko,
 }: {
   readonly environmentId: EnvironmentId | null;
   readonly sshAlias: string | null;
+  readonly serverLabel?: string | null | undefined;
   readonly linked: boolean;
   readonly ko: boolean;
 }) {
   const navigate = useNavigate();
   const { openServerChat } = useOpenServerChat();
+  const { livePanes } = useDeviceActions();
   const primary = usePrimaryEnvironmentId();
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
   const importThreads = useAtomCommand(agentSessionImport, { reportFailure: false });
@@ -92,17 +97,37 @@ export function useResumeTmuxInChat({
     return created._tag === "Success" ? waitForProject(scopeProjectRef(target, nextId)) : null;
   }
 
-  function openThread(target: EnvironmentId, thread: EnvironmentThreadShell) {
+  function openThread(
+    target: EnvironmentId,
+    thread: EnvironmentThreadShell,
+    pane: DesktopTmuxPane,
+  ) {
     const ref = scopeThreadRef(target, thread.id);
     setWorkspaceView(scopedThreadKey(ref), "chat");
     void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
-    toastManager.add({
-      type: "success",
-      title: ko ? "채팅으로 이어받았어요" : "Continued in chat",
-      description: ko
-        ? "차트, 결과 파일, 실험 기록을 ntpo에서 이어서 쓸 수 있어요."
-        : "Charts, result files, and experiment logs are available here.",
+    const siblingCount =
+      sshAlias !== null
+        ? (livePanes(sshAlias) ?? []).filter(
+            (candidate) =>
+              !candidate.dead && !candidate.jobState && candidate.session === pane.session,
+          ).length
+        : 0;
+    const shownModal = openTmuxTakeoverGuide({
+      pane,
+      sshAlias,
+      serverLabel: serverLabel ?? sshAlias ?? String(target),
+      ko,
+      hasSiblingPanes: siblingCount > 1,
     });
+    if (!shownModal) {
+      toastManager.add({
+        type: "success",
+        title: ko ? "채팅으로 이어받았어요" : "Continued in chat",
+        description: ko
+          ? "차트, 결과 파일, 실험 기록을 ntpo에서 이어서 쓸 수 있어요."
+          : "Charts, result files, and experiment logs are available here.",
+      });
+    }
   }
 
   async function resumeOnServer(
@@ -172,7 +197,7 @@ export function useResumeTmuxInChat({
     const added = candidates.filter(isAdded);
     const [only] = added.length === 1 ? added : candidates.length === 1 ? candidates : [];
     if (only !== undefined) {
-      openThread(target, only);
+      openThread(target, only, pane);
       return true;
     }
     if (candidates.length > 0) {
@@ -233,7 +258,7 @@ export function useResumeTmuxInChat({
   function selectCandidate(thread: EnvironmentThreadShell) {
     if (pendingChoice === null) return;
     setPendingChoice(null);
-    openThread(pendingChoice.environmentId, thread);
+    openThread(pendingChoice.environmentId, thread, pendingChoice.pane);
   }
 
   return {
