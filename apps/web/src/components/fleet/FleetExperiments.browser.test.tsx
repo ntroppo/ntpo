@@ -481,6 +481,7 @@ it("opens a configured device from the sidebar, merging its local runs and keepi
     await expect
       .element(screen.getByRole("link", { name: "lab-a · 연결됨 · 실행 1 · 대기 1" }))
       .toBeVisible();
+    await screen.getByRole("button", { name: "lab-a 작업 펼치기" }).click();
     const running = screen.getByRole("list", { name: "lab-a 실행 중인 작업" });
     await expect.element(running.getByText("simulation")).toBeVisible();
     expect(running.getByRole("button").all()).toHaveLength(1);

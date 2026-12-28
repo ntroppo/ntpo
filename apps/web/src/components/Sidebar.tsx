@@ -2,7 +2,7 @@ import { useGT } from "gt-react";
 import { createSidebarNewThreadHandler } from "./sidebar/scopedNewThread";
 import { olderSettledScopes } from "./sidebar/olderSettledScopes";
 import { scrollSidebarToTop, threadShellKey } from "./sidebar/sidebarKeys";
-import { SidebarEmptyState } from "./sidebar/SidebarEmptyState";
+import { SidebarActiveScopeBanner, SidebarEmptyState } from "./sidebar/SidebarEmptyState";
 import { type EnvironmentId, type ScopedProjectRef } from "@ntpo/contracts";
 import { threadChipCopyTarget } from "@ntpo/client-runtime/thread-reference";
 import { copyThreadReference } from "~/lib/copyThreadReference";
@@ -2564,7 +2564,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           onScope={setProjectScopeKeys}
           onAdd={openAddProjectCommandPalette}
           filter={
-            projectGroups.length > 0 ? (
+            projectGroups.length > 1 || projectScopeKeys.length > 0 ? (
               <SidebarProjectScope
                 onAddProject={openAddProjectCommandPalette}
                 projectGroups={projectGroups}
@@ -2579,9 +2579,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ) : null
           }
         />
-        <SidebarDevices onNavigate={() => setOpenMobile(false)} />
 
         <SidebarGroup className="flex-1" role="presentation">
+          <SidebarActiveScopeBanner
+            scopeCount={scopedProjectGroups.length}
+            scopeName={scopedProjectGroup?.displayName}
+            onShowAll={() => setProjectScopeKeys([])}
+          />
           {(!window.reviewBridge || scopedProjectGroups.length > 0) &&
           visibleDraftSessionCount === 0 &&
           pinnedThreads.length +
@@ -2965,6 +2969,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             </DndContext>
           </TooltipProvider>
         </SidebarGroup>
+        <SidebarDevices onNavigate={() => setOpenMobile(false)} />
       </SidebarExplorer>
       <SidebarChromeFooter workspace showUndoNotice={sidebarListItemsFresh.length === 0} />
     </>

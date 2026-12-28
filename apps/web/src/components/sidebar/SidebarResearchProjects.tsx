@@ -44,12 +44,14 @@ import {
   FileTextIcon,
   LinkIcon,
   FolderIcon,
-  FolderOpenIcon,
   ServerIcon,
   FolderPlusIcon,
   PlusIcon,
   RefreshCwIcon,
 } from "../solar";
+import { ProjectFavicon } from "../ProjectFavicon";
+import { ProjectDotBadge } from "../ProjectMonogram";
+import { deriveProjectIdentity } from "../../projectIdentity";
 import { Button } from "../ui/button";
 import { useSidebar } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -343,16 +345,24 @@ export function SidebarResearchProjects(props: Props) {
               : "Without project"
             : project.title;
           const host = labels.get(project.environmentId) ?? project.environmentId;
-          const Folder = active ? FolderOpenIcon : FolderIcon;
           const summary = (
             <>
-              <Folder
-                aria-hidden
-                className={cn(
-                  "size-4",
-                  active ? "text-info-foreground" : "text-sidebar-muted-foreground",
-                )}
-              />
+              {project.isScratch ? (
+                <FolderIcon
+                  aria-hidden
+                  className={cn(
+                    "size-4",
+                    active ? "text-info-foreground" : "text-sidebar-muted-foreground",
+                  )}
+                />
+              ) : project.projectIcon ? (
+                <ProjectFavicon project={project} className="size-4" />
+              ) : (
+                <ProjectDotBadge
+                  color={deriveProjectIdentity(project.title).color}
+                  className="size-4"
+                />
+              )}
               <span className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
                 <span className="min-w-0 flex-1 truncate text-sm font-medium leading-5 text-sidebar-foreground">
                   {name}
@@ -362,6 +372,11 @@ export function SidebarResearchProjects(props: Props) {
                     </span>
                   )}
                 </span>
+                {active && (
+                  <span className="shrink-0 text-xs font-normal text-sidebar-muted-foreground">
+                    {ko ? "필터됨" : "Filtered"}
+                  </span>
+                )}
                 <span
                   className={
                     multipleHosts

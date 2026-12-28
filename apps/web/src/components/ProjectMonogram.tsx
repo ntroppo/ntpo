@@ -2,7 +2,30 @@ import type { ProjectIconColor } from "@ntpo/contracts";
 import { projectIconColorClassName } from "../projectIconColors";
 import { cn } from "~/lib/utils";
 
-const monogramSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+/** Calm dot-tile default badge for projects without a custom icon or favicon. */
+export function ProjectDotBadge({
+  color,
+  className,
+}: {
+  readonly color: ProjectIconColor;
+  readonly className?: string | undefined;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "inline-flex size-4 shrink-0 items-center justify-center rounded-sm",
+        projectIconColorClassName(color),
+        className,
+      )}
+      style={{
+        backgroundColor: "color-mix(in srgb, currentColor 14%, transparent)",
+      }}
+    >
+      <span className="size-1.5 rounded-full bg-current" />
+    </span>
+  );
+}
 
 export function ProjectMonogram({
   text,
@@ -22,7 +45,7 @@ export function ProjectMonogram({
       <svg
         viewBox="0 0 16 16"
         className={cn(
-          "size-full overflow-hidden rounded-[25%] font-mono select-none",
+          "size-full overflow-hidden rounded-[25%] font-sans select-none",
           projectIconColorClassName(color),
         )}
         style={{
@@ -34,11 +57,9 @@ export function ProjectMonogram({
           y="10.8"
           textAnchor="middle"
           fill="currentColor"
-          className="font-mono"
+          className="font-sans"
           fontSize="8.25"
-          fontWeight="700"
-          textLength={Array.from(monogramSegmenter.segment(text)).length === 1 ? 6 : 12}
-          lengthAdjust="spacingAndGlyphs"
+          fontWeight="600"
           textRendering="geometricPrecision"
         >
           {text}
