@@ -76,9 +76,9 @@ export function comparablePair(view: StudyView) {
 }
 
 function measurement(pair: NonNullable<ReturnType<typeof comparablePair>>) {
-  return pair.unit === "%"
-    ? pair.from + "% → " + pair.to + "%"
-    : pair.from + " → " + pair.to + " " + pair.unit;
+  const from = formatNum(pair.from);
+  const to = formatNum(pair.to);
+  return pair.unit === "%" ? `${from}% → ${to}%` : `${from} → ${to} ${pair.unit}`;
 }
 
 export function resultChange(pair: ReturnType<typeof comparablePair>, ko: boolean) {
@@ -272,32 +272,40 @@ export function ResultSummary({
       </p>
       {reason}
       {pair ? (
-        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 tabular-nums">
-          <span className="text-reading text-muted-foreground">
+        <div className="flex flex-col gap-1 py-1 tabular-nums">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            {delta !== null ? (
+              <span className="flex items-baseline gap-1.5">
+                <strong
+                  data-trend={trend}
+                  className={
+                    assessed
+                      ? "text-figure font-semibold tracking-tight data-[trend=better]:text-success-foreground data-[trend=worse]:text-destructive-foreground"
+                      : "text-page font-semibold tracking-tight data-[trend=better]:text-success-foreground data-[trend=worse]:text-destructive-foreground"
+                  }
+                >
+                  {delta.label}
+                </strong>
+                {trend !== "neutral" && (
+                  <span className="text-sm font-medium text-muted-foreground">
+                    {trend === "better" ? (ko ? "개선" : "better") : ko ? "악화" : "worse"}
+                  </span>
+                )}
+              </span>
+            ) : (
+              <span className="text-sm text-muted-foreground">
+                {ko ? "변화율 계산 불가" : "Percentage unavailable"}
+              </span>
+            )}
+            <span className="text-section font-semibold text-foreground/90">
+              {measurement(pair)}
+            </span>
+          </div>
+          <span className="text-detail text-muted-foreground">
             {resultExplanation(explanation, ko)}
             {explanation && " · "}
             {resultMetricLabel(pair.metric, ko)}
           </span>
-          <span className="text-section font-semibold">{measurement(pair)}</span>
-          {delta !== null ? (
-            <span className="ms-auto flex items-baseline gap-1.5">
-              <strong
-                data-trend={trend}
-                className="text-page font-semibold data-[trend=better]:text-success-foreground data-[trend=worse]:text-destructive-foreground"
-              >
-                {delta.label}
-              </strong>
-              {trend !== "neutral" && (
-                <span className="text-sm text-muted-foreground">
-                  {trend === "better" ? (ko ? "개선" : "better") : ko ? "악화" : "worse"}
-                </span>
-              )}
-            </span>
-          ) : (
-            <span className="text-sm text-muted-foreground">
-              {ko ? "변화율 계산 불가" : "Percentage unavailable"}
-            </span>
-          )}
         </div>
       ) : (
         <p className="text-sm text-muted-foreground">
@@ -306,7 +314,12 @@ export function ResultSummary({
       )}
       {reading}
       {limits}
-      <ResultUnderstandingCard view={view} state={state} ko={ko} />
+      <ResultUnderstandingCard
+        view={view}
+        state={state}
+        ko={ko}
+        hasSuggestion={Boolean(suggestion || view.material.next)}
+      />
       {children && (
         <section
           aria-label={ko ? "근거" : "Evidence"}

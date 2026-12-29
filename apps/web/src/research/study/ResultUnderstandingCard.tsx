@@ -1,5 +1,5 @@
 import type { ResearchStudyState, StudyView } from "@ntpo/contracts";
-import { CompassIcon, GitBranchIcon, SparklesIcon } from "~/components/solar";
+import { CompassIcon, GitBranchIcon } from "~/components/solar";
 import { Badge } from "~/components/ui/badge";
 import { explainStudyResult } from "./resultExplainer";
 
@@ -16,35 +16,28 @@ export function ResultUnderstandingCard({
   view,
   state,
   ko,
+  hasSuggestion = false,
 }: {
   readonly view: StudyView;
   readonly state: ResearchStudyState;
   readonly ko: boolean;
+  readonly hasSuggestion?: boolean;
 }) {
   const explained = explainStudyResult(view, state, ko);
+  const showGuardrails =
+    explained.guardrailSummary !== null && explained.guardrailSummary.tone !== "success";
   const cols =
-    explained.decisionLink && explained.guardrailSummary
-      ? "@md/reader:grid-cols-3"
-      : "@md/reader:grid-cols-2";
+    explained.decisionLink && showGuardrails ? "@md/reader:grid-cols-3" : "@md/reader:grid-cols-2";
 
   return (
     <section
       data-study="result-understanding"
-      aria-label={ko ? "결과 쉽게 이해하기" : "Understanding this result"}
-      className="space-y-3 rounded-xl border border-border/80 bg-card/70 p-4"
+      aria-label={ko ? "결과 해석 및 신뢰도" : "Reliability and interpretation"}
+      className="space-y-2.5 border-t border-border/70 pt-3"
     >
-      <div className="flex items-center gap-2">
-        <SparklesIcon aria-hidden className="size-4 shrink-0 text-info" />
-        <h4 className="text-sm font-semibold text-foreground">
-          {ko ? "결과 쉽게 이해하기" : "Understanding this result"}
-        </h4>
-      </div>
-
-      <p className="text-sm leading-relaxed text-foreground">{explained.headline}</p>
-
-      <div className={`grid gap-3 border-t border-border/60 pt-3 ${cols}`}>
+      <div className={`grid gap-3 ${cols}`}>
         <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center justify-between gap-1">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-meta font-medium text-muted-foreground">
               {ko ? "신뢰도" : "Reliability"}
             </span>
@@ -57,9 +50,9 @@ export function ResultUnderstandingCard({
           </p>
         </div>
 
-        {explained.guardrailSummary && (
+        {showGuardrails && explained.guardrailSummary && (
           <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center justify-between gap-1">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-meta font-medium text-muted-foreground">
                 {ko ? "검사 · 보호 조건" : "Checks & guardrails"}
               </span>
@@ -91,10 +84,12 @@ export function ResultUnderstandingCard({
         )}
       </div>
 
-      <p className="flex items-start gap-2 border-t border-border/60 pt-2.5 text-detail leading-snug text-muted-foreground">
-        <CompassIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-        <span>{explained.nextGuidance}</span>
-      </p>
+      {!hasSuggestion && (
+        <p className="flex items-start gap-2 pt-1 text-detail leading-snug text-muted-foreground">
+          <CompassIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+          <span>{explained.nextGuidance}</span>
+        </p>
+      )}
     </section>
   );
 }

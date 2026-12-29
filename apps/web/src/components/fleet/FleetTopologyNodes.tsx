@@ -12,8 +12,8 @@ import {
 } from "./fleetTopologyModel";
 
 export const PHASE_DOT: Record<FleetWorkPhase, string> = {
-  experiment: "bg-info",
-  iterating: "bg-success",
+  experiment: "bg-experiment",
+  iterating: "bg-foreground/75",
   waiting: "bg-warning",
   reporting: "border border-foreground",
 };

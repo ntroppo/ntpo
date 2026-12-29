@@ -93,7 +93,7 @@ function FleetThreadRow({
             : "Last reported by " + thread.reportedBy
           : thread.agentLabel}
       </span>
-      <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">
+      <span className="w-20 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
         {korean ? fleetWorkPhaseLabel(phase, true) : STATE_LABEL[thread.state]}
       </span>
     </div>

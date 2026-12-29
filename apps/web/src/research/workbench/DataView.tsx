@@ -350,7 +350,10 @@ export function DataView(props: Props) {
                       props.selected?.kind === "markdown_span" && props.selected.line === index + 1
                     }
                     tabIndex={line.trim() ? 0 : undefined}
-                    className={lineStyle(line, index + 1, props.inserts)}
+                    className={
+                      lineStyle(line, index + 1, props.inserts) +
+                      " data-[cited=true]:border-s-2 data-[cited=true]:border-evidence-highlight data-[cited=true]:bg-evidence-highlight/14 data-[cited=true]:ps-2.5"
+                    }
                   >
                     {prefix.startsWith("#") ? (
                       <span role="heading" aria-level={prefix.trim().length}>
@@ -723,8 +726,8 @@ function Plot({
                         onClick={() => jump(p.record)}
                         className={
                           record === p.record
-                            ? "cursor-pointer fill-warning text-warning"
-                            : "cursor-pointer fill-info text-info hover:fill-success"
+                            ? "cursor-pointer fill-evidence-highlight text-evidence-highlight"
+                            : "cursor-pointer fill-experiment text-experiment hover:fill-success"
                         }
                       >
                         <title>{p.label + " · " + p.y}</title>
@@ -946,7 +949,7 @@ function Viewport({
                     <Button
                       ref={record === r.record && column === i ? active : null}
                       aria-current={record === r.record && column === i ? true : undefined}
-                      variant={record === r.record && column === i ? "secondary" : "ghost"}
+                      variant={record === r.record && column === i ? "highlight" : "ghost"}
                       size="sm"
                       title={cell}
                       onClick={() =>

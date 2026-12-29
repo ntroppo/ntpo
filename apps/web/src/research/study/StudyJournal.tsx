@@ -1,4 +1,3 @@
-import { SparklesIcon } from "~/components/solar";
 import { AgentMetricsCard } from "./AgentMetricsCard";
 import { StudyMeasurements } from "./StudyMeasurements";
 import type { ResearchStudyEntry, ResearchStudyState, ScopedThreadRef } from "@ntpo/contracts";
@@ -196,7 +195,6 @@ export function StudyJournal({
         )}
         {thread && (
           <Button variant="ghost-muted" onClick={review}>
-            <SparklesIcon aria-hidden className="text-muted-foreground" />
             {ko ? "AI 설명 요청 초안" : "Draft an AI explanation request"}
           </Button>
         )}

@@ -274,7 +274,7 @@ function WorkspaceTab({
               data-workspace-key={workspaceKey(tab)}
               data-workspace-link={active ? "current" : "other"}
               className={cn(
-                "flex min-w-0 flex-1 items-center justify-center gap-2 self-stretch rounded-[inherit] pl-3 @max-[4.5rem]/tab:px-0! outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                "flex min-w-0 flex-1 items-center justify-start gap-2 self-stretch rounded-[inherit] pl-3 @max-[4.5rem]/tab:justify-center @max-[4.5rem]/tab:px-0! outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                 active && !pinned
                   ? "pr-8"
                   : "pr-3 group-hover/workspace-tab:pr-8 group-focus-within/workspace-tab:pr-8 pointer-coarse:pr-8",
@@ -349,7 +349,7 @@ function FixedWorkspaceTab({
     <div className={tabClass(active)}>
       {children(
         cn(
-          "flex min-w-0 flex-1 items-center justify-center gap-2 self-stretch rounded-[inherit] pl-3 @max-[4.5rem]/tab:px-0! outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          "flex min-w-0 flex-1 items-center justify-start gap-2 self-stretch rounded-[inherit] pl-3 @max-[4.5rem]/tab:justify-center @max-[4.5rem]/tab:px-0! outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           !close
             ? "pr-3"
             : active
@@ -383,9 +383,9 @@ function FixedWorkspaceTab({
 
 function tabClass(active: boolean) {
   return cn(
-    "@container/tab group/workspace-tab relative flex w-(--workspace-tab-width) min-w-0 shrink-0 snap-start items-center justify-center gap-1.5 rounded-lg border border-border/60 bg-muted/25 text-muted-foreground transition-colors hover:border-border hover:bg-accent/55 hover:text-foreground",
+    "@container/tab group/workspace-tab relative flex w-(--workspace-tab-width) min-w-0 shrink-0 snap-start items-center justify-start gap-1.5 rounded-lg border border-transparent bg-transparent text-muted-foreground transition-colors hover:bg-accent/55 hover:text-foreground",
     active &&
-      "border-foreground/25 bg-card text-foreground font-medium shadow-xs dark:border-foreground/30 dark:bg-accent/85",
+      "border-border/80 bg-card text-foreground font-medium shadow-xs dark:border-foreground/20 dark:bg-accent/85",
   );
 }
 
@@ -436,7 +436,7 @@ function TerminalWorkspaceTab({ tab, menu = false }: { tab: TerminalStripTab; me
         data-workspace-key={"terminal:" + tab.key}
         data-workspace-link={active ? "current" : "other"}
         title={label}
-        className="flex min-w-0 flex-1 items-center justify-center gap-2 self-stretch rounded-[inherit] pr-8 pl-3 @max-[4.5rem]/tab:px-0! outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="flex min-w-0 flex-1 items-center justify-start gap-2 self-stretch rounded-[inherit] pr-8 pl-3 @max-[4.5rem]/tab:justify-center @max-[4.5rem]/tab:px-0! outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <Icon aria-hidden className="size-3.5 shrink-0" />
         <span className="truncate @max-[4.5rem]/tab:sr-only">{label}</span>

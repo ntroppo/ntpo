@@ -1,6 +1,10 @@
 import "~/index.css";
 import indexCss from "~/index.css?raw";
-import { NTPO_DARK_THEME_COLORS, type ThemeColorRole } from "@ntpo/shared/themePalettes";
+import {
+  NTPO_DARK_THEME_COLORS,
+  NTPO_LIGHT_THEME_COLORS,
+  type ThemeColorRole,
+} from "@ntpo/shared/themePalettes";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { readableDarkSyntaxColor } from "~/lib/readableSyntaxTheme";
@@ -274,6 +278,20 @@ const DARK_PAIRS: ReadonlyArray<Pair> = [
     minimum: 4.5,
   },
   {
+    label: "experiment / canvas",
+    scope: "root",
+    foreground: "var(--experiment)",
+    background: ["var(--background)"],
+    minimum: 4.5,
+  },
+  {
+    label: "evidence highlight text / highlight",
+    scope: "root",
+    foreground: "var(--evidence-highlight-foreground)",
+    background: ["var(--evidence-highlight)"],
+    minimum: 7,
+  },
+  {
     label: "success / canvas",
     scope: "root",
     foreground: "var(--success-foreground)",
@@ -496,6 +514,18 @@ describe("shared dark palette mirror", () => {
     const ground = resolve(element, scope === "sidebar" ? "var(--sidebar)" : "var(--background)");
     const painted = paint([ground, resolve(element, token)]);
     const mirrored = paint([NTPO_DARK_THEME_COLORS[role]]);
+    painted.forEach((channel, index) =>
+      expect(Math.abs(channel - mirrored[index]!)).toBeLessThanOrEqual(1),
+    );
+  });
+});
+
+describe("shared light palette mirror", () => {
+  it.each(MIRRORED_ROLES)("%s matches the stylesheet", (role, scope, token) => {
+    const element = mount("light", scope);
+    const ground = resolve(element, scope === "sidebar" ? "var(--sidebar)" : "var(--background)");
+    const painted = paint([ground, resolve(element, token)]);
+    const mirrored = paint([NTPO_LIGHT_THEME_COLORS[role]]);
     painted.forEach((channel, index) =>
       expect(Math.abs(channel - mirrored[index]!)).toBeLessThanOrEqual(1),
     );

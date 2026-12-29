@@ -5,7 +5,6 @@ import { composerDraftHasUserContent, useComposerDraftStore } from "~/composerDr
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useScratchProject } from "~/hooks/useScratchProject";
 import { usePrimaryEnvironmentId } from "~/state/environments";
-import { SparklesIcon } from "~/components/solar";
 import { readProject } from "~/state/entities";
 import { Button } from "~/components/ui/button";
 import { MenuItem } from "~/components/ui/menu";
@@ -110,7 +109,6 @@ export default function PlanChat(props: ChatAction) {
           disabled={busy || props.disabled}
           onClick={() => void start("")}
         >
-          <SparklesIcon aria-hidden />
           {tr("AI 대화로")}
         </Button>
       ) : "quote" in props && props.closeMenu ? (

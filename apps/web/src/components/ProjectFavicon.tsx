@@ -3,14 +3,13 @@ import {
   getProjectFaviconResourceKey,
   isProjectFaviconFallbackUrl,
 } from "@ntpo/shared/projectFavicon";
-import { FolderWithFilesIcon } from "~/components/solar";
+import { FolderIcon } from "~/components/solar";
 import type { ComponentType } from "react";
 import { createElement, lazy, Suspense, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { projectFaviconUrlAtom, refreshProjectFaviconUrl } from "../state/assets";
-import { deriveProjectIdentity } from "../projectIdentity";
 import { projectIconColorClassName } from "../projectIconColors";
-import { ProjectDotBadge, ProjectMonogram } from "./ProjectMonogram";
+import { ProjectMonogram } from "./ProjectMonogram";
 import { cn } from "~/lib/utils";
 
 // All lucide icons load as one chunk, only once a project uses a lucide override.
@@ -20,13 +19,13 @@ const LucideProjectIcon = lazy(() =>
       const icon = lucideIconByName(props.name);
       return icon
         ? createElement(icon, { className: props.className, strokeWidth: 1.75 })
-        : createElement(FolderWithFilesIcon, { className: props.className });
+        : createElement(FolderIcon, { className: props.className });
     },
   })),
 );
 
 function DynamicProjectIconFallback() {
-  return <FolderWithFilesIcon className="size-full text-inherit" />;
+  return <FolderIcon className="size-full text-inherit" />;
 }
 
 export type ProjectFaviconProject = Pick<
@@ -52,7 +51,7 @@ export function ProjectFavicon(input: {
     return (
       <ProjectFaviconFallback
         className={input.className}
-        icon={FolderWithFilesIcon}
+        icon={FolderIcon}
         emoji={project.projectIcon.emoji}
       />
     );
@@ -86,16 +85,10 @@ function AutomaticProjectFavicon(input: Parameters<typeof ProjectFavicon>[0]) {
     faviconPath: project.faviconPath,
   };
   const src = useAtomValue(projectFaviconUrlAtom(target));
-  const FallbackIcon = input.fallbackIcon ?? FolderWithFilesIcon;
+  const FallbackIcon = input.fallbackIcon ?? FolderIcon;
 
   if (!src || isProjectFaviconFallbackUrl(src)) {
-    return (
-      <ProjectFaviconFallback
-        className={input.className}
-        icon={FallbackIcon}
-        projectName={project.title}
-      />
-    );
+    return <ProjectFaviconFallback className={input.className} icon={FallbackIcon} />;
   }
 
   const cacheKey = getProjectFaviconResourceKey(
@@ -110,7 +103,6 @@ function AutomaticProjectFavicon(input: Parameters<typeof ProjectFavicon>[0]) {
       src={src}
       className={input.className}
       fallbackIcon={FallbackIcon}
-      fallbackProjectName={project.title}
       // An icon too large to cache inline loads from a signed URL that expires.
       onRemoteLoadError={() => refreshProjectFaviconUrl(target)}
     />
@@ -121,18 +113,11 @@ function ProjectFaviconFallback({
   className,
   icon: Icon,
   emoji,
-  projectName,
 }: {
   readonly className?: string | undefined;
   readonly icon: ComponentType<{ className?: string }>;
   readonly emoji?: string | undefined;
-  readonly projectName?: string | undefined;
 }) {
-  if (projectName && projectName.trim().length > 0) {
-    const identity = deriveProjectIdentity(projectName);
-    return <ProjectDotBadge color={identity.color} className={className} />;
-  }
-
   if (emoji) {
     return (
       <span
@@ -147,20 +132,18 @@ function ProjectFaviconFallback({
     );
   }
 
-  return <Icon className={cn("size-3.5 shrink-0 text-icon-muted", className)} />;
+  return <Icon aria-hidden className={cn("size-3.5 shrink-0 text-icon-muted", className)} />;
 }
 
 function ProjectFaviconImage({
   src,
   className,
   fallbackIcon: FallbackIcon,
-  fallbackProjectName,
   onRemoteLoadError,
 }: {
   readonly src: string;
   readonly className?: string | undefined;
   readonly fallbackIcon: ComponentType<{ className?: string }>;
-  readonly fallbackProjectName?: string | undefined;
   readonly onRemoteLoadError: () => void;
 }) {
   const [displayedSrc, setDisplayedSrc] = useState<string | null>(() =>
@@ -179,11 +162,7 @@ function ProjectFaviconImage({
   return (
     <>
       {displayedSrc === null ? (
-        <ProjectFaviconFallback
-          className={className}
-          icon={FallbackIcon}
-          projectName={fallbackProjectName}
-        />
+        <ProjectFaviconFallback className={className} icon={FallbackIcon} />
       ) : null}
       {displayedSrc ? (
         <img

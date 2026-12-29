@@ -64,10 +64,7 @@ function comparison(
         ? prefix + formatValue(delta, ko) + " " + (unit === "%" ? (ko ? "%p" : "pp") : unit)
         : null;
   return (
-    <p
-      data-trend={trend}
-      className="text-reading font-medium text-muted-foreground data-[trend=better]:text-success-foreground data-[trend=worse]:text-destructive-foreground"
-    >
+    <p data-trend={trend} className="text-reading font-medium text-muted-foreground">
       {ko ? "기준선 대비 잠정 변화" : "Change so far"} {amount && amount + " · "}
       {label}
     </p>
@@ -243,14 +240,26 @@ export function LiveMeasurements({
     return (
       <figure
         aria-label={ko ? "측정값 비교 차트" : "Measured comparison chart"}
-        className="grid gap-4"
+        className="grid gap-3.5"
       >
         {rows.map(({ label, value, step }) => {
-          const delta = (value / scale / width) * 100;
+          const pos = zero + (value / scale / width) * 100;
+          const start = Math.min(zero, pos);
+          const span = Math.abs(pos - zero);
           return (
-            <div key={label} className="grid gap-2">
+            <div key={label} className="grid gap-1.5">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                <span className="font-medium">{label}</span>
+                <span className="flex items-center gap-2 font-medium">
+                  <span
+                    aria-hidden
+                    className={
+                      step === 1
+                        ? "size-2 rounded-full bg-muted-foreground/75"
+                        : "size-2 rounded-xs bg-experiment"
+                    }
+                  />
+                  {label}
+                </span>
                 <span className="text-muted-foreground">
                   <strong className="text-page font-semibold text-foreground">
                     {formatValue(value, ko)}
@@ -258,17 +267,23 @@ export function LiveMeasurements({
                   {unit}
                 </span>
               </div>
-              <div aria-hidden className="relative h-2 rounded-full bg-muted-foreground/10">
-                <div
-                  className={`absolute inset-y-0 rounded-full ${step === 1 ? "bg-muted-foreground/60" : "bg-info"}`}
-                  style={{
-                    left: Math.min(zero, zero + delta) + "%",
-                    width: Math.abs(delta) + "%",
-                  }}
+              <div aria-hidden className="relative h-3">
+                <span className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-border/80" />
+                <span
+                  className={`absolute top-1/2 h-0.5 -translate-y-1/2 rounded-full ${step === 1 ? "bg-muted-foreground/55" : "bg-experiment"}`}
+                  style={{ left: start + "%", width: span + "%" }}
+                />
+                <span
+                  className={
+                    step === 1
+                      ? "absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-background bg-muted-foreground"
+                      : "absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-xs border-2 border-background bg-experiment"
+                  }
+                  style={{ left: pos + "%" }}
                 />
                 {low < 0 && (
                   <span
-                    className="absolute -inset-y-1 w-px bg-foreground/60"
+                    className="absolute inset-y-0 w-px bg-foreground/50"
                     style={{ left: zero + "%" }}
                   />
                 )}

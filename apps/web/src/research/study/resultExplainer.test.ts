@@ -3,14 +3,17 @@ import { describe, expect, it } from "vite-plus/test";
 import { explainStudyResult } from "./resultExplainer";
 
 function makeView(
-  overrides: Partial<StudyView["material"]> & { comparable?: boolean } = {},
+  overrides: Partial<StudyView["material"]> & {
+    comparable?: boolean;
+    assessment?: StudyView["assessment"];
+  } = {},
 ): StudyView {
   return {
     digest: "d",
     comparable: overrides.comparable ?? true,
-    assessment: "supported",
+    assessment: overrides.assessment ?? "supported",
     material: {
-      synthetic: false,
+      synthetic: overrides.synthetic ?? false,
       question: "배칭 효과가 있나요?",
       execution: overrides.execution ?? "completed",
       interpretation: "",
@@ -88,6 +91,60 @@ describe("explainStudyResult", () => {
       conditionLabel: "batch-8",
     });
     expect(out.guardrailSummary?.tone).toBe("success");
+    expect(out.reliability.detail).toContain("차이가 없다면 드문 결과예요");
+    expect(out.reliability.detail).not.toContain("우연일 가능성이 낮아요");
+  });
+
+  it("keeps synthetic or inconclusive results neutral and never claims improvement", () => {
+    const synthetic = explainStudyResult(makeView({ synthetic: true }), studyState, true);
+    expect(synthetic.headlineTone).toBe("neutral");
+    expect(synthetic.headline).not.toContain("좋아졌어요");
+
+    const inconclusive = explainStudyResult(
+      makeView({ assessment: "inconclusive" }),
+      studyState,
+      true,
+    );
+    expect(inconclusive.headlineTone).toBe("neutral");
+    expect(inconclusive.headline).not.toContain("좋아졌어요");
+  });
+
+  it("caps n < 5 significant differences as directional instead of high confidence", () => {
+    const smallN = makeView({
+      comparison: {
+        compatible: true,
+        explanation: "동일 시드",
+        baseline: {
+          condition: "baseline",
+          metric: "latency",
+          value: 140,
+          stdDev: 2,
+          sampleCount: 3,
+          samples: [138, 140, 142],
+          unit: "ms",
+          evaluator: "eval",
+          inputVersion: "v1",
+          codeVersion: "c1",
+          source: "s1",
+        },
+        condition: {
+          condition: "batch-8",
+          metric: "latency",
+          value: 98,
+          stdDev: 2,
+          sampleCount: 3,
+          samples: [96, 98, 100],
+          unit: "ms",
+          evaluator: "eval",
+          inputVersion: "v1",
+          codeVersion: "c2",
+          source: "s2",
+        },
+      },
+    });
+    const out = explainStudyResult(smallN, studyState, true);
+    expect(out.reliability.tone).toBe("neutral");
+    expect(out.reliability.label).toBe("방향성 참고");
   });
 
   it("warns about single-trial noise when only one sample was recorded", () => {

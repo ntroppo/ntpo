@@ -103,8 +103,8 @@ function QuotaMeter({ quota, ko }: { readonly quota: FleetQuotaRow; readonly ko:
 }
 
 const PHASE_FILL: Record<FleetWorkPhase, string> = {
-  experiment: "bg-info",
-  iterating: "bg-success",
+  experiment: "bg-experiment",
+  iterating: "bg-foreground/75",
   waiting: "bg-warning",
   reporting: "bg-muted-foreground",
 };

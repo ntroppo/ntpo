@@ -123,3 +123,27 @@ it("asks for a new URL only once when the new URL fails too", async () => {
     registry.dispose();
   }
 });
+
+it("renders a folder SVG fallback when no custom icon or favicon is available", async () => {
+  setup();
+  const registry = AtomRegistry.make();
+  const project: ProjectFaviconProject = {
+    environmentId: EnvironmentId.make("test"),
+    workspaceRoot: "/project",
+    title: "render",
+    faviconPath: null,
+    projectIcon: null,
+  };
+  try {
+    await using screen = await render(
+      <RegistryContext value={registry}>
+        <ProjectFavicon project={project} />
+      </RegistryContext>,
+    );
+    const svg = screen.container.querySelector("svg");
+    expect(svg).not.toBeNull();
+    expect(screen.container.querySelector("img")).toBeNull();
+  } finally {
+    registry.dispose();
+  }
+});

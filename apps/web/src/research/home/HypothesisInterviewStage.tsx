@@ -8,7 +8,7 @@ import type {
 } from "@ntpo/contracts";
 import type { AtomRegistry } from "effect/reactivity";
 import { type ReactNode, useRef, useState } from "react";
-import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, SparklesIcon } from "~/components/solar";
+import { ArrowLeftIcon, ArrowRightIcon, CheckIcon } from "~/components/solar";
 import { RingSpinner } from "~/components/micro/loading";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
@@ -493,8 +493,7 @@ export function HypothesisInterviewStage({
                 <div className="space-y-4">
                   <div className="space-y-1.5">
                     {question.focus.trim() && (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-sm font-medium text-secondary-ink">
-                        <SparklesIcon className="size-3" aria-hidden />
+                      <span className="inline-flex items-center rounded-md bg-muted px-2 py-0.5 text-sm font-medium text-secondary-ink">
                         {question.focus.trim()}
                       </span>
                     )}

@@ -89,7 +89,7 @@ export function renderReportTable(
         key={line}
         data-line={line}
         data-cited={line === cited}
-        className="border-b border-border last:border-0"
+        className="border-b border-border last:border-0 data-[cited=true]:border-s-2 data-[cited=true]:border-s-evidence-highlight data-[cited=true]:bg-evidence-highlight/14"
       >
         {cells.map(({ before, text, after }, column) => {
           const pos = offset + before.length;

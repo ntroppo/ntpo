@@ -203,31 +203,48 @@ export function explainStudyResult(
   const unitSuffix = pair.unit === "%" ? "%" : pair.unit ? ` ${pair.unit}` : "";
   const hasSafetyIssue = failedChecks.length > 0 || failedGuardrails.length > 0;
   const minSamples = Math.min(baseStats.sampleCount || 1, condStats.sampleCount || 1);
+  const assessed =
+    !view.material.synthetic &&
+    execution === "completed" &&
+    (view.assessment === "supported" || view.assessment === "contradicted") &&
+    passedChecks.length > 0 &&
+    passedChecks.length === checks.length;
 
   const headline = hasSafetyIssue
     ? ko
       ? `수치는 ${formatNum(pair.from)}${unitSuffix}에서 ${formatNum(pair.to)}${unitSuffix}로 변했지만, 검사 또는 보호 조건에 문제가 있어 바로 채택하기 어려워요.`
       : `The value moved from ${formatNum(pair.from)}${unitSuffix} to ${formatNum(pair.to)}${unitSuffix}, but a failed check or guardrail blocks adopting it yet.`
-    : trend === "better"
+    : view.material.synthetic
       ? ko
-        ? `${conditionName}에서 ${metricName} 지표가 기준선 ${formatNum(pair.from)}${unitSuffix}에서 ${formatNum(pair.to)}${unitSuffix}로 좋아졌어요.`
-        : `${conditionName} improved ${metricName} from ${formatNum(pair.from)}${unitSuffix} to ${formatNum(pair.to)}${unitSuffix}.`
-      : trend === "worse"
+        ? `데모용 합성 데이터에서 ${metricName} 지표가 ${formatNum(pair.from)}${unitSuffix}에서 ${formatNum(pair.to)}${unitSuffix}로 기록됐어요. 실제 실행으로 확인해 주세요.`
+        : `Synthetic demo data recorded ${metricName} moving from ${formatNum(pair.from)}${unitSuffix} to ${formatNum(pair.to)}${unitSuffix}. Run a real experiment to confirm.`
+      : !assessed
         ? ko
-          ? `${conditionName}에서 ${metricName} 지표가 기준선 ${formatNum(pair.from)}${unitSuffix}에서 ${formatNum(pair.to)}${unitSuffix}로 나빠졌어요.`
-          : `${conditionName} worsened ${metricName} from ${formatNum(pair.from)}${unitSuffix} to ${formatNum(pair.to)}${unitSuffix}.`
-        : ko
-          ? `${metricName} 지표는 기준선 ${formatNum(pair.from)}${unitSuffix}와 실험 ${formatNum(pair.to)}${unitSuffix} 사이에 뚜렷한 방향 차이가 없어요.`
-          : `${metricName} moved from ${formatNum(pair.from)}${unitSuffix} to ${formatNum(pair.to)}${unitSuffix} with no clear improvement direction.`;
+          ? `${metricName} 수치는 ${formatNum(pair.from)}${unitSuffix}에서 ${formatNum(pair.to)}${unitSuffix}로 움직였지만, 아직 가설을 확정하기 어려워요.`
+          : `${metricName} moved from ${formatNum(pair.from)}${unitSuffix} to ${formatNum(pair.to)}${unitSuffix}, but the study is still inconclusive.`
+        : trend === "better"
+          ? ko
+            ? `${conditionName}에서 ${metricName} 지표가 기준선 ${formatNum(pair.from)}${unitSuffix}에서 ${formatNum(pair.to)}${unitSuffix}로 좋아졌어요.`
+            : `${conditionName} improved ${metricName} from ${formatNum(pair.from)}${unitSuffix} to ${formatNum(pair.to)}${unitSuffix}.`
+          : trend === "worse"
+            ? ko
+              ? `${conditionName}에서 ${metricName} 지표가 기준선 ${formatNum(pair.from)}${unitSuffix}에서 ${formatNum(pair.to)}${unitSuffix}로 나빠졌어요.`
+              : `${conditionName} worsened ${metricName} from ${formatNum(pair.from)}${unitSuffix} to ${formatNum(pair.to)}${unitSuffix}.`
+            : ko
+              ? `${metricName} 지표는 기준선 ${formatNum(pair.from)}${unitSuffix}와 실험 ${formatNum(pair.to)}${unitSuffix} 사이에 뚜렷한 방향 차이가 없어요.`
+              : `${metricName} moved from ${formatNum(pair.from)}${unitSuffix} to ${formatNum(pair.to)}${unitSuffix} with no clear improvement direction.`;
 
   const headlineTone: ResultExplanation["headlineTone"] = hasSafetyIssue
     ? "destructive"
-    : trend === "better"
-      ? "success"
-      : trend === "worse"
-        ? "destructive"
-        : "info";
+    : !assessed
+      ? "neutral"
+      : trend === "better"
+        ? "success"
+        : trend === "worse"
+          ? "destructive"
+          : "info";
 
+  const minInferred = inference ? Math.min(inference.nBaseline, inference.nCondition) : 0;
   let reliability: ResultExplanation["reliability"];
   if (hasSafetyIssue) {
     reliability = {
@@ -237,15 +254,25 @@ export function explainStudyResult(
         ? "필수 검사나 보호 조건을 통과하지 못해 수치 개선을 근거로 삼기 어려워요."
         : "Failed checks or guardrails prevent relying on the raw metric change.",
     };
-  } else if (inference && inference.pValue < 0.05) {
+  } else if (inference && inference.pValue < 0.05 && minInferred >= 5) {
     const effect =
       inference.hedgesG !== null ? `, Hedges' g ${Math.abs(inference.hedgesG).toFixed(2)}` : "";
     reliability = {
       label: ko ? "통계적 신뢰 높음" : "High confidence",
       tone: "success",
       detail: ko
-        ? `반복 측정(n=${inference.nBaseline}/${inference.nCondition})에서 우연일 가능성이 낮아요 (${formatWelchP(inference.pValue)}${effect}).`
-        : `Repeated runs (n=${inference.nBaseline}/${inference.nCondition}) show a statistically clear difference (${formatWelchP(inference.pValue)}${effect}).`,
+        ? `반복 측정(n=${inference.nBaseline}/${inference.nCondition})에서 차이가 없다면 드문 결과예요 (${formatWelchP(inference.pValue)}${effect}).`
+        : `Repeated runs (n=${inference.nBaseline}/${inference.nCondition}) show a rare gap under no effect (${formatWelchP(inference.pValue)}${effect}).`,
+    };
+  } else if (inference && inference.pValue < 0.05) {
+    const effect =
+      inference.hedgesG !== null ? `, Hedges' g ${Math.abs(inference.hedgesG).toFixed(2)}` : "";
+    reliability = {
+      label: ko ? "방향성 참고" : "Directional",
+      tone: "neutral",
+      detail: ko
+        ? `표본 수(n=${inference.nBaseline}/${inference.nCondition})가 적어 방향만 참고할 수 있어요 (${formatWelchP(inference.pValue)}${effect}).`
+        : `Sample size (n=${inference.nBaseline}/${inference.nCondition}) is small, so treat this as directional (${formatWelchP(inference.pValue)}${effect}).`,
     };
   } else if (inference) {
     reliability = {
@@ -277,21 +304,25 @@ export function explainStudyResult(
     ? ko
       ? "실패한 검사나 보호 조건의 원인을 기록하고 수정 재실험으로 이어가 주세요."
       : "Record why the check or guardrail failed and revise before adopting."
-    : trend === "better" && inference && inference.pValue < 0.05
+    : !assessed
       ? ko
-        ? "아래 결정 흐름도에 ‘채택’ 이유를 남기거나, 다른 부하 조건에서 재현해 보세요."
-        : "Record a Keep decision in the flow below, or replicate under a different load."
-      : trend === "better"
+        ? "표본과 검증 조건을 보완해 실제 실행으로 다시 확인해 주세요."
+        : "Tighten the checks or repeat samples and confirm with a full run."
+      : trend === "better" && inference && inference.pValue < 0.05 && minInferred >= 5
         ? ko
-          ? "표본 수를 늘려 같은 개선이 반복되는지 확인한 뒤 채택 여부를 결정해 주세요."
-          : "Increase repeat samples to confirm the gain holds before locking it in."
-        : trend === "worse"
+          ? "아래 결정 흐름도에 ‘채택’ 이유를 남기거나, 다른 부하 조건에서 재현해 보세요."
+          : "Record a Keep decision in the flow below, or replicate under a different load."
+        : trend === "better"
           ? ko
-            ? "성능이 악화된 이유를 기록하고, 이전 기준선으로 돌아가거나 다른 가설로 분기해 주세요."
-            : "Note why this condition regressed, then revert or branch a new hypothesis."
-          : ko
-            ? "관찰 내용을 기록하고 조건 간 차이를 키운 후속 실험을 설계해 보세요."
-            : "Record your observation and design a follow-up with a stronger contrast.";
+            ? "표본 수를 늘려 같은 개선이 반복되는지 확인한 뒤 채택 여부를 결정해 주세요."
+            : "Increase repeat samples to confirm the gain holds before locking it in."
+          : trend === "worse"
+            ? ko
+              ? "성능이 악화된 이유를 기록하고, 이전 기준선으로 돌아가거나 다른 가설로 분기해 주세요."
+              : "Note why this condition regressed, then revert or branch a new hypothesis."
+            : ko
+              ? "관찰 내용을 기록하고 조건 간 차이를 키운 후속 실험을 설계해 보세요."
+              : "Record your observation and design a follow-up with a stronger contrast.";
 
   return { headline, headlineTone, reliability, guardrailSummary, decisionLink, nextGuidance };
 }

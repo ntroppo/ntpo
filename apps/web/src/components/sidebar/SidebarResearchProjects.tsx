@@ -351,11 +351,17 @@ export function SidebarResearchProjects(props: Props) {
                   aria-hidden
                   className={cn(
                     "size-4",
-                    active ? "text-info-foreground" : "text-sidebar-muted-foreground",
+                    active ? "text-experiment-foreground" : "text-sidebar-muted-foreground",
                   )}
                 />
               ) : (
-                <ProjectFavicon project={project} className="size-4" />
+                <ProjectFavicon
+                  project={project}
+                  className={cn(
+                    "size-4",
+                    active ? "text-experiment-foreground" : "text-sidebar-muted-foreground",
+                  )}
+                />
               )}
               <span className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
                 <span className="min-w-0 flex-1 truncate text-sm font-medium leading-5 text-sidebar-foreground">

@@ -51,6 +51,14 @@ html[data-desktop-client]:is(
     background: none;
   }
 
+  [data-workspace-frame] {
+    --workspace-corner: 0px;
+  }
+
+  [data-workspace-frame][data-sidebar-state="expanded"] > [data-slot="sidebar-inset"]::after {
+    box-shadow: none;
+  }
+
   :is(
     [data-native-material-band],
     :has(> [data-chat-column] > [data-chat-header]),

@@ -217,7 +217,7 @@ export function StudyComparison({
             key: "a-cond",
             label: ko ? "기준 연구 · 실험" : "Ref · condition",
             value: runA.conditionValue,
-            fillClass: "fill-info",
+            fillClass: "fill-experiment",
           },
           {
             key: "b-base",
@@ -229,7 +229,7 @@ export function StudyComparison({
             key: "b-cond",
             label: ko ? "비교 연구 · 실험" : "Comp · condition",
             value: runB.conditionValue,
-            fillClass: "fill-primary",
+            fillClass: "fill-experiment/45 stroke-experiment",
           },
         ] as const)
       : null;
