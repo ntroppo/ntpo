@@ -13,13 +13,21 @@ function normalizeForWorktreeMatch(value: string, caseFold: boolean): string {
   return caseFold ? normalized.toLowerCase() : normalized;
 }
 
+export function isPathWithinDirectory(
+  candidatePath: string,
+  directoryPath: string,
+  caseFold: boolean,
+): boolean {
+  const normalized = normalizeForWorktreeMatch(candidatePath, caseFold);
+  return normalized.startsWith(normalizeForWorktreeMatch(directoryPath, caseFold));
+}
+
 export function isNtpoManagedWorktree(
   candidatePath: string,
   worktreesDir: string,
   caseFold: boolean,
 ): boolean {
-  const normalized = normalizeForWorktreeMatch(candidatePath, caseFold);
-  return normalized.startsWith(normalizeForWorktreeMatch(worktreesDir, caseFold));
+  return isPathWithinDirectory(candidatePath, worktreesDir, caseFold);
 }
 
 export function makeExcludedProjectPath(
@@ -31,24 +39,25 @@ export function makeExcludedProjectPath(
   worktrees: string,
   realWorktrees: string,
   fold: boolean,
-  options?: { readonly excludeHome?: boolean },
+  options?: { readonly excludeHome?: boolean; readonly realHome?: string },
 ) {
   const excludeHome = options?.excludeHome ?? true;
+  const homes = excludeHome
+    ? [...new Set([home, ...(options?.realHome ? [options.realHome] : [])])]
+    : [];
   const roots = new Set(
-    [...(excludeHome ? [home] : []), tmp, "/tmp", "/private/tmp"].map((p) =>
+    [...homes, tmp, "/tmp", "/private/tmp"].map((p) =>
       normalizeProjectPathForComparison(path.resolve(p)),
     ),
   );
   const ancestors = [
-    ...(excludeHome ? [path.join(home, "Downloads"), path.join(home, "Documents", "Codex")] : []),
+    ...homes.flatMap((dir) => [path.join(dir, "Downloads"), path.join(dir, "Documents", "Codex")]),
     base,
     realBase,
   ];
   return (candidate: string) =>
     roots.has(normalizeProjectPathForComparison(candidate)) ||
-    ancestors.some((p) =>
-      normalizeForWorktreeMatch(candidate, fold).startsWith(normalizeForWorktreeMatch(p, fold)),
-    ) ||
+    ancestors.some((p) => isPathWithinDirectory(candidate, p, fold)) ||
     isNtpoManagedWorktree(candidate, worktrees, fold) ||
     isNtpoManagedWorktree(candidate, realWorktrees, fold);
 }
@@ -62,6 +71,7 @@ export function makeExcludedProjectPaths(
   worktrees: string,
   realWorktrees: string,
   fold: boolean,
+  realHome?: string,
 ) {
   return {
     isExcludedProjectPath: makeExcludedProjectPath(
@@ -73,6 +83,7 @@ export function makeExcludedProjectPaths(
       worktrees,
       realWorktrees,
       fold,
+      realHome ? { realHome } : undefined,
     ),
     isExplicitImportExcludedPath: makeExcludedProjectPath(
       path,

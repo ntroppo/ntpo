@@ -180,13 +180,24 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
       tasks.some((task) => task.group === "action" && onHome(task)),
   });
 
+  const registry = useContext(RegistryContext);
   const createChat = startInChat(createThread);
   const { scratchEnvironmentId, openScratchProject } = useScratchProject();
   const primary = usePrimaryEnvironmentId();
-  const scratch = scratchEnvironmentId(primary);
+  const scratchRaw = scratchEnvironmentId(primary);
+  const [resolvedScratch, setResolvedScratch] = useState<{
+    readonly primary: typeof primary;
+    readonly id: typeof scratchRaw;
+  }>({ primary, id: scratchRaw });
+  if (resolvedScratch.primary !== primary) {
+    setResolvedScratch({ primary, id: scratchRaw });
+  } else if (scratchRaw !== null && resolvedScratch.id !== scratchRaw) {
+    setResolvedScratch({ primary, id: scratchRaw });
+  }
+  const scratch = scratchRaw ?? (resolvedScratch.primary === primary ? resolvedScratch.id : null);
   const [selection, setSelection] = useAtom(projectDraft);
   const [remembered] = useState(lastTarget);
-  const scratchKey = "scratch:" + scratch;
+  const scratchKey = scratch ? "scratch:" + scratch : "";
   const restored =
     remembered && projects.some((p) => key(p) === remembered)
       ? remembered
@@ -219,6 +230,30 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
   const TargetIcon = target?.icon ?? FolderIcon;
   const addProject = () => openCommandPalette({ open: "add-project" });
   const targetKey = selected === "scratch" ? scratchKey : selected;
+  const [lastTargetKey, setLastTargetKey] = useState(targetKey);
+  if (targetKey !== lastTargetKey) {
+    setLastTargetKey(targetKey);
+    if (lastTargetKey === "" && targetKey !== "") {
+      const unresolvedAtom = questionDraft("");
+      const unresolved = registry.get(unresolvedAtom);
+      const hasUnresolvedDraft =
+        unresolved.guided !== emptyQuestion.guided ||
+        unresolved.question !== emptyQuestion.question ||
+        unresolved.reviewProject !== emptyQuestion.reviewProject;
+      if (hasUnresolvedDraft) {
+        const nextAtom = questionDraft(targetKey);
+        const nextDraft = registry.get(nextAtom);
+        const nextIsEmpty =
+          nextDraft.guided === emptyQuestion.guided &&
+          nextDraft.question === emptyQuestion.question &&
+          nextDraft.reviewProject === emptyQuestion.reviewProject;
+        if (nextIsEmpty) {
+          registry.set(nextAtom, unresolved);
+        }
+        registry.set(unresolvedAtom, emptyQuestion);
+      }
+    }
+  }
   const [draftQuestion, setQuestion] = useAtom(questionDraft(targetKey));
   const failedDraft = useAtomValue(draftFailed(questionKey(targetKey)));
   const { question, reviewProject, guided } = draftQuestion;
@@ -262,7 +297,6 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
     await navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
     return true;
   };
-  const registry = useContext(RegistryContext);
   const interview = useHypothesisInterview(registry, locale);
   const prepareStudy = (scope: string, hypothesis = "") => {
     const atom = studyDraft(scope);

@@ -16,6 +16,7 @@ import {
   sampleStudy,
   type Metric,
 } from "./index.ts";
+import { convert } from "./metricMath.ts";
 import { redact, exportPlan } from "./handoff.ts";
 const m = (value: number, unit = "ms"): Metric => ({
   value,
@@ -134,4 +135,8 @@ it("masks quoted JSON credential values including spaces", () => {
   expect(redact('{"password":"example value","api_key":"other value"}').body).not.toContain(
     "value",
   );
+});
+
+it("rejects whitespace-only unit conversion", () => {
+  expect(convert(5, " ", " ")).toBeNull();
 });

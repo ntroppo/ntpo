@@ -140,6 +140,17 @@ export const isComputeProgram = (program: string) =>
   SCHEDULER_COMMAND.test(program) || EXPERIMENT_COMMAND.test(program);
 
 /** Null when a pane is idle, over, or runs neither an agent nor an experiment. */
+export interface FleetGpuOptions {
+  readonly hasGpuMetrics: boolean;
+  readonly hasActiveGpu: boolean;
+}
+
+export function gpuOptionsForHostMetrics(metrics: HostStatusMetrics | undefined): FleetGpuOptions {
+  const gpus = metrics?.gpus ?? [];
+  const hasActiveGpu = gpus.some((gpu) => gpu.utilizationPct >= ACTIVE_GPU_PERCENT);
+  return { hasGpuMetrics: gpus.length > 0, hasActiveGpu };
+}
+
 export function paneWorkPhase(
   pane: DesktopTmuxPane,
   options?: { readonly hasGpuMetrics?: boolean; readonly hasActiveGpu?: boolean },
@@ -352,7 +363,7 @@ export function buildFleetTopology(input: {
         gpu.utilizationPct >= ACTIVE_GPU_PERCENT ? [gpu.index ?? position] : [],
       ),
     );
-    const gpuOptions = { hasGpuMetrics: gpus.length > 0, hasActiveGpu: activeGpus.size > 0 };
+    const gpuOptions = gpuOptionsForHostMetrics(input.hostMetricsByMachineId?.get(host.id));
     const items = [
       ...host.experiments.map(experimentItem),
       ...host.threads.map(threadItem),

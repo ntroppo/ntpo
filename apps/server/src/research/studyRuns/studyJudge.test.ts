@@ -614,3 +614,58 @@ it("rejects a unit conversion that leaves the finite number range", () => {
   );
   assert.equal(here.evaluation.assessment, "inconclusive");
 });
+
+it("enforces case-sensitive unknown units, parses µs/μs stdout, converts uniform multi-sample units, and fails incompatible followUp units", () => {
+  const withStdout = (baseOut: string, condOut: string, followOut?: string) =>
+    [
+      "present",
+      "alive 1",
+      "judged",
+      "exit 1 0 10 40",
+      "out 1 " + b64(baseOut),
+      "exit 2 0 10 40",
+      "out 2 " + b64(condOut),
+      ...(followOut === undefined ? [] : ["exit 3 0 10 40", "out 3 " + b64(followOut)]),
+      "end",
+    ].join("\n") + "\n";
+
+  const caseMismatch = judgeBoth(
+    { ...input("en", false), facts: { ...input("en", false).facts, metricUnit: "MB" } },
+    withStdout("median_ms=100 MB\n", "median_ms=800 Mb\n"),
+  );
+  assert.equal(
+    caseMismatch.evaluation.checks.find((check) => check.name === "units_comparable")?.status,
+    "failed",
+  );
+  assert.equal(caseMismatch.evaluation.assessment, "inconclusive");
+
+  const microSign = judgeBoth(
+    input("en", false),
+    withStdout("median_ms=500 µs\n", "median_ms=400 μs\n"),
+  );
+  assert.equal(microSign.evaluation.baseline, 500);
+  assert.equal(microSign.evaluation.baselineUnit, "µs");
+  assert.equal(microSign.evaluation.condition, 400);
+  assert.equal(microSign.evaluation.assessment, "supported");
+
+  const badFollowUp = judgeBoth(
+    input("en", true),
+    withStdout("median_ms=12 ms\n", "median_ms=9 ms\n", "median_ms=85 %\n"),
+  );
+  assert.isNull(badFollowUp.evaluation.followUp);
+  assert.equal(
+    badFollowUp.evaluation.checks.find((check) => check.name === "follow_up_metric")?.status,
+    "failed",
+  );
+
+  const uniformRequest = {
+    ...input("en", false),
+    facts: { ...input("en", false).facts, metricUnit: "ms", samples: 2 },
+  };
+  const uniformLines = statuses.multiSampleJson.map((line) =>
+    line.startsWith("samples 1 ") ? "samples 1 " + b64("median_ms=1.2 s\nmedian_ms=1.4 s\n") : line,
+  );
+  const uniform = judgeBoth(uniformRequest, uniformLines.join("\n") + "\n");
+  assert.closeTo(uniform.evaluation.baseline ?? 0, 1300, 1e-9);
+  assert.equal(uniform.evaluation.baselineUnit, "ms");
+});

@@ -33,7 +33,7 @@ const app = await _electron.launch({
 try {
   const shell = await app.firstWindow();
   await shell.waitForURL(/^ntpo(?:-dev)?:\/\/app/u, { timeout: 25000 });
-  shell.setDefaultTimeout(12000);
+  shell.setDefaultTimeout(20000);
   await reviewViewport(shell);
   const capture = async (name) => {
     if (!process.env.REVIEW_CAPTURES) return;

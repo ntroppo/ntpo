@@ -158,6 +158,7 @@ it("shows project studies, filters conversations and opens the report on its own
 });
 it("keeps a scratch question local when switching to a project on another machine", async () => {
   using _locale = researchLocaleScope("ko");
+  await page.viewport(1280, 720);
   setup();
   await using screen = await render(
     <SidebarProvider>
@@ -165,7 +166,7 @@ it("keeps a scratch question local when switching to a project on another machin
       <ResearchHome onDefaultChat={() => {}} />
     </SidebarProvider>,
   );
-  const question = screen.getByRole("textbox", { name: "무엇을 도와드릴까요?" });
+  const question = screen.getByRole("textbox", { name: "무엇이 궁금하세요?" });
   await question.fill("기존 질문");
   expect(state.read).toHaveBeenCalledTimes(projects.length);
   await screen.getByRole("button", { name: "응답 시간 · 새 작업" }).click();

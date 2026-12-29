@@ -146,13 +146,13 @@ export function FirstRunGate({
   }, [decision, hydrated, onboardingCompletedAt, persistCompletion]);
 
   useEffect(() => {
-    if (!enabled || decision !== "pending" || !hydrated) return;
+    if (!enabled || decision !== "pending") return;
     const timer = window.setTimeout(
       () => setGateState((state) => transitionFirstRunGateState(state, { type: "timeout" })),
       FIRST_RUN_DECISION_TIMEOUT_MS,
     );
     return () => window.clearTimeout(timer);
-  }, [decision, enabled, hydrated]);
+  }, [decision, enabled]);
 
   const wizardOwnsRoute = isLaunchLanding(pathname);
   useEffect(() => {

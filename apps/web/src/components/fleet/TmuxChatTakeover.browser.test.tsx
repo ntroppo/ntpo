@@ -420,6 +420,44 @@ it("names the close action as a panel when the tmux session is split", async () 
   await expect.element(dialog.getByRole("button", { name: "이 tmux 패널 닫기" })).toBeVisible();
 });
 
+it("handles dead panes, approval transitions, and busy errors accurately during close re-check", async () => {
+  await page.viewport(900, 600);
+  const { ui, bridge, takeOver } = setupCard({ threads: [thread("one", 20)] });
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(ui);
+
+  await takeOver(screen);
+  let dialog = page.getByRole("dialog", { name: "이제 tmux 없이도 대화가 유지돼요" });
+  bridge.readTmux.mockResolvedValueOnce({ kind: "error", code: "busy" });
+  await dialog.getByRole("button", { name: "tmux 창 닫기" }).click();
+  await expect
+    .element(dialog.getByText("tmux 상태를 조회하는 중이에요. 잠시 후 다시 시도해 주세요."))
+    .toBeVisible();
+  expect(bridge.closeTmuxPane).not.toHaveBeenCalled();
+
+  bridge.readTmux.mockResolvedValueOnce({
+    kind: "list",
+    panes: [{ ...review, agentState: "needs_approval" }],
+  });
+  await dialog.getByRole("button", { name: "tmux 창 닫기" }).click();
+  await expect
+    .element(page.getByRole("dialog", { name: "tmux에서 승인을 기다리고 있어요" }))
+    .toBeVisible();
+  await expect
+    .element(page.getByText("tmux에서 승인을 기다리고 있어 창을 닫지 않았어요."))
+    .toBeVisible();
+  expect(bridge.closeTmuxPane).not.toHaveBeenCalled();
+  await page.getByRole("button", { name: "채팅 계속하기" }).click();
+
+  await screen.getByRole("button", { name: "review 채팅으로 이어받기" }).click();
+  dialog = page.getByRole("dialog", { name: "이제 tmux 없이도 대화가 유지돼요" });
+  bridge.readTmux.mockResolvedValueOnce({ kind: "list", panes: [{ ...review, dead: true }] });
+  await dialog.getByRole("button", { name: "tmux 창 닫기" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect.element(page.getByText("이미 종료된 tmux 창이에요")).toBeVisible();
+  expect(bridge.closeTmuxPane).not.toHaveBeenCalled();
+});
+
 it("continues the one conversation this import added among older ones", async () => {
   const known = [thread("a", 20), thread("b", 21)];
   const { ui, bridge, takeOver } = setupCard({ threads: known });

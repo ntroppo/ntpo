@@ -50,8 +50,6 @@ import {
   RefreshCwIcon,
 } from "../solar";
 import { ProjectFavicon } from "../ProjectFavicon";
-import { ProjectDotBadge } from "../ProjectMonogram";
-import { deriveProjectIdentity } from "../../projectIdentity";
 import { Button } from "../ui/button";
 import { useSidebar } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -68,6 +66,7 @@ type Props =
       scope: readonly string[];
       onScope: (keys: readonly string[]) => void;
       onAdd: () => void;
+      onProjectSettings?: ((project: EnvironmentProject) => void) | undefined;
       /** Picks which projects the lists below show. */
       filter?: ReactNode;
     };
@@ -355,13 +354,8 @@ export function SidebarResearchProjects(props: Props) {
                     active ? "text-info-foreground" : "text-sidebar-muted-foreground",
                   )}
                 />
-              ) : project.projectIcon ? (
-                <ProjectFavicon project={project} className="size-4" />
               ) : (
-                <ProjectDotBadge
-                  color={deriveProjectIdentity(project.title).color}
-                  className="size-4"
-                />
+                <ProjectFavicon project={project} className="size-4" />
               )}
               <span className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
                 <span className="min-w-0 flex-1 truncate text-sm font-medium leading-5 text-sidebar-foreground">
@@ -422,6 +416,13 @@ export function SidebarResearchProjects(props: Props) {
                   !project.isScratch &&
                     !!project.workspaceRoot &&
                     copyAction(ko ? "폴더 경로 복사" : "Copy folder path", project.workspaceRoot),
+                  !project.isScratch &&
+                    !props.studiesOnly &&
+                    props.onProjectSettings !== undefined && {
+                      label: ko ? "프로젝트 설정" : "Project settings",
+                      icon: "settings",
+                      run: () => props.onProjectSettings?.(project),
+                    },
                   !project.isScratch && {
                     label: ko ? "프로젝트 삭제" : "Delete project",
                     icon: "trash",

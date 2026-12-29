@@ -24,7 +24,7 @@ import { environmentThreadShells } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import { useDeviceActions } from "./deviceTasks";
+import { readablePanes, useDeviceTasks } from "./deviceTasks";
 import {
   buildSshHandoffPrompt,
   listResumedThreadCandidates,
@@ -62,7 +62,7 @@ export function useResumeTmuxInChat({
 }) {
   const navigate = useNavigate();
   const { openServerChat } = useOpenServerChat();
-  const { livePanes } = useDeviceActions();
+  const { devices } = useDeviceTasks();
   const primary = usePrimaryEnvironmentId();
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
   const importThreads = useAtomCommand(agentSessionImport, { reportFailure: false });
@@ -107,7 +107,7 @@ export function useResumeTmuxInChat({
     void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
     const siblingCount =
       sshAlias !== null
-        ? (livePanes(sshAlias) ?? []).filter(
+        ? (readablePanes(devices.get(sshAlias)) ?? []).filter(
             (candidate) =>
               !candidate.dead && !candidate.jobState && candidate.session === pane.session,
           ).length

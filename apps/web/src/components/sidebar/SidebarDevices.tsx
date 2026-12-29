@@ -60,6 +60,12 @@ export function SidebarDevices({ onNavigate }: { onNavigate?: () => void }) {
       else next.add(key);
       return next;
     });
+  const anyExpandable = devices.some(({ aliases }) => {
+    const alias = aliases[0];
+    const snapshot = alias ? tasks.devices.get(alias) : undefined;
+    const panes = snapshot && "panes" in snapshot ? snapshot.panes : [];
+    return !!alias && panes.some((pane) => paneNeedsAttention(pane) || paneIsWorking(pane));
+  });
   const title = ko ? "기기" : "Devices";
   const DockChevron = dockOpen ? ChevronDownIcon : ChevronRightIcon;
   return (
@@ -68,26 +74,30 @@ export function SidebarDevices({ onNavigate }: { onNavigate?: () => void }) {
       className="mx-2 mt-2 min-w-0 border-t border-sidebar-border/70 pt-2 pb-1"
     >
       <div className="flex items-center justify-between gap-1 pr-1">
-        <button
-          type="button"
-          aria-expanded={dockOpen}
-          onClick={() => setDockOpen((open) => !open)}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-left text-xs font-medium text-sidebar-muted-foreground outline-hidden hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        >
-          <DockChevron aria-hidden className="size-3.5 shrink-0" />
-          <span className="truncate">{title}</span>
-          {devices.length > 0 ? (
+        {devices.length > 0 ? (
+          <button
+            type="button"
+            aria-expanded={dockOpen}
+            onClick={() => setDockOpen((open) => !open)}
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-left text-xs font-medium text-sidebar-muted-foreground outline-hidden hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            <DockChevron aria-hidden className="size-3.5 shrink-0" />
+            <span className="truncate">{title}</span>
             <span className="tabular-nums text-sidebar-muted-foreground/80">{devices.length}</span>
-          ) : null}
-          {totalRunning > 0 ? (
-            <span className="ml-auto shrink-0 tabular-nums text-info-foreground/90">
-              {ko ? `실행 ${totalRunning}` : `Running ${totalRunning}`}
-            </span>
-          ) : null}
-        </button>
+            {totalRunning > 0 ? (
+              <span className="ml-auto shrink-0 tabular-nums text-info-foreground/90">
+                {ko ? `실행 ${totalRunning}` : `Running ${totalRunning}`}
+              </span>
+            ) : null}
+          </button>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center gap-1 px-2 py-1 text-xs font-medium text-sidebar-muted-foreground">
+            <span className="truncate">{title}</span>
+          </div>
+        )}
         {enabled ? <RegisterDevices ko={ko} saved={saved} /> : null}
       </div>
-      {dockOpen ? (
+      {dockOpen && devices.length > 0 ? (
         <ul className="mt-0.5 space-y-0.5">
           {devices.map(({ key, label, machine, aliases }) => {
             const alias = aliases[0];
@@ -139,6 +149,7 @@ export function SidebarDevices({ onNavigate }: { onNavigate?: () => void }) {
                 <div className="group/device relative flex items-center">
                   {hasExpandableTasks ? (
                     <SidebarTool
+                      aria-expanded={isExpanded}
                       label={
                         isExpanded
                           ? ko
@@ -152,6 +163,8 @@ export function SidebarDevices({ onNavigate }: { onNavigate?: () => void }) {
                     >
                       <RowChevron aria-hidden className="size-3.5" />
                     </SidebarTool>
+                  ) : anyExpandable ? (
+                    <span aria-hidden className="size-6 shrink-0" />
                   ) : null}
                   <Link
                     to="/fleet"

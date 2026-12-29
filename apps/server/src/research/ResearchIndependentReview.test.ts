@@ -78,6 +78,8 @@ const packetInput = {
   protocolItems: [
     { checkId: "citations", status: "NO_COVERAGE", summary: "No citations to check." },
     { checkId: "spread", status: "WARN", summary: "Wide spread." },
+    { checkId: "reagg", status: "FAIL", summary: "Arithmetic mismatch." },
+    { checkId: "grim", status: "ERROR", summary: "Non-finite input." },
     { checkId: "recalculation", status: "PASS", summary: "PASSED-ITEM" },
   ],
 };
@@ -111,7 +113,7 @@ it("shows a blind reviewer the raw evidence and open flags but no author conclus
   assert.deepStrictEqual(packet.allowedSourceIds, ["ev-baseline", "ev-condition"]);
   assert.deepStrictEqual(
     packet.packetData.protocolItems.map((item) => item.checkId),
-    ["citations", "spread"],
+    ["citations", "spread", "reagg", "grim"],
   );
   assert.equal(packet.packetData.comparison.condition?.value, 9);
   assert.include(packet.prompt, "stdout: median_ms=9");

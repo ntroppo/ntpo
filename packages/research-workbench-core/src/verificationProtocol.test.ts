@@ -255,3 +255,19 @@ it("keeps coverage gaps visible and counts only completed checks across all six 
     "needs_review",
   ]);
 });
+
+it("normalizes traversal segments and matches protected path boundaries", () => {
+  expect(
+    verifyProtectedPaths({
+      checkId: "protected-traversal",
+      changedFiles: ["src/../tests/eval.py"],
+    }).status,
+  ).toBe("FAIL");
+  expect(
+    verifyProtectedPaths({
+      checkId: "protected-boundary",
+      changedFiles: ["tests_helper.ts"],
+      protectedPrefixes: ["tests"],
+    }).status,
+  ).toBe("PASS");
+});

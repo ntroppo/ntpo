@@ -70,6 +70,7 @@ export function ghCandidates(env: NodeJS.ProcessEnv = process.env): string[] {
 const notInstalled = "GitHub CLI is not installed. Install it from cli.github.com, then sign in.";
 const networkUnavailable = "Check your internet connection and try again.";
 const authFailed = "Check GitHub CLI access to ntroppo/ntpo with gh auth login on github.com.";
+const responseReadFailed = "Could not read the GitHub release response.";
 const NETWORK_ERROR_CODES = new Set([
   "ETIMEDOUT",
   "ENOTFOUND",
@@ -80,7 +81,7 @@ const NETWORK_ERROR_CODES = new Set([
   "EAI_AGAIN",
 ]);
 const NETWORK_STDERR_PATTERN =
-  /error connecting to|no such host|dial tcp|connectex|unreachable network|unreachable host|network is unreachable|no route to host|could not resolve|connection refused|connection reset|timed out|i\/o timeout|tls handshake timeout|temporary failure in name resolution|wsarecv|wsasend|getaddrinfo|err_internet_disconnected|err_name_not_resolved/iu;
+  /error connecting to|no such host|dial tcp|connectex|unreachable network|unreachable host|network is unreachable|no route to host|could not resolve|connection refused|connection reset|timed out|i\/o timeout|tls handshake timeout|temporary failure in name resolution|wsarecv|wsasend|getaddrinfo|err_internet_disconnected|err_name_not_resolved|unexpected eof|http2: client connection lost|http2: response body closed|context deadline exceeded|client\.timeout exceeded|use of closed network connection|proxyconnect/iu;
 
 export function classifyGhFailure(error: {
   readonly code?: string | number | undefined;
@@ -88,6 +89,7 @@ export function classifyGhFailure(error: {
   readonly stderr?: string | Buffer | undefined;
 }): string {
   if (error.code === "ENOENT") return notInstalled;
+  if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return responseReadFailed;
   if (
     error.killed === true ||
     (typeof error.code === "string" && NETWORK_ERROR_CODES.has(error.code))
@@ -114,6 +116,7 @@ async function gh(args: string[], download = false) {
     cwd: NodePath.win32.dirname(file),
     windowsHide: true,
     timeout: download ? 1800000 : 35000,
+    maxBuffer: 16 * 1024 * 1024,
     env: {
       ...process.env,
       GH_HOST: "github.com",

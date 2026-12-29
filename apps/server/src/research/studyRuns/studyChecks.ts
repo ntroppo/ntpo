@@ -151,7 +151,7 @@ export const studyChecksKit = (
     const names =
       metricKey === "metric" ? "metric" : "metric|" + metricKey.replace(/[.-]/gu, "\\$&");
     const pattern = new RegExp(
-      "^\\s*(?:" + names + ")\\s*[=:]\\s*" + NUMBER + "(?:\\s+([A-Za-z%/_-]+))?\\s*$",
+      "^\\s*(?:" + names + ")\\s*[=:]\\s*" + NUMBER + "(?:\\s+([A-Za-z\\u00b5\\u03bc%/_-]+))?\\s*$",
       "gmu",
     );
     let value: number | null = null;
@@ -202,6 +202,7 @@ export const studyChecksKit = (
         return invalid;
       const collected: number[] = [];
       let usedJson = false;
+      let batchUnit: string | null = null;
       for (const raw of lines) {
         const line = raw.trim();
         if (!line) return invalid;
@@ -210,14 +211,18 @@ export const studyChecksKit = (
           const hit = json
             ? extractJsonEntry(JSON.parse(line), metricKey)
             : parseTextMetric(line, metricKey);
-          if (
-            !hit ||
-            hit.value === null ||
-            (hit.unit && hit.unit.trim().toLowerCase() !== facts.metricUnit.trim().toLowerCase())
-          )
-            return invalid;
+          if (!hit || hit.value === null) return invalid;
+          const unit = (hit.unit ?? facts.metricUnit).trim();
+          const unitKey = UNIT_SCALE.has(unit.toLowerCase()) ? unit.toLowerCase() : unit;
+          if (batchUnit === null) batchUnit = unitKey;
+          else if (batchUnit !== unitKey) return invalid;
+          const rawSamples = hit.samples.length ? hit.samples : [hit.value];
+          const convertedSamples = rawSamples.flatMap(
+            (sample) => convertUnit(sample, unit, facts.metricUnit) ?? [],
+          );
+          if (convertedSamples.length !== rawSamples.length) return invalid;
           usedJson = usedJson || json;
-          collected.push(...(hit.samples.length ? hit.samples : [hit.value]));
+          collected.push(...convertedSamples);
         } catch {
           return invalid;
         }
@@ -287,12 +292,16 @@ export const studyChecksKit = (
     )?.cpuMs ?? 0;
 
   const convertUnit = (value: number, from: string, to: string): number | null => {
-    const source = from.trim().toLowerCase();
-    const target = to.trim().toLowerCase();
-    if (source === target) return value;
-    const a = UNIT_SCALE.get(source);
-    const b = UNIT_SCALE.get(target);
-    return a && b && a.kind === b.kind ? finiteOrNull((value * a.factor) / b.factor) : null;
+    const trimmedFrom = from.trim();
+    const trimmedTo = to.trim();
+    if (!trimmedFrom || !trimmedTo) return null;
+    if (trimmedFrom === trimmedTo) return finiteOrNull(value);
+    const a = UNIT_SCALE.get(trimmedFrom.toLowerCase());
+    const b = UNIT_SCALE.get(trimmedTo.toLowerCase());
+    if (!a || !b || a.kind !== b.kind) return null;
+    return finiteOrNull(
+      a.factor > b.factor ? value * (a.factor / b.factor) : value / (b.factor / a.factor),
+    );
   };
 
   // Null means the two units measure different things. Unlisted units keep their own label.
@@ -305,7 +314,7 @@ export const studyChecksKit = (
       value === null ? null : convertUnit(value, from, to);
     const value = convert(stats.value);
     if (value === null) return null;
-    if (from === to || !UNIT_SCALE.has(from.trim().toLowerCase())) return stats;
+    if (from.trim() === to.trim() || !UNIT_SCALE.has(from.trim().toLowerCase())) return stats;
     const samples = stats.samples.flatMap((sample) => convert(sample) ?? []);
     if (samples.length !== stats.samples.length) return null;
     return { ...stats, value, unit: to, samples, stdDev: convert(stats.stdDev) };
@@ -355,11 +364,12 @@ export const studyChecksKit = (
     const followUp =
       followUpStats.value === null
         ? null
-        : (convertUnit(
+        : convertUnit(
             followUpStats.value,
             followUpStats.unit ?? facts.metricUnit,
             unitsMatch ? baselineUnit : facts.metricUnit,
-          ) ?? followUpStats.value);
+          );
+    const followUpMismatch = followUpStats.value !== null && followUp === null;
     const spent = lastCpu(status);
     const overrun =
       status.overrunAt !== null || (facts.budgetUnit === "cpu_ms" && spent > facts.reserved);
@@ -396,7 +406,7 @@ export const studyChecksKit = (
         status:
           followUp !== null
             ? "passed"
-            : step && step.code !== null && step.code !== 0
+            : followUpMismatch || (step && step.code !== null && step.code !== 0)
               ? "failed"
               : "missing",
         source: "ev-followup",

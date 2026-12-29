@@ -1,7 +1,9 @@
-import type { DesktopTmuxPane } from "@ntpo/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import type { DesktopTmuxPane, EnvironmentId, ServerProvider } from "@ntpo/contracts";
 import { useState, type ReactNode } from "react";
 
 import type { QuickChatDriver } from "~/hooks/useOpenServerChat";
+import { serverEnvironment } from "~/state/server";
 import { AGENT_OPTIONS, serverChatLabel } from "../quickChatAgents";
 import { ChevronDownIcon, EllipsisIcon, PlusIcon, TerminalIcon } from "../solar";
 import { Button } from "../ui/button";
@@ -14,7 +16,7 @@ import { FleetThreadList } from "./FleetThreadList";
 import { FleetTmux } from "./FleetTmux";
 import type { FleetConnectionState } from "./fleetConnection";
 import { serverConnection } from "./fleetServerList";
-import { fleetPhaseSummary, type FleetWorkPhase } from "./fleetTopologyModel";
+import { fleetPhaseSummary, type FleetGpuOptions, type FleetWorkPhase } from "./fleetTopologyModel";
 import type { ExperimentHost } from "./groupFleetExperiments";
 import { ObservationPin, useObservationPin } from "./ObservationPin";
 import { TmuxTakeoverChoice } from "./TmuxTakeoverChoice";
@@ -35,7 +37,7 @@ const connectionNames: Record<FleetConnectionState, readonly [string, string]> =
 
 const QUICK_CHAT_STORAGE_KEY_PREFIX = "ntpo.fleet.lastQuickChatDriver.";
 
-function readLastQuickChatDriver(serverId: string): QuickChatDriver {
+function readLastQuickChatDriver(serverId: string): QuickChatDriver | null {
   try {
     const saved = window.localStorage.getItem(`${QUICK_CHAT_STORAGE_KEY_PREFIX}${serverId}`);
     const match = AGENT_OPTIONS.find((option) => option.driver === saved);
@@ -43,7 +45,27 @@ function readLastQuickChatDriver(serverId: string): QuickChatDriver {
   } catch {
     // Ignore storage access errors and fall back to the default agent.
   }
-  return "antigravity";
+  return null;
+}
+
+function resolveDefaultQuickChatDriver(
+  saved: QuickChatDriver | null,
+  providers: ReadonlyArray<ServerProvider> | null | undefined,
+): QuickChatDriver {
+  if (!providers || providers.length === 0) return saved ?? "antigravity";
+  const isEnabled = (driver: QuickChatDriver) =>
+    providers.some((provider) => provider.driver === driver && provider.enabled);
+  const isReady = (driver: QuickChatDriver) =>
+    providers.some(
+      (provider) => provider.driver === driver && provider.enabled && provider.status === "ready",
+    );
+  if (saved !== null && isEnabled(saved)) return saved;
+  return (
+    AGENT_OPTIONS.find((option) => isReady(option.driver))?.driver ??
+    AGENT_OPTIONS.find((option) => isEnabled(option.driver))?.driver ??
+    saved ??
+    "antigravity"
+  );
 }
 
 function writeLastQuickChatDriver(serverId: string, driver: QuickChatDriver): void {
@@ -52,6 +74,90 @@ function writeLastQuickChatDriver(serverId: string, driver: QuickChatDriver): vo
   } catch {
     // Ignore storage access errors.
   }
+}
+
+function ServerQuickChatSplitButton({
+  serverId,
+  label,
+  environmentId,
+  opening,
+  ko,
+  onChat,
+}: {
+  readonly serverId: string;
+  readonly label: string;
+  readonly environmentId: EnvironmentId;
+  readonly opening: boolean;
+  readonly ko: boolean;
+  readonly onChat: (driver: QuickChatDriver) => void;
+}) {
+  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  const [trackedServerId, setTrackedServerId] = useState(serverId);
+  const [savedDriver, setSavedDriver] = useState<QuickChatDriver | null>(() =>
+    readLastQuickChatDriver(serverId),
+  );
+  if (serverId !== trackedServerId) {
+    setTrackedServerId(serverId);
+    setSavedDriver(readLastQuickChatDriver(serverId));
+  }
+  const selectedDriver = resolveDefaultQuickChatDriver(savedDriver, providers);
+  const selectedAgent =
+    AGENT_OPTIONS.find((option) => option.driver === selectedDriver) ?? AGENT_OPTIONS[0];
+  if (selectedAgent === undefined) return null;
+  const SelectedIcon = selectedAgent.Icon;
+  const chooseAgent = (driver: QuickChatDriver) => {
+    setSavedDriver(driver);
+    writeLastQuickChatDriver(serverId, driver);
+    onChat(driver);
+  };
+  return (
+    <div className="inline-flex shrink-0 items-center overflow-hidden rounded-md bg-secondary">
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              size="compact"
+              variant="secondary"
+              aria-label={serverChatLabel(label, selectedAgent.name, ko)}
+              disabled={opening}
+              onClick={() => onChat(selectedAgent.driver)}
+            >
+              <PlusIcon aria-hidden className="size-3.5" />
+              {ko ? "새 대화" : "New chat"}
+            </Button>
+          }
+        />
+        <TooltipPopup>
+          {ko ? `${selectedAgent.name} 대화` : `${selectedAgent.name} chat`}
+        </TooltipPopup>
+      </Tooltip>
+      <span aria-hidden className="h-3.5 w-px bg-border/80" />
+      <Menu>
+        <MenuTrigger
+          render={
+            <Button
+              size="compact"
+              variant="ghost-muted"
+              aria-label={ko ? `${label} 에이전트 선택` : `Choose agent on ${label}`}
+              disabled={opening}
+            />
+          }
+        >
+          <SelectedIcon aria-hidden className="size-3.5 @md:hidden" />
+          <span className="hidden @md:inline">{selectedAgent.name}</span>
+          <ChevronDownIcon aria-hidden className="size-3.5" />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          {AGENT_OPTIONS.map(({ driver, name, Icon }) => (
+            <MenuItem key={driver} onClick={() => chooseAgent(driver)}>
+              <Icon aria-hidden className="size-3.5" />
+              {ko ? `${name} 대화` : `${name} chat`}
+            </MenuItem>
+          ))}
+        </MenuPopup>
+      </Menu>
+    </div>
+  );
 }
 
 /** A header action named by its icon and tooltip, since every server repeats it. */
@@ -95,6 +201,7 @@ export function FleetServerCard({
   alias,
   savedState,
   phaseCounts,
+  gpuOptions,
   paneFilter,
   expandIdle,
   onSettings,
@@ -111,6 +218,7 @@ export function FleetServerCard({
   readonly savedState: FleetConnectionState;
   /** All of the server's work, also what the current filter hides. */
   readonly phaseCounts: Record<FleetWorkPhase, number> | undefined;
+  readonly gpuOptions?: FleetGpuOptions | undefined;
   readonly paneFilter: (pane: DesktopTmuxPane) => boolean;
   readonly expandIdle: boolean;
   readonly onSettings: () => void;
@@ -124,16 +232,6 @@ export function FleetServerCard({
   const { label, environmentId } = host;
   const server = useFleetServerChat({ environmentId, sshAlias: alias ?? null, ko });
   const pin = useObservationPin(alias, ko);
-  const [selectedDriver, setSelectedDriver] = useState<QuickChatDriver>(() =>
-    readLastQuickChatDriver(host.id),
-  );
-  const selectedAgent =
-    AGENT_OPTIONS.find((option) => option.driver === selectedDriver) ?? AGENT_OPTIONS[0];
-  const chooseAgent = (driver: QuickChatDriver) => {
-    setSelectedDriver(driver);
-    writeLastQuickChatDriver(host.id, driver);
-    void server.chat(driver);
-  };
 
   const device = alias === undefined ? undefined : devices.get(alias);
   const panes = readablePanes(device);
@@ -188,52 +286,15 @@ export function FleetServerCard({
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {connected && server.available && selectedAgent !== undefined ? (
-            <div className="inline-flex shrink-0 items-center overflow-hidden rounded-md bg-secondary">
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      size="compact"
-                      variant="secondary"
-                      aria-label={serverChatLabel(label, selectedAgent.name, ko)}
-                      disabled={server.opening}
-                      onClick={() => void server.chat(selectedAgent.driver)}
-                    >
-                      <PlusIcon aria-hidden className="size-3.5" />
-                      {ko ? "새 대화" : "New chat"}
-                    </Button>
-                  }
-                />
-                <TooltipPopup>
-                  {ko ? `${selectedAgent.name} 대화` : `${selectedAgent.name} chat`}
-                </TooltipPopup>
-              </Tooltip>
-              <span aria-hidden className="h-3.5 w-px bg-border/80" />
-              <Menu>
-                <MenuTrigger
-                  render={
-                    <Button
-                      size="compact"
-                      variant="ghost-muted"
-                      aria-label={ko ? `${label} 에이전트 선택` : `Choose agent on ${label}`}
-                      disabled={server.opening}
-                    />
-                  }
-                >
-                  <span className="hidden @md:inline">{selectedAgent.name}</span>
-                  <ChevronDownIcon aria-hidden className="size-3.5" />
-                </MenuTrigger>
-                <MenuPopup align="end">
-                  {AGENT_OPTIONS.map(({ driver, name, Icon }) => (
-                    <MenuItem key={driver} onClick={() => chooseAgent(driver)}>
-                      <Icon aria-hidden className="size-3.5" />
-                      {ko ? `${name} 대화` : `${name} chat`}
-                    </MenuItem>
-                  ))}
-                </MenuPopup>
-              </Menu>
-            </div>
+          {connected && server.available && server.target !== null ? (
+            <ServerQuickChatSplitButton
+              serverId={host.id}
+              label={label}
+              environmentId={server.target}
+              opening={server.opening}
+              ko={ko}
+              onChat={(driver) => void server.chat(driver)}
+            />
           ) : null}
           {connected && alias !== undefined && terminals ? (
             <IconAction
@@ -362,6 +423,7 @@ export function FleetServerCard({
             ko={ko}
             secondary
             expandIdle={expandIdle}
+            gpuOptions={gpuOptions}
             paneFilter={paneFilter}
             aliases={[route]}
             onContinueInChat={

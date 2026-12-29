@@ -80,7 +80,9 @@ const readLines = (text: string, primaryKey: string, rules: Map<string, Rule>) =
   const inline: Map<string, Reading>[] = [];
   const plain: Map<string, Reading>[] = [];
   const pair = new RegExp(
-    "^([A-Za-z][A-Za-z0-9_.-]{0,63})\\s*[=:]\\s*" + NUMBER + "(?:\\s+([A-Za-z%/_-]+))?$",
+    "^([A-Za-z][A-Za-z0-9_.-]{0,63})\\s*[=:]\\s*" +
+      NUMBER +
+      "(?:\\s+([A-Za-z\\u00b5\\u03bc%/_-]+))?$",
     "u",
   );
   for (const raw of text.split("\n")) {

@@ -47,7 +47,7 @@ const SCHEDULER_COMMAND_PATTERN = /^(?:qsub|sbatch)$/iu;
 const AGENT_COMMAND_PATTERN =
   /^(?:claude|codex|opencode|gemini|grok|agy|pi|cursor|aider|goose|amp|copilot|node)$/iu;
 const APPROVAL_PATTERN =
-  /\b(?:allow once|allow always|yes, allow|do you want to proceed|would you like to run|approve|press enter to confirm|run this command\?|permission required|confirm tool)\b|\[[yY]\/[nN]\]|\([yY]\/[nN]\)|승인|허용하시겠습니까/u;
+  /\b(?:allow once|allow always|yes, allow|do you want to proceed|would you like to run|approve|press enter to confirm|permission required|confirm tool)\b|\brun this command\?|\[[yY]\/[nN]\]|\([yY]\/[nN]\)|승인|허용하시겠습니까/iu;
 const WORKING_PATTERN =
   /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏✢✳✶✻✽]|\b(?:esc to interrupt|ctrl\+c to interrupt|esc to cancel|thinking|working|searching|streaming|generating|evaluating|executing|running tests|compacting)\b/iu;
 // Agents draw these only during a turn, but a draft or a detail line can push them up the screen.
@@ -83,7 +83,6 @@ export function classifyPaneTail(
   const isScheduler = SCHEDULER_COMMAND_PATTERN.test(command);
   const isAgent = AGENT_COMMAND_PATTERN.test(command);
   const lastLine = cleaned.at(-1) ?? "";
-  const lastTwoText = cleaned.slice(-2).join("\n");
 
   const previewLine = [...cleaned]
     .reverse()
@@ -98,7 +97,7 @@ export function classifyPaneTail(
   let agentState: DesktopTmuxAgentState;
   if (APPROVAL_PATTERN.test(tailText)) {
     agentState = "needs_approval";
-  } else if (TURN_ACTIVE_PATTERN.test(tailText) || WORKING_PATTERN.test(recentText)) {
+  } else if (TURN_ACTIVE_PATTERN.test(tailText)) {
     agentState = "working";
   } else if (isShell) {
     agentState = "idle";
@@ -106,10 +105,12 @@ export function classifyPaneTail(
     !isAgent &&
     !isScheduler &&
     cleaned.length > 0 &&
-    !WORKING_PATTERN.test(lastTwoText) &&
+    !WORKING_PATTERN.test(lastLine) &&
     (BARE_PROMPT_PATTERN.test(lastLine) || IDLE_PROMPT_PATTERN.test(lastLine))
   ) {
     agentState = "idle";
+  } else if (WORKING_PATTERN.test(recentText)) {
+    agentState = "working";
   } else if (INPUT_PROMPT_PATTERN.test(tailText)) {
     agentState = "waiting_input";
   } else if (isAgent && cleaned.length > 0) {
@@ -229,7 +230,7 @@ export function tmuxArgs({ alias, pane }: DesktopTmuxRequest) {
       `[ "$d" = "0" ] || continue; ` +
       `n=$((n+1)); [ "$n" -le ${MAX_PREVIEW_PANES} ] || break; ` +
       `printf '${TAIL_START_PREFIX}%s|%s|%s|%s\\n' "$s" "$c" "$p" "$id"; ` +
-      `tmux capture-pane -p -J -S -20 -t "$id" 2>/dev/null | tail -n 20; ` +
+      `tmux capture-pane -p -J -S -20 -t "$id" 2>/dev/null | awk 'NF' | tail -n 20; ` +
       `printf '\\n${TAIL_END_MARKER}\\n'; ` +
       `done`;
     // The trailing pipelines exit 0, so keep list-panes' status: a host without sessions says "no server running".

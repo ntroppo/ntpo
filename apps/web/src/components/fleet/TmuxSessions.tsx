@@ -22,6 +22,7 @@ import {
   isComputeProgram,
   paneWorkPhase,
   programOf,
+  type FleetGpuOptions,
 } from "./fleetTopologyModel";
 import {
   tmuxAgentDriver,
@@ -40,17 +41,32 @@ const quietLabels: Partial<Record<PaneStatus, readonly [string, string]>> = {
   ended: ["종료", "Exited"],
 };
 
-function paneStateLabel(pane: DesktopTmuxPane, ko: boolean): string {
-  const phase = paneWorkPhase(pane);
+function paneStateLabel(
+  pane: DesktopTmuxPane,
+  ko: boolean,
+  gpuOptions?: FleetGpuOptions | undefined,
+): string {
+  const phase = paneWorkPhase(pane, gpuOptions);
   if (phase !== null) return fleetWorkPhaseLabel(phase, ko);
   return quietLabels[paneStatus(pane)]?.[ko ? 0 : 1] ?? "";
 }
 
-function PaneState({ pane, ko }: { readonly pane: DesktopTmuxPane; readonly ko: boolean }) {
-  const phase = paneWorkPhase(pane);
+function PaneState({
+  pane,
+  ko,
+  gpuOptions,
+}: {
+  readonly pane: DesktopTmuxPane;
+  readonly ko: boolean;
+  readonly gpuOptions?: FleetGpuOptions | undefined;
+}) {
+  const phase = paneWorkPhase(pane, gpuOptions);
   if (phase !== null) return <FleetPhasePill phase={phase} ko={ko} />;
   return (
-    <FleetStatusText label={paneStateLabel(pane, ko)} failed={paneStatus(pane) === "failed"} />
+    <FleetStatusText
+      label={paneStateLabel(pane, ko, gpuOptions)}
+      failed={paneStatus(pane) === "failed"}
+    />
   );
 }
 
@@ -71,6 +87,7 @@ function scrollToLatest(node: HTMLPreElement | null) {
 export function TmuxSessions({
   rows,
   expandIdle = false,
+  gpuOptions,
   panes,
   ko,
   view,
@@ -86,6 +103,7 @@ export function TmuxSessions({
   rows: boolean;
   /** Shows idle shells at once, for a search that asked for one. */
   expandIdle?: boolean;
+  gpuOptions?: FleetGpuOptions | undefined;
   panes: readonly DesktopTmuxPane[];
   ko: boolean;
   view: PaneLog | null;
@@ -117,7 +135,7 @@ export function TmuxSessions({
   const number = (p: DesktopTmuxPane) => p.window + "." + p.index;
   const refresh = ko ? "로그 새로고침" : "Refresh log";
   const row = (p: DesktopTmuxPane) => {
-    const state = paneStateLabel(p, ko);
+    const state = paneStateLabel(p, ko, gpuOptions);
     const logOnly = p.dead || !!p.jobState;
     const action = logOnly ? (ko ? "로그 보기" : "View log") : ko ? "터미널 열기" : "Open terminal";
     // A session's own card already carries its name.
@@ -185,7 +203,7 @@ export function TmuxSessions({
         >
           <div className="flex min-w-40 flex-1 items-center gap-2.5">{info}</div>
           <div className="ml-auto flex shrink-0 items-center gap-1.5">
-            <PaneState pane={p} ko={ko} />
+            <PaneState pane={p} ko={ko} gpuOptions={gpuOptions} />
             {attach ? (
               <Tooltip>
                 <TooltipTrigger
@@ -255,7 +273,7 @@ export function TmuxSessions({
         )}
       >
         {info}
-        <PaneState pane={p} ko={ko} />
+        <PaneState pane={p} ko={ko} gpuOptions={gpuOptions} />
         <span className="flex shrink-0 items-center gap-1 text-meta text-muted-foreground group-enabled:group-hover:text-foreground">
           <span className="hidden @md/list:inline">
             {logOnly ? action : ko ? (rows ? "열기" : "접속") : rows ? "Open" : "Attach"}

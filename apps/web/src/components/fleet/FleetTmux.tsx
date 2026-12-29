@@ -19,6 +19,7 @@ import { useDeviceTerminalTabs } from "./deviceTerminalTabs";
 import { deviceTerminalErrors as errors } from "./deviceTerminalErrors";
 import { ObservationPin, useObservationPin } from "./ObservationPin";
 import { TmuxSessions, type PaneLog } from "./TmuxSessions";
+import type { FleetGpuOptions } from "./fleetTopologyModel";
 import type { TmuxContinueMode } from "./tmuxChatTakeover";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 type Read = NonNullable<DesktopBridge["readTmux"]>;
@@ -33,6 +34,7 @@ export function FleetTmux({
   settings,
   secondary = false,
   expandIdle = false,
+  gpuOptions,
   paneFilter,
   onContinueInChat,
   continueMode,
@@ -44,6 +46,7 @@ export function FleetTmux({
   settings?: (() => void) | undefined;
   secondary?: boolean;
   expandIdle?: boolean;
+  gpuOptions?: FleetGpuOptions | undefined;
   paneFilter?: ((pane: DesktopTmuxPane) => boolean) | undefined;
   onContinueInChat?: ((pane: DesktopTmuxPane) => void) | undefined;
   continueMode?: TmuxContinueMode | undefined;
@@ -73,6 +76,7 @@ export function FleetTmux({
       paneFilter={paneFilter}
       secondary={secondary}
       expandIdle={expandIdle}
+      gpuOptions={gpuOptions}
       ko={ko}
       hosts={aliases}
       target={target}
@@ -171,6 +175,7 @@ function PaneList({
   paneFilter,
   secondary,
   expandIdle,
+  gpuOptions,
   ko,
   hosts,
   target,
@@ -185,6 +190,7 @@ function PaneList({
   ko: boolean;
   secondary: boolean;
   expandIdle: boolean;
+  gpuOptions: FleetGpuOptions | undefined;
   paneFilter: ((pane: DesktopTmuxPane) => boolean) | undefined;
   hosts: readonly string[];
   target: string;
@@ -447,6 +453,7 @@ function PaneList({
         <TmuxSessions
           rows={secondary}
           expandIdle={expandIdle}
+          gpuOptions={gpuOptions}
           panes={items}
           ko={ko}
           view={view}

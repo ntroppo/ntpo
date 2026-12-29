@@ -44,6 +44,7 @@ export function useFleetServerChat({
 
   return {
     available: target !== null,
+    target,
     opening,
     chat,
     error: !failed

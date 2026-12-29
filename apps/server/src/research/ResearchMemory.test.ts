@@ -147,6 +147,25 @@ it.effect(
     }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 
+it.effect("hides experiment logs linked to a deleted thread from memorySearch", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const search = makeMemorySearch(sql, undefined);
+    yield* sql`INSERT INTO projection_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at) VALUES ('q','추론 속도','/q','[]','t','t')`;
+    yield* sql`PRAGMA foreign_keys = OFF`;
+    yield* sql`INSERT INTO orchestration_v2_projection_threads(thread_id,project_id,title,default_provider,runtime_mode,interaction_mode,created_at,updated_at,deleted_at,payload_json) VALUES ('gone-t','q','t','codex','approval-required','default','t','t','deleted','{}')`;
+    yield* sql`INSERT INTO research_studies(study_id,project_id,thread_id,authority_id,owner_session_id,hypothesis,metric,metric_unit,metric_direction,baseline_command,experiment_command,allowed_targets_json,budget_unit,budget_ceiling,expires_at,policy,coordinator_mode,coordinator_status,report_id,status,locale,created_at,updated_at)
+        VALUES ('s-gone','q','gone-t','auth','sess','배치 99','latency_ms','ms','lower_is_better','a','b','[]','cpu_ms',10,0,'fast-result','local','active',NULL,'completed','ko',0,0)`;
+    yield* sql`INSERT INTO research_study_runs(run_id,study_id,project_id,authority_id,question_id,job_id,attempt_id,dispatch_id,operation_key,target_id,target_mode,policy,placement_reason,condition_label,command,status,execution,baseline_value,condition_value,unit,started_at,finished_at)
+        VALUES ('run-gone','s-gone','q','auth','q-g','j','a','d','o','local','local','fast-result','p','batch 99','cmd','completed','completed',200,182,'ms',1766000000000,1766000001000)`;
+    yield* sql`INSERT INTO research_experiment_log(entry_id,project_id,thread_id,run_id,verdict,title,created_at,updated_at)
+        VALUES ('exp-gone','q','gone-t','run-gone','success','batch 99','t','t')`;
+    yield* sql`PRAGMA foreign_keys = ON`;
+    const hits = (yield* search({ query: "batch 99" })).hits;
+    expect(hits).toHaveLength(0);
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
 it("uses the desktop worker archive for stable, preview, custom and development roots", () => {
   expect(desktopArchiveRoot("/home/me/.ntpo/desktop", false)).toBe("/home/me/.ntpo/review");
   expect(desktopArchiveRoot("/home/me/.ntpo/desktop-nightly", false)).toBe("/home/me/.ntpo/review");

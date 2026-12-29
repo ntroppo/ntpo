@@ -500,9 +500,7 @@ const settle = Effect.fn("ResearchStudyRuns.settle")(function* (
         : study.metric_unit;
       // Readers of this row compare its values as study.metric_unit.
       const inMetricUnit = (value: number | null, unit: string | null | undefined) =>
-        value === null
-          ? null
-          : (convertUnit(value, unit ?? study.metric_unit, study.metric_unit) ?? value);
+        value === null ? null : convertUnit(value, unit ?? study.metric_unit, study.metric_unit);
       yield* sql`
     UPDATE research_study_runs
     SET status=${settledStatus},

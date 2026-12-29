@@ -81,6 +81,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { createTranscriptJsonReader, TranscriptJsonLimitError } from "./AgentSessionJson.ts";
 import {
   isNtpoManagedWorktree,
+  isPathWithinDirectory,
   makeCwdScanner,
   makeExcludedProjectPaths,
   extractCwd,
@@ -150,15 +151,14 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
   const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
-  const baseDir = path.resolve(serverConfig.baseDir);
-  const worktreesDir = path.resolve(serverConfig.worktreesDir);
-  const realBaseDir = yield* fileSystem.realPath(baseDir).pipe(Effect.orElseSucceed(() => baseDir));
-  const realWorktreesDir = yield* fileSystem
-    .realPath(worktreesDir)
-    .pipe(Effect.orElseSucceed(() => worktreesDir));
+  const realOf = (dir: string) => fileSystem.realPath(dir).pipe(Effect.orElseSucceed(() => dir));
+  const [baseDir, worktreesDir] = [
+    path.resolve(serverConfig.baseDir),
+    path.resolve(serverConfig.worktreesDir),
+  ];
+  const [realBaseDir, realWorktreesDir] = [yield* realOf(baseDir), yield* realOf(worktreesDir)];
   const platform = yield* HostProcess.Platform;
   const isWindows = platform === "win32";
-  const foldWorktreeCase = isWindows;
   const hostEnvironment = yield* HostProcess.Environment;
   const homeDir = yield* HostProcess.HomeDirectory;
   const { isExcludedProjectPath: isExcluded, isExplicitImportExcludedPath: isImportExcluded } =
@@ -170,7 +170,8 @@ export const make = Effect.gen(function* () {
       realBaseDir,
       worktreesDir,
       realWorktreesDir,
-      foldWorktreeCase,
+      isWindows,
+      yield* realOf(homeDir),
     );
 
   const statOption = (target: string) =>
@@ -520,8 +521,8 @@ export const make = Effect.gen(function* () {
         .pipe(Effect.orElseSucceed(() => resolvedCwd));
       const cwd =
         isExcluded(realCwd) &&
-        (realCwd.startsWith(realBaseDir + path.sep) ||
-          isNtpoManagedWorktree(realCwd, realWorktreesDir, foldWorktreeCase))
+        (isPathWithinDirectory(realCwd, realBaseDir, isWindows) ||
+          isNtpoManagedWorktree(realCwd, realWorktreesDir, isWindows))
           ? metadataCwd
           : (overriddenCwd ?? metadataCwd);
       const key = `${transcript.providerInstanceId}\0${cwd}`;
@@ -857,7 +858,7 @@ export const make = Effect.gen(function* () {
     completedSources: ReadonlyArray<AgentSessionImportSource>,
     input: AgentSessionScanInput,
   ) {
-    const root = path.resolve(expandHomePath(workspaceRoot, homeDir));
+    const root = path.resolve(expandHomePath(workspaceRoot.trim(), homeDir));
     const realRoot = yield* fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => root));
     if (isImportExcluded(root) || isImportExcluded(realRoot)) return Stream.empty;
     const rootIdentity = yield* directoryIdentity(root);
@@ -1145,9 +1146,8 @@ export const make = Effect.gen(function* () {
             .realPath(originalCwd)
             .pipe(Effect.orElseSucceed(() => originalCwd));
           if (
-            realCwd === realBaseDir ||
-            realCwd.startsWith(realBaseDir + path.sep) ||
-            isNtpoManagedWorktree(realCwd, realWorktreesDir, foldWorktreeCase)
+            isPathWithinDirectory(realCwd, realBaseDir, isWindows) ||
+            isNtpoManagedWorktree(realCwd, realWorktreesDir, isWindows)
           )
             return skipped("Transcript belongs to NTPO storage.");
           const expandedCwd = expandHomePath((mappedCwd ?? snapshot.cwd.value).trim(), homeDir);

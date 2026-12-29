@@ -413,8 +413,11 @@ it.live(
         assert.equal(study?.assessment, "inconclusive");
         const sql = yield* SqlClient.SqlClient;
         const [entry] =
-          yield* sql`SELECT verdict FROM research_experiment_log WHERE run_id=${run.runId}`;
+          yield* sql`SELECT verdict, result, thread_id FROM research_experiment_log WHERE run_id=${run.runId}`;
         assert.equal(entry?.verdict, "hold");
+        assert.include(String(entry?.result ?? ""), "(inconclusive)");
+        assert.notInclude(String(entry?.result ?? ""), "(supported)");
+        assert.equal(entry?.thread_id ?? null, ticked.study?.threadId ?? null);
       }).pipe(Effect.provide(app(file)));
     }).pipe(Effect.provide(host)),
 );
@@ -732,6 +735,7 @@ it.live(
           tickedMismatch.runs[0]?.checks?.find((c) => c.name === "units_comparable")?.status,
           "failed",
         );
+        assert.isNull(tickedMismatch.runs[0]?.conditionValue);
       }).pipe(Effect.provide(app(file)));
     }).pipe(Effect.provide(host)),
 );

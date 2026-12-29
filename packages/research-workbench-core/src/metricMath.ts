@@ -42,10 +42,13 @@ export function unitsComparable(from: string, to: string): boolean {
 }
 
 export function convert(value: number, from: string, to: string): number | null {
-  if (!Number.isFinite(value) || !from || !to) return null;
-  if (from === to) return value;
-  const source = normalizeUnit(from);
-  const target = normalizeUnit(to);
+  if (!Number.isFinite(value)) return null;
+  const trimmedFrom = from.trim();
+  const trimmedTo = to.trim();
+  if (!trimmedFrom || !trimmedTo) return null;
+  if (trimmedFrom === trimmedTo) return value;
+  const source = normalizeUnit(trimmedFrom);
+  const target = normalizeUnit(trimmedTo);
   if (!source || !target) return null;
   // Unknown units may be case-sensitive (MB vs Mb). Only exact identity is safe for them.
   if (source === target && (nanoseconds.has(source) || source === "%" || source === "ratio"))

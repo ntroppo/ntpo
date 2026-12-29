@@ -140,6 +140,8 @@ describe("installed Windows QA updates", () => {
       },
       { killed: true, stderr: "secret-should-not-leak" },
       { code: "ETIMEDOUT", stderr: "secret-should-not-leak" },
+      { code: 1, stderr: "unexpected EOF" },
+      { code: 1, stderr: "context deadline exceeded" },
     ]) {
       const message = classifyGhFailure(error);
       assert.equal(message, "Check your internet connection and try again.");
@@ -147,6 +149,11 @@ describe("installed Windows QA updates", () => {
       assert.isFalse(message.includes("secret-should-not-leak"));
       assert.isFalse(message.includes("api.github.com"));
     }
+
+    assert.equal(
+      classifyGhFailure({ code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" }),
+      "Could not read the GitHub release response.",
+    );
 
     const authMessage = classifyGhFailure({ code: 1, stderr: "HTTP 401: Bad credentials" });
     assert.equal(

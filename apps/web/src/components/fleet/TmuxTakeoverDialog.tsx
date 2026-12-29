@@ -107,6 +107,7 @@ export function TmuxTakeoverDialogHost() {
   const [error, setError] = useState<string | null>(null);
   const [skipIdle, setSkipIdle] = useState(false);
   const [forcedActive, setForcedActive] = useState(false);
+  const [recheckedPane, setRecheckedPane] = useState<DesktopTmuxPane | null>(null);
 
   if (request !== trackedRequest) {
     setTrackedRequest(request);
@@ -114,11 +115,17 @@ export function TmuxTakeoverDialogHost() {
     setError(null);
     setSkipIdle(false);
     setForcedActive(false);
+    setRecheckedPane(null);
   }
 
   const ko = request?.ko ?? true;
-  const isSafe = request !== null && !forcedActive && canSafelyCloseTmuxPane(request.pane);
-  const needsApproval = request?.pane.agentState === "needs_approval";
+  const effectivePane = recheckedPane ?? request?.pane ?? null;
+  const isSafe =
+    request !== null &&
+    effectivePane !== null &&
+    !forcedActive &&
+    canSafelyCloseTmuxPane(effectivePane);
+  const needsApproval = effectivePane?.agentState === "needs_approval";
   const closeFn = typeof window === "undefined" ? undefined : window.desktopBridge?.closeTmuxPane;
   const canCloseNow =
     isSafe && request !== null && request.sshAlias !== null && closeFn !== undefined;
@@ -147,6 +154,8 @@ export function TmuxTakeoverDialogHost() {
 
   const handleClosePane = async () => {
     if (request === null || request.sshAlias === null || closeFn === undefined || closing) return;
+    const activeRequest = request;
+    const isStaleRequest = () => state.request !== activeRequest;
     const alias = request.sshAlias;
     const targetPane = request.pane;
     setClosing(true);
@@ -155,9 +164,20 @@ export function TmuxTakeoverDialogHost() {
       const readTmux = window.desktopBridge?.readTmux;
       if (readTmux !== undefined) {
         const check = await readTmux({ alias });
+        if (isStaleRequest()) return;
         if (check.kind === "list") {
           const latest = check.panes.find((candidate) => candidate.key === targetPane.key);
-          if (latest === undefined) {
+          if (latest === undefined || latest.dead) {
+            void refresh(alias);
+            if (latest?.dead) {
+              dismiss();
+              toastManager.add({
+                type: "info",
+                title: ko ? "이미 종료된 tmux 창이에요" : "tmux pane already exited",
+                description: ko ? "대화는 여기서 계속됩니다." : "Your chat continues here.",
+              });
+              return;
+            }
             setError(
               ko
                 ? "창 정보가 바뀌어 닫지 않았어요. 터미널에서 확인해 주세요."
@@ -166,25 +186,35 @@ export function TmuxTakeoverDialogHost() {
             return;
           }
           if (!canSafelyCloseTmuxPane(latest)) {
+            setRecheckedPane(latest);
             setForcedActive(true);
             setError(
-              ko
-                ? "tmux에서 작업이 다시 시작돼 창을 닫지 않았어요."
-                : "Work resumed in tmux, so the pane was not closed.",
+              latest.agentState === "needs_approval"
+                ? ko
+                  ? "tmux에서 승인을 기다리고 있어 창을 닫지 않았어요."
+                  : "tmux is waiting for approval, so the pane was not closed."
+                : ko
+                  ? "tmux에서 작업이 다시 시작돼 창을 닫지 않았어요."
+                  : "Work resumed in tmux, so the pane was not closed.",
             );
             return;
           }
         } else {
           setError(
-            ko
-              ? "서버에 연결하지 못해 창이 닫혔는지 확인할 수 없어요."
-              : "Could not reach the server to verify the pane state.",
+            check.kind === "error" && check.code === "busy"
+              ? ko
+                ? "tmux 상태를 조회하는 중이에요. 잠시 후 다시 시도해 주세요."
+                : "Checking tmux state. Try again in a moment."
+              : ko
+                ? "서버에 연결하지 못해 창 상태를 확인할 수 없어요. 창은 닫지 않았습니다."
+                : "Could not reach the server to verify the pane state. The pane was not closed.",
           );
           return;
         }
       }
 
       const result = await closeFn({ alias, pane: targetPane.key });
+      if (isStaleRequest()) return;
       if (result.kind === "closed") {
         if (skipIdle) writeSkipIdlePreference(true);
         void refresh(alias);
@@ -210,13 +240,14 @@ export function TmuxTakeoverDialogHost() {
           : "Could not reach the server to confirm the pane closed.",
       );
     } catch {
+      if (isStaleRequest()) return;
       setError(
         ko
           ? "서버에 연결하지 못해 창이 닫혔는지 확인할 수 없어요."
           : "Could not reach the server to confirm the pane closed.",
       );
     } finally {
-      setClosing(false);
+      if (!isStaleRequest()) setClosing(false);
     }
   };
 

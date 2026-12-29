@@ -43,6 +43,10 @@ vi.mock("~/state/fleet", async () => {
   const { Atom } = await import("effect/reactivity");
   return { fleetPageEnvironmentsAtom: Atom.make(state.hosts) };
 });
+vi.mock("~/state/fleetHostMetrics", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return { fleetHostReportsAtom: Atom.make({ reports: new Map(), sources: [] }) };
+});
 vi.mock("~/research/environmentClient", () => ({
   researchPermissionsAtom: vi.fn(),
   environmentResearchClient: () => ({

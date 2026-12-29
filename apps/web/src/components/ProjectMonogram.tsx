@@ -58,8 +58,10 @@ export function ProjectMonogram({
           textAnchor="middle"
           fill="currentColor"
           className="font-sans"
-          fontSize="8.25"
+          fontSize={text.length >= 2 ? "7.5" : "8.25"}
           fontWeight="600"
+          textLength={text.length >= 2 ? 12.5 : undefined}
+          lengthAdjust={text.length >= 2 ? "spacingAndGlyphs" : undefined}
           textRendering="geometricPrecision"
         >
           {text}

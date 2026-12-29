@@ -142,7 +142,8 @@ export async function downloadLocalUpdate(
   } catch (error) {
     reportError(
       gt("Could not start update download"),
-      error instanceof Error ? error.message : gt("An unexpected error occurred."),
+      (error instanceof Error && translateDesktopUpdateMessage(error.message, gt)) ||
+        gt("An unexpected error occurred."),
     );
     return false;
   }
@@ -157,14 +158,18 @@ export async function installLocalUpdate(
     const result = await installDesktopUpdate(bridge);
     const actionError = getDesktopUpdateInstallError(result);
     if (actionError || !result.accepted) {
-      reportError(gt("Could not install update"), actionError ?? gt("Install failed."));
+      reportError(
+        gt("Could not install update"),
+        (actionError && translateDesktopUpdateMessage(actionError, gt)) || gt("Install failed."),
+      );
       return false;
     }
     return true;
   } catch (error) {
     reportError(
       gt("Could not install update"),
-      error instanceof Error ? error.message : gt("An unexpected error occurred."),
+      (error instanceof Error && translateDesktopUpdateMessage(error.message, gt)) ||
+        gt("An unexpected error occurred."),
     );
     return false;
   }

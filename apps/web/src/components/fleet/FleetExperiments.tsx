@@ -1,6 +1,7 @@
 import type { DesktopTmuxPane } from "@ntpo/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import type { FleetSnapshot } from "@ntpo/client-runtime/state/fleet";
+import { matchFleetHostEntries } from "@ntpo/client-runtime/state/fleet-heat";
 import { useRef, useState } from "react";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 
@@ -10,6 +11,7 @@ import { useResearchLocale } from "~/research/i18n";
 import { useProjects } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { fleetPageEnvironmentsAtom } from "~/state/fleet";
+import { fleetHostReportsAtom } from "~/state/fleetHostMetrics";
 import { cn } from "../../lib/utils";
 import { ChevronDownIcon, RefreshCwIcon } from "../solar";
 import { Button } from "../ui/button";
@@ -35,7 +37,7 @@ import {
   WORK_FILTERS,
   type FleetWorkFilter,
 } from "./fleetServerList";
-import { buildFleetTopology } from "./fleetTopologyModel";
+import { buildFleetTopology, gpuOptionsForHostMetrics } from "./fleetTopologyModel";
 import { groupFleetExperiments, hasSsh, pendingDecision } from "./groupFleetExperiments";
 
 const GROUP_LABEL = "text-meta text-muted-foreground tabular-nums";
@@ -59,6 +61,7 @@ export function FleetExperiments({
   const tasks = useDeviceTasks();
   const projects = useProjects();
   const environments = useAtomValue(fleetPageEnvironmentsAtom);
+  const { reports } = useAtomValue(fleetHostReportsAtom);
   const primary = usePrimaryEnvironmentId();
   const {
     lastComplete,
@@ -75,12 +78,22 @@ export function FleetExperiments({
   const configured = useRegisteredSshHosts(environments.flatMap((e) => e.sshAliases));
   const local = configuredAliases(configured.data);
   const hosts = groupFleetExperiments(snapshot, environments, primary, entries, false, local);
+  const hostEntries = matchFleetHostEntries({
+    machines: snapshot.machines,
+    sshAliases: new Map(environments.map((env) => [env.environmentId, env.sshAliases])),
+    reports,
+    primaryEnvironmentId: primary,
+  });
+  const hostMetricsByMachineId = new Map(
+    [...hostEntries].map(([id, entry]) => [id, entry.metrics]),
+  );
   // The graph counts the same work, so a server reads alike in both places.
   const servers = new Map(
     buildFleetTopology({
       hosts,
       deviceSnapshots: new Map([...tasks.devices].filter(([alias]) => local.has(alias))),
       connections,
+      hostMetricsByMachineId,
       currentMachineId: null,
     }).map((server) => [server.id, server]),
   );
@@ -213,46 +226,51 @@ export function FleetExperiments({
     },
     { value: "working", label: ko ? "작업 중" : "Working", count: fleetWorkingCount(found) },
   ] as const;
-  const serverRow = (host: (typeof visible)[number]) => (
-    <FleetServerCard
-      key={host.id}
-      host={host}
-      alias={host.alias}
-      savedState={host.savedState}
-      phaseCounts={host.phaseCounts}
-      paneFilter={host.paneFilter(host.alias)}
-      expandIdle={host.expandIdle}
-      onSettings={() => {
-        if (isConfigHost(host) && onAddSsh) onAddSsh(host.label);
-        else onManage();
-      }}
-      ko={ko}
-    >
-      {host.experiments.map((experiment) => {
-        const { project } = experiment.study;
-        return (
-          <FleetRunRow
-            key={JSON.stringify([project.environmentId, project.id, experiment.run.runId])}
-            experiment={experiment}
+  const serverRow = (host: (typeof visible)[number]) => {
+    const gpuOptions = gpuOptionsForHostMetrics(hostMetricsByMachineId.get(host.id));
+    return (
+      <FleetServerCard
+        key={host.id}
+        host={host}
+        alias={host.alias}
+        savedState={host.savedState}
+        phaseCounts={host.phaseCounts}
+        gpuOptions={gpuOptions}
+        paneFilter={host.paneFilter(host.alias)}
+        expandIdle={host.expandIdle}
+        onSettings={() => {
+          if (isConfigHost(host) && onAddSsh) onAddSsh(host.label);
+          else onManage();
+        }}
+        ko={ko}
+      >
+        {host.experiments.map((experiment) => {
+          const { project } = experiment.study;
+          return (
+            <FleetRunRow
+              key={JSON.stringify([project.environmentId, project.id, experiment.run.runId])}
+              experiment={experiment}
+              ko={ko}
+              showOutput={filter === "all"}
+              opening={opening}
+              onOpen={(study, runId) => void visit(study, runId)}
+            />
+          );
+        })}
+        {[...host.otherAliases].map((alias) => (
+          <FleetTmux
+            key={alias}
             ko={ko}
-            showOutput={filter === "all"}
-            opening={opening}
-            onOpen={(study, runId) => void visit(study, runId)}
+            secondary
+            aliases={[alias]}
+            gpuOptions={gpuOptions}
+            paneFilter={host.paneFilter(alias)}
+            expandIdle={host.expandIdle}
           />
-        );
-      })}
-      {[...host.otherAliases].map((alias) => (
-        <FleetTmux
-          key={alias}
-          ko={ko}
-          secondary
-          aliases={[alias]}
-          paneFilter={host.paneFilter(alias)}
-          expandIdle={host.expandIdle}
-        />
-      ))}
-    </FleetServerCard>
-  );
+        ))}
+      </FleetServerCard>
+    );
+  };
   const idleLabel = `${ko ? "작업 없음" : "No work"} ${idle.length}`;
   return (
     <section

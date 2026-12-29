@@ -227,7 +227,23 @@ export function verifyPairwiseSplits(input: {
 }
 
 function normalizePath(path: string) {
-  return path.replaceAll("\\", "/").replace(/^(?:\.\/)+/u, "");
+  const parts = path.replaceAll("\\", "/").split("/");
+  const resolved: string[] = [];
+  for (const part of parts) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      if (resolved.length > 0 && resolved[resolved.length - 1] !== "..") resolved.pop();
+      else resolved.push("..");
+      continue;
+    }
+    resolved.push(part);
+  }
+  return resolved.join("/");
+}
+
+function matchesProtectedPrefix(file: string, prefix: string) {
+  if (!prefix) return false;
+  return file === prefix || file.startsWith(prefix + "/");
 }
 
 export function verifyProtectedPaths(input: {
@@ -246,7 +262,7 @@ export function verifyProtectedPaths(input: {
     return result("NO_COVERAGE", "no_diff", "검토할 변경 파일이 없습니다.");
   const citations = input.changedFiles
     .map(normalizePath)
-    .filter((file) => prefixes.some((prefix) => file.startsWith(prefix)))
+    .filter((file) => prefixes.some((prefix) => matchesProtectedPrefix(file, prefix)))
     .map((file) => ({ label: file, locator: file }));
   if (!citations.length)
     return result("PASS", "protected_paths_untouched", "보호 경로에 변경이 없습니다.");

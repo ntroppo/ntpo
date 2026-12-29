@@ -270,7 +270,7 @@ function parseTextMetric(text, metricKey) {
   }
   if (jsonHit) return Object.assign({}, jsonHit, { collector: "ntpo json metric collector v2" });
   const names = metricKey === "metric" ? "metric" : "metric|" + metricKey.replace(/[.-]/gu, "\\\\$&");
-  const pattern = new RegExp("^\\\\s*(?:" + names + ")\\\\s*[=:]\\\\s*" + NUMBER_RE + "(?:\\\\s+([A-Za-z%/_-]+))?\\\\s*$", "gmu");
+  const pattern = new RegExp("^\\\\s*(?:" + names + ")\\\\s*[=:]\\\\s*" + NUMBER_RE + "(?:\\\\s+([A-Za-z\\u00b5\\u03bc%/_-]+))?\\\\s*$", "gmu");
   let value = null, unit = null;
   for (const match of text.matchAll(pattern)) {
     const parsed = Number(match[1]);
@@ -290,16 +290,23 @@ function extractStepMetric(step, metricKey, facts) {
     if(lines.at(-1)==="") lines.pop();
     if(!lines.length || (facts.samples!==undefined && lines.length!==facts.samples))return invalid;
     const collected = [];
-    let usedJson=false;
+    let usedJson=false, batchUnit=null;
     for(const raw of lines){
       const line=raw.trim();
       if(!line)return invalid;
       try{
         const json=line.startsWith("{");
         const hit=json ? extractJsonEntry(JSON.parse(line),metricKey) : parseTextMetric(line,metricKey);
-        if(!hit || hit.value===null || (hit.unit && hit.unit.trim().toLowerCase()!==facts.metricUnit.trim().toLowerCase())) return invalid;
+        if(!hit || hit.value===null) return invalid;
+        const unit = (hit.unit ?? facts.metricUnit).trim();
+        const unitKey = UNIT_SCALE.has(unit.toLowerCase()) ? unit.toLowerCase() : unit;
+        if (batchUnit === null) batchUnit = unitKey;
+        else if (batchUnit !== unitKey) return invalid;
+        const rawSamples = hit.samples.length ? hit.samples : [hit.value];
+        const convertedSamples = rawSamples.flatMap((sample) => convertUnit(sample, unit, facts.metricUnit) ?? []);
+        if (convertedSamples.length !== rawSamples.length) return invalid;
         usedJson=usedJson || json;
-        collected.push(...(hit.samples.length ? hit.samples : [hit.value]));
+        collected.push(...convertedSamples);
       }catch{
         return invalid;
       }
@@ -330,7 +337,7 @@ const NOISE_KEYS = new Set(
     "iteration iterations iter index id run timestamp ts date exit code exit_code real user sys"
   ).split(" "),
 );
-const PAIR_RE = new RegExp("^([A-Za-z][A-Za-z0-9_.-]{0,63})\\\\s*[=:]\\\\s*" + NUMBER_RE + "(?:\\\\s+([A-Za-z%/_-]+))?$", "u");
+const PAIR_RE = new RegExp("^([A-Za-z][A-Za-z0-9_.-]{0,63})\\\\s*[=:]\\\\s*" + NUMBER_RE + "(?:\\\\s+([A-Za-z\\u00b5\\u03bc%/_-]+))?$", "u");
 
 const isRecord = (raw) => raw !== null && typeof raw === "object" && !Array.isArray(raw);
 const finiteList = (list) => list.filter((v) => typeof v === "number" && Number.isFinite(v));
@@ -488,17 +495,19 @@ const UNIT_SCALE = new Map([
 ]);
 
 function convertUnit(value, from, to) {
-  const source = from.trim().toLowerCase(), target = to.trim().toLowerCase();
-  if (source === target) return value;
-  const a = UNIT_SCALE.get(source), b = UNIT_SCALE.get(target);
-  return a && b && a.kind === b.kind ? finiteOrNull((value * a.factor) / b.factor) : null;
+  const trimmedFrom = from.trim(), trimmedTo = to.trim();
+  if (!trimmedFrom || !trimmedTo) return null;
+  if (trimmedFrom === trimmedTo) return finiteOrNull(value);
+  const a = UNIT_SCALE.get(trimmedFrom.toLowerCase()), b = UNIT_SCALE.get(trimmedTo.toLowerCase());
+  if (!a || !b || a.kind !== b.kind) return null;
+  return finiteOrNull(a.factor > b.factor ? value * (a.factor / b.factor) : value / (b.factor / a.factor));
 }
 
 function convertStats(stats, from, to) {
   const convert = (value) => (value === null ? null : convertUnit(value, from, to));
   const value = convert(stats.value);
   if (value === null) return null;
-  if (from === to || !UNIT_SCALE.has(from.trim().toLowerCase())) return stats;
+  if (from.trim() === to.trim() || !UNIT_SCALE.has(from.trim().toLowerCase())) return stats;
   const samples = stats.samples.flatMap((sample) => convert(sample) ?? []);
   if (samples.length !== stats.samples.length) return null;
   return Object.assign({}, stats, { value, unit: to, samples, stdDev: convert(stats.stdDev) });
@@ -606,7 +615,8 @@ function evaluateRun(facts, status, metricKey) {
   const followUp =
     followUpStats.value === null
       ? null
-      : convertUnit(followUpStats.value, followUpStats.unit ?? facts.metricUnit, unitsMatch ? baselineUnit : facts.metricUnit) ?? followUpStats.value;
+      : convertUnit(followUpStats.value, followUpStats.unit ?? facts.metricUnit, unitsMatch ? baselineUnit : facts.metricUnit);
+  const followUpMismatch = followUpStats.value !== null && followUp === null;
   const spent = lastCpu(status);
   const overrun = status.overrunAt !== null || (facts.budgetUnit === "cpu_ms" && spent > facts.reserved);
   const executionStatus = outcome === "completed" ? "passed" : outcome === "failed" ? "failed" : "missing";
@@ -621,7 +631,7 @@ function evaluateRun(facts, status, metricKey) {
     const step = status.steps[3];
     checks.push({
       name: "follow_up_metric",
-      status: followUp !== null ? "passed" : step && step.code !== null && step.code !== 0 ? "failed" : "missing",
+      status: followUp !== null ? "passed" : followUpMismatch || (step && step.code !== null && step.code !== 0) ? "failed" : "missing",
       source: "ev-followup",
     });
   }

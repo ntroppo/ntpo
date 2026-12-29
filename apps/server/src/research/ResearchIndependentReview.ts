@@ -87,7 +87,13 @@ export function buildBlindReviewPacket(input: BlindReviewInput) {
     evidence: input.evidence.map(({ id, text }) => ({ id, text })),
     sources: study.sources.map(({ id, digest, availability }) => ({ id, digest, availability })),
     protocolItems: (input.protocolItems ?? [])
-      .filter((item) => item.status === "NO_COVERAGE" || item.status === "WARN")
+      .filter(
+        (item) =>
+          item.status === "FAIL" ||
+          item.status === "ERROR" ||
+          item.status === "WARN" ||
+          item.status === "NO_COVERAGE",
+      )
       .map(({ checkId, status, summary }) => ({ checkId, status, summary })),
     ...(includeAuthorConclusion
       ? {

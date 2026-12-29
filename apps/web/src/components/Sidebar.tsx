@@ -2563,8 +2563,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           groups={projectGroups}
           onScope={setProjectScopeKeys}
           onAdd={openAddProjectCommandPalette}
+          onProjectSettings={(project) => {
+            const ref = scopeProjectRef(project.environmentId, project.id);
+            const group = projectGroups.find((entry) =>
+              entry.memberProjects.some(
+                (member) =>
+                  member.environmentId === project.environmentId && member.id === project.id,
+              ),
+            );
+            if (group) openProjectSettings(group, ref);
+          }}
           filter={
-            projectGroups.length > 1 || projectScopeKeys.length > 0 ? (
+            pickableProjectGroups(projectGroups).length > 1 || projectScopeKeys.length > 0 ? (
               <SidebarProjectScope
                 onAddProject={openAddProjectCommandPalette}
                 projectGroups={projectGroups}
@@ -2629,7 +2639,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     sidebarListItems.length > 0 && "flex-1",
                     actionSweep !== null && "**:pointer-events-none",
                     dragState !== null &&
-                      "after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-30 after:h-px after:content-['']",
+                      "pb-10 after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-30 after:h-px after:content-['']",
                   )}
                 >
                   {(() => {

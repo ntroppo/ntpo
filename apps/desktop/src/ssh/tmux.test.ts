@@ -149,6 +149,30 @@ it("classifies tmux agent pane tails into approval, working, waiting_input, idle
     preview: "[Y/n]",
   });
 
+  for (const prompt of [
+    "Do you want to proceed?",
+    "Would you like to run npm test?",
+    "Allow once",
+    "Permission required",
+    "Press Enter to confirm",
+    "Run this command?",
+  ]) {
+    expect(classifyPaneTail("claude", [prompt]).agentState, prompt).toBe("needs_approval");
+  }
+
+  expect(
+    classifyPaneTail("singularity", [
+      "evaluating checkpoint 3...",
+      "working on summary",
+      "done.",
+      "Singularity>",
+    ]).agentState,
+  ).toBe("idle");
+  expect(
+    classifyPaneTail("bash", ["running tests", "ok", "researcher@gpu-box:~$"]).agentState,
+  ).toBe("idle");
+  expect(tmuxArgs({ alias: "gpu-01" })!.at(-1)).toContain("awk 'NF' | tail -n 20");
+
   expect(
     classifyPaneTail("claude", ["Editing FleetPage.tsx", "⠋ Thinking… (esc to interrupt)"]),
   ).toEqual({

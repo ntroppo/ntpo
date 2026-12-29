@@ -99,21 +99,23 @@ export const recordRunExperimentLog = Effect.fn("ResearchStudyRuns.logSettled")(
     return;
   }
   const { assessment, overrun, checks } = judged.evaluation;
-  const verdict =
-    overrun || checks.some((check) => check.status !== "passed") ? "hold" : LOG_VERDICT[assessment];
+  const forcedHold = overrun || checks.some((check) => check.status !== "passed");
+  const verdict = forcedHold ? "hold" : LOG_VERDICT[assessment];
+  const loggedAssessment = forcedHold && assessment !== "unassessed" ? "inconclusive" : assessment;
   const settledAt = Option.map(DateTime.make(at), DateTime.formatIso);
   const createdAt = Option.isSome(settledAt) ? settledAt.value : yield* nowIso;
   yield* sql`
     INSERT INTO research_experiment_log ${sql.insert({
       entry_id: "exp_run_" + sha256Hex(run.run_id).slice(0, 24),
       project_id: run.project_id,
+      thread_id: study.thread_id,
       revision: 1,
       verdict,
       do_not_retry: 0,
       title: studyReportTitle(study.hypothesis),
       hypothesis: study.hypothesis,
       change_text: run.condition_label,
-      result: `${judged.material.interpretation} (${assessment})`,
+      result: `${judged.material.interpretation} (${loggedAssessment})`,
       server_label: target.sshHost ? `${target.label} (${target.sshHost})` : target.label,
       study_id: run.study_id,
       run_id: run.run_id,
