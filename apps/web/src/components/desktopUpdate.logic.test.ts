@@ -370,3 +370,28 @@ it("passes a braced diagnostic through unchanged without an ICU error", () => {
   expect(getDesktopUpdateStatusText(state, gt)).toBe(diagnostic);
   expect(getDesktopUpdateIdleTooltip(state, gt).detail).toContain(diagnostic);
 });
+
+it("translates offline update-check errors using the Korean catalog without GitHub CLI text", () => {
+  const gt: DesktopUpdateTranslate = (source, args) => {
+    const value = translateFromCatalog(String(source));
+    return args ? gtFallback(value, args) : value;
+  };
+  const expected = translateFromCatalog("Check your internet connection and try again.");
+  expect(expected).toBe("인터넷 연결을 확인한 뒤 다시 시도해 주세요.");
+  for (const diagnostic of [
+    "Could not check for updates: Error: Check your internet connection and try again.",
+    "Could not check for updates: Error [ERR_INTERNET_DISCONNECTED]: net::ERR_INTERNET_DISCONNECTED",
+  ]) {
+    const state: DesktopUpdateState = {
+      ...baseState,
+      status: "error",
+      errorContext: "check",
+      message: diagnostic,
+    };
+    const error = getDesktopUpdateCheckError(state, gt);
+    expect(error).toBe(expected);
+    expect(error).not.toContain("GitHub CLI");
+    expect(error).not.toContain("Could not check for updates");
+    expect(getDesktopUpdateStatusText(state, gt)).toBe(expected);
+  }
+});

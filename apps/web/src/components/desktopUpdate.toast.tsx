@@ -91,7 +91,8 @@ async function reportUpdateCheck(bridge: UpdateCheckBridge, gt: DesktopUpdateTra
   } catch (error) {
     toastUpdateError(
       gt("Could not check for updates"),
-      (error instanceof Error && error.message) || gt("Update check failed."),
+      (error instanceof Error && translateDesktopUpdateMessage(error.message, gt)) ||
+        gt("Update check failed."),
     );
   }
 }

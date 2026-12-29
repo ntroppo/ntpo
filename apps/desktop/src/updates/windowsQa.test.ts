@@ -2,6 +2,7 @@
 import * as NodeAssert from "node:assert/strict";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  classifyGhFailure,
   ghCandidates,
   newerInstaller,
   qaRelease,
@@ -121,5 +122,37 @@ describe("installed Windows QA updates", () => {
       /ENOENT/,
     );
     assert.equal(calls, 1);
+  });
+
+  it("classifies offline and timeout gh failures as network errors without leaking stderr", () => {
+    assert.equal(
+      classifyGhFailure({ code: "ENOENT" }),
+      "GitHub CLI is not installed. Install it from cli.github.com, then sign in.",
+    );
+    for (const error of [
+      { code: 1, stderr: "error connecting to api.github.com\ncheck your internet connection" },
+      { code: 1, stderr: "dial tcp: lookup api.github.com: no such host" },
+      {
+        code: 1,
+        stderr: Buffer.from(
+          "connectex: A socket operation was attempted to an unreachable network.",
+        ),
+      },
+      { killed: true, stderr: "secret-should-not-leak" },
+      { code: "ETIMEDOUT", stderr: "secret-should-not-leak" },
+    ]) {
+      const message = classifyGhFailure(error);
+      assert.equal(message, "Check your internet connection and try again.");
+      assert.isFalse(message.includes("gh auth login"));
+      assert.isFalse(message.includes("secret-should-not-leak"));
+      assert.isFalse(message.includes("api.github.com"));
+    }
+
+    const authMessage = classifyGhFailure({ code: 1, stderr: "HTTP 401: Bad credentials" });
+    assert.equal(
+      authMessage,
+      "Check GitHub CLI access to ntroppo/ntpo with gh auth login on github.com.",
+    );
+    assert.isFalse(authMessage.includes("Bad credentials"));
   });
 });

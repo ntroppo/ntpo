@@ -68,6 +68,41 @@ export function ghCandidates(env: NodeJS.ProcessEnv = process.env): string[] {
 }
 
 const notInstalled = "GitHub CLI is not installed. Install it from cli.github.com, then sign in.";
+const networkUnavailable = "Check your internet connection and try again.";
+const authFailed = "Check GitHub CLI access to ntroppo/ntpo with gh auth login on github.com.";
+const NETWORK_ERROR_CODES = new Set([
+  "ETIMEDOUT",
+  "ENOTFOUND",
+  "ENETUNREACH",
+  "EHOSTUNREACH",
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "EAI_AGAIN",
+]);
+const NETWORK_STDERR_PATTERN =
+  /error connecting to|no such host|dial tcp|connectex|unreachable network|unreachable host|network is unreachable|no route to host|could not resolve|connection refused|connection reset|timed out|i\/o timeout|tls handshake timeout|temporary failure in name resolution|wsarecv|wsasend|getaddrinfo|err_internet_disconnected|err_name_not_resolved/iu;
+
+export function classifyGhFailure(error: {
+  readonly code?: string | number | undefined;
+  readonly killed?: boolean | undefined;
+  readonly stderr?: string | Buffer | undefined;
+}): string {
+  if (error.code === "ENOENT") return notInstalled;
+  if (
+    error.killed === true ||
+    (typeof error.code === "string" && NETWORK_ERROR_CODES.has(error.code))
+  ) {
+    return networkUnavailable;
+  }
+  const stderrText =
+    typeof error.stderr === "string"
+      ? error.stderr
+      : Buffer.isBuffer(error.stderr)
+        ? error.stderr.toString("utf8")
+        : "";
+  if (NETWORK_STDERR_PATTERN.test(stderrText)) return networkUnavailable;
+  return authFailed;
+}
 
 // Never ask the renderer for credentials or put them in the package, URLs or logs.
 async function gh(args: string[], download = false) {
@@ -88,12 +123,20 @@ async function gh(args: string[], download = false) {
     },
   }).then(
     ({ stdout }) => ({ stdout }),
-    // Keep only the code: gh's own output stays out of messages and logs.
-    (error: NodeJS.ErrnoException) => ({ code: error.code }),
+    // Inspect stderr only to classify the failure; gh's own output stays out of messages and logs.
+    (
+      error: NodeJS.ErrnoException & {
+        readonly killed?: boolean | undefined;
+        readonly stderr?: string | Buffer | undefined;
+      },
+    ) => ({
+      code: error.code,
+      killed: error.killed,
+      stderr: error.stderr,
+    }),
   );
   if ("stdout" in result) return result.stdout;
-  if (result.code === "ENOENT") throw new Error(notInstalled);
-  throw new Error("Check GitHub CLI access to ntroppo/ntpo with gh auth login on github.com.");
+  throw new Error(classifyGhFailure(result));
 }
 
 const lockCodes = new Set(["EPERM", "EBUSY", "EACCES"]);

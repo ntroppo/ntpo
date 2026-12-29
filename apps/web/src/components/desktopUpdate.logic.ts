@@ -254,6 +254,16 @@ export function getDesktopUpdateStatusText(
   );
 }
 
+const NETWORK_UPDATE_ERROR_PATTERN =
+  /(?:\bERR_INTERNET_DISCONNECTED\b|\bERR_NAME_NOT_RESOLVED\b|\bERR_NETWORK_CHANGED\b|\bERR_CONNECTION_REFUSED\b|\bERR_CONNECTION_TIMED_OUT\b|\bERR_ADDRESS_UNREACHABLE\b|\bENOTFOUND\b|\bENETUNREACH\b|\bEHOSTUNREACH\b|\bECONNREFUSED\b|\bECONNRESET\b|\bETIMEDOUT\b|\bEAI_AGAIN\b|net::ERR_|getaddrinfo|no such host|network is unreachable|error connecting to)/iu;
+
+function isNetworkUpdateErrorMessage(message: string): boolean {
+  return (
+    message.includes("Check your internet connection and try again.") ||
+    NETWORK_UPDATE_ERROR_PATTERN.test(message)
+  );
+}
+
 export function translateDesktopUpdateMessage(
   message: string | null | undefined,
   gt: DesktopUpdateTranslate,
@@ -286,6 +296,9 @@ export function translateDesktopUpdateMessage(
     case "Automatic restart postponed: WSL activity cannot be verified.":
       return gt("Automatic restart postponed: WSL activity cannot be verified.");
     default:
+      if (message && isNetworkUpdateErrorMessage(message)) {
+        return gt("Check your internet connection and try again.");
+      }
       return message ?? null;
   }
 }
