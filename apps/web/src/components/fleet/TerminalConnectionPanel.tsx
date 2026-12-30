@@ -1,18 +1,7 @@
-import { useEffect, useState } from "react";
+import { RetryCountdown } from "../RetryCountdown";
 import { Button } from "../ui/button";
 import { MAX_RETRIES } from "./openTerminals";
 import type { TerminalRetry } from "./useTmuxConnections";
-
-function Countdown({ at, count, ko }: { at: number; count: string; ko: boolean }) {
-  const [now, setNow] = useState(() => Date.now());
-  // oxlint-disable-next-line ntpo/react-effect-budget -- The clock is outside React; it only runs while a wait is on screen.
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  const seconds = Math.max(1, Math.ceil((at - now) / 1000));
-  return ko ? `${seconds}초 뒤에 다시 시도해요${count}` : `Trying again in ${seconds}s${count}`;
-}
 
 /** Covers a terminal that is not connected, with the way back. */
 export function TerminalConnectionPanel({
@@ -61,7 +50,7 @@ export function TerminalConnectionPanel({
         ) : retry.at === null ? (
           (ko ? "연결하고 있어요" : "Connecting") + count
         ) : (
-          <Countdown key={retry.at} at={retry.at} count={count} ko={ko} />
+          <RetryCountdown key={retry.at} at={retry.at} count={count} ko={ko} />
         )}
       </p>
       <div className="mt-3 flex flex-wrap justify-center gap-2">

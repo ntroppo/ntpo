@@ -222,7 +222,7 @@ it("separates identical aliases across dispatchers and port overrides, and signa
     id === "p2" ? { ok: false } : study(id, "gpu-east", id === "p0" ? 2222 : null),
   );
   await using screen = await render(<RouterProvider router={launch()} />);
-  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await expect.element(screen.getByText(/작업 상태를 다시 읽고 있어요/)).toBeVisible();
   await expect
     .element(screen.getByRole("region", { name: "gpu-east:2222" }).getByText("이미지 분류"))
     .toBeVisible();
@@ -238,7 +238,7 @@ it("separates identical aliases across dispatchers and port overrides, and signa
     .not.toBeInTheDocument();
   state.read.mockResolvedValue({ ok: true, value: { study: null } });
   await screen.getByRole("button", { name: "새로고침" }).click();
-  await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+  await expect.element(screen.getByText(/작업 상태를 다시 읽고 있어요/)).not.toBeInTheDocument();
   await expect.element(screen.getByText("이미지 분류")).not.toBeInTheDocument();
 });
 
@@ -248,7 +248,7 @@ it("shows a server with a failed project read under connection checks until reco
     projectId === "p1" ? { ok: false } : { ok: true, value: { study: null } },
   );
   await using screen = await render(<RouterProvider router={launch()} />);
-  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await expect.element(screen.getByText(/작업 상태를 다시 읽고 있어요/)).toBeVisible();
   await screen.getByRole("searchbox").fill("gpu-west");
   await expect.element(screen.getByText("연결 확인 필요 1")).toBeVisible();
   await expect.element(screen.getByText(/작업 없음/)).not.toBeInTheDocument();

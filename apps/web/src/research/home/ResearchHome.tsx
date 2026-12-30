@@ -68,6 +68,7 @@ import { useLoopBridge } from "./useLoopBridge";
 import { ResearchLoopHome } from "./ResearchLoopHome";
 import { refreshOrbits } from "./useUnifiedOrbits";
 import { useHomeLaunch } from "./useHomeLaunch";
+import { StudyRetryText } from "./StudyLoadStrips";
 import { formatStudyLoadFailure, lastCheckedLabel, useHomeStudies } from "./useHomeStudies";
 import {
   HypothesisInterviewStage,
@@ -104,7 +105,6 @@ const copy = {
     error: "대화를 열지 못했어요. 프로젝트와 연결을 확인한 뒤 다시 시도해 주세요.",
     refresh: "새로고침",
     loading: "작업 확인 중…",
-    failed: "일부 작업을 불러오지 못했어요. 연결 상태를 확인해 주세요.",
     current: "작업 현황",
     action: "검토 필요",
     live: "진행 중",
@@ -137,7 +137,6 @@ const copy = {
     error: "Could not open the chat. Check the project and connection and try again.",
     refresh: "Refresh",
     loading: "Checking work…",
-    failed: "Some tasks could not be loaded. Check your connection.",
     current: "Overview",
     action: "Needs review",
     live: "In progress",
@@ -151,11 +150,10 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
   const t = copy[locale];
   const all = useProjects();
   const projects = all.filter((p) => !p.isScratch && p.archivedAt == null);
-  const { lastComplete, entries, failures, failedDetails, loading, refresh } = useHomeStudies(all);
+  const studies = useHomeStudies(all);
+  const { lastComplete, entries, failures, loading, refresh } = studies;
   const hosts = new Map(useEnvironmentIdentities().map((h) => [h.environmentId, h.label]));
-  const loadError = failures
-    ? (formatStudyLoadFailure(failedDetails, hosts, locale === "ko") ?? t.failed)
-    : null;
+  const loadError = formatStudyLoadFailure(studies.warnings, hosts, locale === "ko");
   const [layout, applyLayout] = useState(readLayout);
   const threads = useQuietThreadShells();
   const navigate = useNavigate();
@@ -900,6 +898,8 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
             refresh();
             refreshOrbits();
           }}
+          retrying={studies.retry}
+          retryNow={studies.retryNow}
           error={errorMessage || loadError}
           checked={lastComplete}
           open={(row, id, panel) => void run(() => open(row, id, panel))}
@@ -926,16 +926,19 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
                 }}
               />
             )}
-            {loadError ? (
-              <p role="alert" className="text-sm text-muted-foreground">
-                {loadError}
-                {lastComplete && (
-                  <span className="block text-sm text-muted-foreground">
-                    {lastCheckedLabel(lastComplete, locale === "ko")}
+            {(studies.retry || loadError) && (
+              <p className="text-sm text-muted-foreground tabular-nums">
+                {studies.retry && <StudyRetryText retrying={studies.retry} />}
+                {loadError && (
+                  <span role="alert" className="block">
+                    {loadError}
                   </span>
                 )}
+                {lastComplete && (
+                  <span className="block">{lastCheckedLabel(lastComplete, locale === "ko")}</span>
+                )}
               </p>
-            ) : null}
+            )}
             {errorMessage ? (
               <p role="alert" className="text-sm text-destructive">
                 {errorMessage}

@@ -26,6 +26,7 @@ import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { homeProjectKey, projectDraft } from "~/research/home/homeProject";
 import {
   lastCheckedLabel,
+  STUDY_RETRY_LIMIT,
   useHomeStudies,
   studyStatus,
   type HomeStudy,
@@ -98,7 +99,7 @@ export function SidebarResearchProjects(props: Props) {
   const text = useResearchText();
   const projects = useProjects();
   const hosts = useEnvironmentIdentities();
-  const { lastComplete, entries, refresh, loading, failures } = useHomeStudies(projects);
+  const { lastComplete, entries, refresh, loading, failures, retry } = useHomeStudies(projects);
   const select = useAtomSet(projectDraft);
   const navigate = useNavigate();
   const open = useOpenStudy(useNewThreadHandler());
@@ -632,7 +633,13 @@ export function SidebarResearchProjects(props: Props) {
         )}
         {failures > 0 && (
           <p role="status" className="px-2 text-xs text-muted-foreground">
-            {ko ? "일부 작업을 불러오지 못했어요." : "Some tasks could not be loaded."}
+            {retry
+              ? ko
+                ? `일부 작업을 다시 불러오고 있어요 (${retry.attempt}/${STUDY_RETRY_LIMIT})`
+                : `Loading some tasks again (${retry.attempt}/${STUDY_RETRY_LIMIT})`
+              : ko
+                ? "일부 작업을 불러오지 못했어요."
+                : "Some tasks could not be loaded."}
             {lastComplete && (
               <span className="block text-xs text-muted-foreground">
                 {lastCheckedLabel(lastComplete, ko)}

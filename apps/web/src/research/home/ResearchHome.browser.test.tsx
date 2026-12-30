@@ -124,9 +124,9 @@ it("lists pending results separately from plan approvals and running work withou
   state.read.mockImplementation(async () => ({ ok: false, failure: { kind: "unavailable" } }));
   await screen.getByRole("button", { name: "홈 메뉴" }).click();
   await page.getByRole("menuitem", { name: "새로고침" }).click();
-  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await expect.element(screen.getByText(/다시 시도해요 \(1\/4\)/)).toBeVisible();
   await expect.element(attention).not.toBeInTheDocument();
-  expect(screen.getByRole("alert").element().textContent).toContain("마지막 전체 확인");
+  await expect.element(screen.getByText(/마지막 전체 확인/)).toBeVisible();
 });
 it("shows the current destination, cancels with Escape and supports keyboard selection", async () => {
   using _locale = researchLocaleScope("ko");
@@ -283,7 +283,7 @@ it("stays on Home when a project could not be checked", async () => {
   state.read.mockReset().mockResolvedValue({ ok: false, failure: { kind: "unavailable" } });
   using app = launch();
   await using screen = await render(<RouterProvider router={app.router} />, { router: false }); // Mount the actual home route.
-  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await expect.element(screen.getByText(/뒤에 다시 시도해요/)).toBeVisible();
   expect(app.router.state.location.pathname).toBe("/");
 });
 
