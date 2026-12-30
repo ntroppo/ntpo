@@ -373,11 +373,7 @@ export function SidebarResearchProjects(props: Props) {
                     </span>
                   )}
                 </span>
-                {active && (
-                  <span className="shrink-0 text-xs font-normal text-sidebar-muted-foreground">
-                    {ko ? "필터됨" : "Filtered"}
-                  </span>
-                )}
+                {active && <span className="sr-only">{ko ? "선택됨" : "Selected"}</span>}
                 <span
                   className={
                     multipleHosts

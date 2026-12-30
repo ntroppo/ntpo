@@ -170,12 +170,12 @@ it("labels each piece of mixed work with its phase and joins it to its server", 
   await using screen = await render(<Harness servers={topology({ id: "gpu-01", panes: mixed })} />);
   await expect
     .element(
-      screen.getByRole("button", { name: "gpu-01 실험 중 1 개선 중 1 답변 대기 1 결과 보고 1" }),
+      screen.getByRole("button", { name: "gpu-01 실험 중 1 작업 중 1 답변 대기 1 결과 보고 1" }),
     )
     .toBeVisible();
   for (const name of [
     "train_lm 실험 중",
-    "refactor 개선 중",
+    "refactor 작업 중",
     "review 답변 대기",
     "eval_done 결과 보고",
   ])
@@ -293,7 +293,7 @@ it("opens the selected thread or study before offering a new chat", async () => 
   await firstAction().click();
   expect(onOpenThread).toHaveBeenLastCalledWith({ environmentId: "gpu-01", threadId });
 
-  await screen.getByRole("button", { name: "refactor 개선 중" }).click();
+  await screen.getByRole("button", { name: "refactor 작업 중" }).click();
   await expect.element(firstAction()).toHaveTextContent("대화 열기");
   await firstAction().click();
   expect(onOpenThread).toHaveBeenLastCalledWith({ environmentId: "gpu-01-second", threadId });

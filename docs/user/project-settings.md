@@ -412,10 +412,11 @@ From a terminal, `ntpo storage --dry-run` lists the default selection and `ntpo 
 asks you to approve exactly that list in the ntpo app; run it again with `--approval <id>` once
 you have. Agents use the same approval: they can look, and a person decides what goes.
 
-ntpo warns when a machine runs low on disk: Fleet shows an alert with **Free up space**, chats on
-that machine show a warning, and you get one notification each time the level gets worse, following
-your notification settings. For a server you reach over SSH, the desktop app's chat warning also
-opens a terminal there, even when a full disk keeps ntpo from starting on it. A disk is low when free space is under both 15% and 50 GiB, and almost full under both 5% and 15 GiB, so a
+ntpo warns when a machine runs low on disk: a notice appears once per machine in the bottom right
+corner and does not come back after you close it. Fleet keeps an alert with **Free up space**, and
+the server status line above that machine's chats keeps showing the space left. When a full disk
+keeps ntpo from starting on a server you reach over SSH, the desktop app's chat shows the error and
+can open a terminal there. A disk is low when free space is under both 15% and 50 GiB, and almost full under both 5% and 15 GiB, so a
 large disk is not flagged with hundreds of gigabytes free and a small cloud machine is not flagged
 while half empty. Change the limits with `fleet.pressure` (`elevatedDiskFreePercent`,
 `elevatedDiskFreeGiB`, `criticalDiskFreePercent`, `criticalDiskFreeGiB`) in that machine's

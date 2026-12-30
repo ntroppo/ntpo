@@ -46,13 +46,9 @@ import { runtimeDrainAtom } from "../../state/server";
 import { useCopyConnectionDiagnostic } from "../../hooks/useCopyConnectionDiagnostic";
 import { reconcileSshConnectionPresentation } from "@ntpo/client-runtime/connection";
 import { OpenServerTerminalButton } from "./OpenServerTerminalButton";
-import { formatDiskFreeSummary, isDiskSpaceError, notableDiskPath } from "./remoteDiskGuard";
-import {
-  NO_THREAD_HOST_VALUE_ATOM,
-  reportedDiskStateAtom,
-  sshAliasAtom,
-  telemetryDiskWarningAtom,
-} from "./threadHost";
+import { useDiskSpaceNotice } from "../DiskSpaceNotice";
+import { isDiskSpaceError } from "./remoteDiskGuard";
+import { NO_THREAD_HOST_VALUE_ATOM, sshAliasAtom, telemetryDiskWarningAtom } from "./threadHost";
 
 export type EnvironmentUnavailableState = {
   readonly environmentId: EnvironmentId;
@@ -184,24 +180,18 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     serverUpdateState === dismissedServerUpdateState ||
     isServerUpdateFailureDismissed(serverUpdateState);
   const supportsStorageUsage = serverConfig?.environment.capabilities.storageUsage === true;
-  const reportedDiskState = useAtomValue(
-    activeThreadEnvironmentId !== null && supportsStorageUsage
-      ? reportedDiskStateAtom(activeThreadEnvironmentId)
-      : NO_THREAD_HOST_VALUE_ATOM,
-  );
+  // A server that reports its own disk is watched for the whole app, by its own limits.
   const telemetryDiskWarning = useAtomValue(
-    activeThreadEnvironmentId !== null
+    activeThreadEnvironmentId !== null && serverConfig !== null && !supportsStorageUsage
       ? telemetryDiskWarningAtom(activeThreadEnvironmentId)
       : NO_THREAD_HOST_VALUE_ATOM,
   );
-  // Telemetry is judged by default limits, so it never overrules what the server itself reports.
-  const diskWarning =
-    reportedDiskState === null || reportedDiskState.kind === "unavailable"
-      ? telemetryDiskWarning
-      : reportedDiskState.kind === "warning"
-        ? reportedDiskState.warning
-        : null;
-  const [dismissedDiskWarningKey, setDismissedDiskWarningKey] = useState<string | null>(null);
+  useDiskSpaceNotice(
+    activeThreadEnvironmentId,
+    activeEnvironment?.label ?? serverConfig?.environment.label ?? activeThreadEnvironmentId ?? "",
+    telemetryDiskWarning,
+    false,
+  );
   const targetId =
     activeEnvironmentUnavailableState?.environmentId ??
     activeThreadEnvironmentId ??
@@ -335,61 +325,6 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
             </Tooltip>
           </>
         ),
-      });
-    }
-    const diskWarningKey =
-      diskWarning !== null
-        ? `${activeThreadEnvironmentId}:${diskWarning.level}:${diskWarning.path ?? ""}:${diskWarning.since ?? ""}`
-        : null;
-    if (
-      !activeEnvironmentUnavailableState &&
-      activeThreadEnvironmentId !== null &&
-      diskWarning !== null &&
-      dismissedDiskWarningKey !== diskWarningKey
-    ) {
-      const critical = diskWarning.level === "critical";
-      const label =
-        activeEnvironment?.label ?? serverConfig?.environment.label ?? activeThreadEnvironmentId;
-      const summary = [notableDiskPath(diskWarning.path), formatDiskFreeSummary(diskWarning, ko)]
-        .filter(Boolean)
-        .join(" · ");
-      const headline = critical
-        ? ko
-          ? "디스크가 거의 가득 찼어요"
-          : "Disk almost full"
-        : ko
-          ? "디스크 여유 공간이 부족해요"
-          : "Low disk space";
-      items.push({
-        id: `disk-warning:${diskWarningKey}`,
-        variant: critical ? "error" : "warning",
-        priority: critical ? "urgent" : "notice",
-        icon: <HardDriveIcon />,
-        title: `${label} · ${headline}`,
-        description: ko
-          ? `${summary} · 가득 차면 원격 연결이 끊길 수 있어요.`
-          : `${summary} · Remote connection may fail if full.`,
-        actions: (
-          <>
-            <OpenServerTerminalButton sshAlias={sshAlias} label={label} />
-            {supportsStorageUsage ? (
-              <Button
-                size="xs"
-                variant="ghost"
-                onClick={() =>
-                  void navigate({
-                    to: "/settings/storage",
-                    search: { machine: activeThreadEnvironmentId },
-                  })
-                }
-              >
-                {ko ? "저장소 관리" : "Storage"}
-              </Button>
-            ) : null}
-          </>
-        ),
-        dismissLabel: ko ? "디스크 경고 닫기" : "Dismiss disk warning",
-        onDismiss: () => setDismissedDiskWarningKey(diskWarningKey),
       });
     }
     if (
