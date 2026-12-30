@@ -27,78 +27,8 @@ import {
 } from "../fixtures.testkit";
 import { ResearchHarness, researchLocaleScope } from "../harness.testkit";
 import { StudyReader } from "./StudyReader";
+import { studyViewFixture } from "./studyView.testkit";
 import { refreshResources } from "../resource";
-
-function studyViewFixture(): StudyView {
-  const base = {
-    condition: "Baseline",
-    metric: "Time",
-    value: 6,
-    unit: "ms",
-    evaluator: "v1",
-    inputVersion: "inputs",
-    codeVersion: "code",
-    source: "a",
-  };
-  return {
-    digest: SHA_A,
-    assessment: "inconclusive",
-    comparable: true,
-    history: [],
-    evidenceText: null,
-    material: {
-      schema: 1,
-      synthetic: true,
-      question: "Which query ran faster?",
-      execution: "completed",
-      interpretation: "DEMO observation",
-      changes: "New condition",
-      limitation: "Uncertain sample",
-      next: "Review manifest",
-      proposedAssessment: "inconclusive",
-      replication: "not_requested",
-      comparison: {
-        compatible: true,
-        explanation: "Same inputs",
-        baseline: base,
-        condition: { ...base, source: "b", condition: "Indexed", value: 3 },
-      },
-      checks: [],
-      sources: [
-        {
-          id: "a",
-          name: "Open baseline source",
-          attempt: "test-attempt",
-          digest: SHA_A,
-          availability: "available",
-        },
-      ],
-    },
-    proposal: {
-      previous: null,
-      revision: 1,
-      target: "test",
-      generation: 1,
-      enrollment: SHA_A,
-      project: PROJECT_ID,
-      account: "account",
-      recipe: SHA_A,
-      digest: SHA_A,
-      purpose: "exploration",
-      unit: "cpu_ms",
-      ceiling: 5,
-      expires: 10,
-      direction: 1,
-      evaluation: "Compare",
-      evaluationRevision: 1,
-      directionDigest: SHA_A,
-      decision: "d",
-      validFrom: 0,
-      accounting: null,
-      policy: null,
-    },
-  };
-}
 
 it.each(["ko", "en"] as const)(
   "leads with one %s reading of the findings and preserves all passage destinations",
@@ -835,7 +765,7 @@ it("leads with the current comparison when older runs cannot be compared and kee
     latestReportId: doc.version.reportId,
     runs: [
       run,
-      { ...run, runId: "different-unit", unit: "s" },
+      { ...run, runId: "different-unit", unit: "%" },
       { ...run, runId: "missing", baselineValue: null },
     ],
   };
@@ -933,3 +863,117 @@ it.each(["ko", "en"] as const)(
     }
   },
 );
+
+it("opens the evidence behind a contradicted mean from the report and flags it on the board", async () => {
+  using _locale = researchLocaleScope("en");
+  const doc = reportDocumentFixture({ studyAvailable: true });
+  const base = studyViewFixture();
+  const { comparison } = base.material;
+  const view: StudyView = {
+    ...base,
+    material: {
+      ...base.material,
+      comparison: {
+        ...comparison,
+        baseline: { ...comparison.baseline!, samples: [8, 10], sampleCount: 2 },
+      },
+    },
+  };
+  const fake = createFakeResearch({
+    reportRead: (q) =>
+      ok({ ...doc, study: { ...view, evidenceText: q.study?.evidence ? "elapsed 8, 10" : null } }),
+  });
+  const state = { ...runningStudyStateFixture(), latestReportId: doc.version.reportId };
+  const target = document.createElement("div");
+  document.body.append(target);
+  try {
+    const reader = (current: boolean) => (
+      <ResearchHarness fake={fake}>
+        <BoardResult value={{ target, state }}>
+          <StudyReader locator={doc.version} current={current} />
+        </BoardResult>
+      </ResearchHarness>
+    );
+    await using screen = await render(reader(false));
+    await screen.getByRole("button", { name: "Inspect: Open baseline source" }).click();
+    const dialog = page.getByRole("dialog", { name: "Open baseline source" });
+    await expect.element(dialog.getByText("elapsed 8, 10")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(dialog).not.toBeInTheDocument();
+    await screen.rerender(reader(true));
+    const badge = page.getByRole("group", { name: "Verification summary" });
+    await expect.element(badge.getByText("Contradicted 1")).toBeVisible();
+    const reliability = page.getByRole("region", { name: "Reliability and interpretation" });
+    await expect
+      .element(reliability.getByText("Baseline mean: reported 6 ms", { exact: false }))
+      .toBeVisible();
+  } finally {
+    target.remove();
+  }
+});
+
+it("opens a conflicting run from the board's verification details and closes it with Escape", async () => {
+  using _locale = researchLocaleScope("en");
+  const doc = reportDocumentFixture({ studyAvailable: true });
+  const base = studyViewFixture();
+  const view: StudyView = {
+    ...base,
+    assessment: "supported",
+    material: { ...base.material, synthetic: false },
+  };
+  const fake = createFakeResearch({ reportRead: () => ok({ ...doc, study: view }) });
+  const running = runningStudyStateFixture();
+  const run = {
+    ...running.runs[0]!,
+    status: "completed" as const,
+    execution: "completed" as const,
+    baselineValue: 6,
+    conditionValue: 3,
+    unit: "ms",
+  };
+  const state: ResearchStudyState = {
+    ...running,
+    study: { ...running.study!, metric: "Time" },
+    latestReportId: doc.version.reportId,
+    runs: [
+      run,
+      // Recorded in seconds, so it also shows that a convertible unit is compared and not dropped.
+      {
+        ...run,
+        runId: "run_2",
+        conditionLabel: "Cold cache",
+        baselineValue: 0.0625,
+        conditionValue: 0.125,
+        unit: "s",
+        startedAt: 2000,
+      },
+    ],
+  };
+  const target = document.createElement("div");
+  document.body.append(target);
+  try {
+    await using _screen = await render(
+      <ResearchHarness fake={fake}>
+        <BoardResult value={{ target, state }}>
+          <StudyReader locator={doc.version} current />
+        </BoardResult>
+      </ResearchHarness>,
+    );
+    const badge = page.getByRole("group", { name: "Verification summary" });
+    await expect.element(badge.getByText("1 run disagrees with the verdict")).toBeVisible();
+    const toggle = badge.getByRole("button", { name: "Verification details" });
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.click();
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+    const callout = badge.getByRole("group", { name: "Check these first" });
+    await callout.getByRole("button", { name: "Cold cache 62.5 → 125 ms" }).click();
+    const dialog = page.getByRole("dialog", { name: "Cold cache" });
+    await expect.element(dialog.getByText("0.125 s")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(dialog).not.toBeInTheDocument();
+    await toggle.click();
+    await expect.element(callout).not.toBeInTheDocument();
+  } finally {
+    target.remove();
+  }
+});

@@ -1,6 +1,12 @@
 import type { ResearchStudyState, StudyView } from "@ntpo/contracts";
 import { computeWelchComparison, formatWelchP } from "@ntpo/shared/studyInference";
-import { comparablePair, resultConditionLabel, resultMetricLabel } from "../board/BoardResult";
+import {
+  comparablePair,
+  lowerIsBetterFor,
+  resultConditionLabel,
+  resultMetricLabel,
+} from "../board/BoardResult";
+import { meanMismatches } from "./meanReaggregation";
 import { formatNum, measureStats, secondaryMetricsOf, trendOf } from "./studyStats";
 
 export interface ResultExplanation {
@@ -184,15 +190,33 @@ export function explainStudyResult(
   }
 
   const metricName = resultMetricLabel(pair.metric, ko);
+  // Significance and effect size are computed from the reported means, so neither can stand here.
+  const mismatches = meanMismatches(comparison, ko);
+  if (mismatches.length > 0)
+    return {
+      headline: ko
+        ? `${metricName} 보고값이 기록된 표본과 맞지 않아 변화를 판단하기 어려워요.`
+        : `The reported ${metricName} does not match its recorded samples, so the change cannot be judged yet.`,
+      headlineTone: "destructive",
+      reliability: {
+        label: ko ? "신뢰 보류" : "Blocked",
+        tone: "destructive",
+        detail: ko
+          ? `보고값이 표본과 맞지 않아 통계 결과를 근거로 삼기 어려워요. ${mismatches.join(" · ")}`
+          : `The report disagrees with its own samples, so its statistics cannot be relied on. ${mismatches.join(" · ")}`,
+      },
+      guardrailSummary,
+      decisionLink,
+      nextGuidance: ko
+        ? "보고값과 표본 기록 중 어느 쪽이 맞는지 먼저 확인해 주세요."
+        : "Check whether the reported value or the recorded samples are right first.",
+    };
   const conditionName = comparison.condition
     ? resultConditionLabel(comparison.condition.condition, ko)
     : ko
       ? "실험 조건"
       : "experiment";
-  const lowerIsBetter =
-    state.study?.metric === pair.metric && state.study?.metricUnit === pair.unit
-      ? state.study?.metricDirection === "lower_is_better"
-      : undefined;
+  const lowerIsBetter = lowerIsBetterFor(pair, state.study);
   const trend = trendOf(pair.from, pair.to, lowerIsBetter);
   const baseStats = measureStats(comparison.baseline);
   const condStats = measureStats(comparison.condition);

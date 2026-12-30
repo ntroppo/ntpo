@@ -179,6 +179,21 @@ describe("explainStudyResult", () => {
     expect(out.reliability.tone).toBe("warning");
   });
 
+  it("withholds confidence when a reported mean contradicts its own samples", () => {
+    const view = makeView();
+    const { comparison } = view.material;
+    const contradicted = makeView({
+      comparison: { ...comparison, condition: { ...comparison.condition!, value: 80 } },
+    });
+    const ko = explainStudyResult(contradicted, studyState, true);
+    expect(ko.reliability).toMatchObject({ label: "신뢰 보류", tone: "destructive" });
+    expect(ko.reliability.detail).toContain("실험 평균: 보고값 80 ms, 표본 계산값 98 ms");
+    expect(ko.headlineTone).toBe("destructive");
+    const en = explainStudyResult(contradicted, studyState, false);
+    expect(JSON.stringify(en)).not.toContain("High confidence");
+    expect(en.reliability.detail).toContain("Experiment mean: reported 80 ms, samples give 98 ms");
+  });
+
   it("blocks adopting a raw improvement when a check fails", () => {
     const failed = makeView({
       checks: [{ name: "정확도", evaluator: "eval", status: "failed", source: "s1" }],

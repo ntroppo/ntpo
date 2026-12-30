@@ -119,20 +119,104 @@ function checkResult(
   });
 }
 
+/** An exact fraction. `den` is always positive; the pair is not reduced. */
+type Rational = { readonly num: bigint; readonly den: bigint };
+
+const abs = (n: bigint) => (n < 0n ? -n : n);
+
+/** Reads a decimal such as "-12.5" or "1e-7" exactly. */
+function parseDecimal(text: string): Rational {
+  const [mantissa = "", exponent = "0"] = text.split("e");
+  const [whole = "", fraction = ""] = mantissa.split(".");
+  const digits = BigInt(whole + fraction);
+  const scale = Number(exponent) - fraction.length;
+  return scale >= 0
+    ? { num: digits * 10n ** BigInt(scale), den: 1n }
+    : { num: digits, den: 10n ** BigInt(-scale) };
+}
+
+/** Reads the shortest decimal that names a finite number, so 0.1 becomes exactly 1/10. */
+const rational = (value: number) => parseDecimal(String(value));
+
+const bitLength = (n: bigint) => n.toString(2).length;
+
+/** The nearest double, with ties to even, as IEEE 754 rounds. Never returns negative zero. */
+function ratToNumber({ num, den }: Rational): number {
+  const size = abs(num);
+  if (size === 0n) return 0;
+  const scaled = (shift: number) =>
+    shift < 0 ? { num: size << BigInt(-shift), den } : { num: size, den: den << BigInt(shift) };
+  // The bit lengths place size / den in [2 ** (exponent - 1), 2 ** (exponent + 1)).
+  let exponent = bitLength(size) - bitLength(den);
+  const leading = scaled(exponent);
+  if (leading.num < leading.den) exponent--;
+  if (exponent > 1023) return num < 0n ? -Infinity : Infinity;
+  // A significand has 53 bits, and no bit is worth less than the smallest subnormal.
+  const unit = Math.max(exponent - 52, -1074);
+  const { num: dividend, den: divisor } = scaled(unit);
+  let significand = dividend / divisor;
+  const remainder = 2n * (dividend % divisor);
+  if (remainder > divisor || (remainder === divisor && significand % 2n === 1n)) significand++;
+  if (significand === 0n) return 0;
+  // Exact, because the significand is at most 2 ** 53; the largest one overflows to Infinity.
+  const magnitude = Number(significand) * 2 ** unit;
+  return num < 0n ? -magnitude : magnitude;
+}
+
+/** The gap between a finite double and the next one away from zero. */
+function ulp(value: number): number {
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, value);
+  const biasedExponent = (view.getUint16(0) >> 4) & 0x7ff;
+  return 2 ** (Math.max(biasedExponent, 1) - 1075);
+}
+
+/** Negative, zero or positive as `a` is below, equal to or above `b`. */
+function order(a: Rational, b: Rational): -1 | 0 | 1 {
+  const left = a.num * b.den;
+  const right = b.num * a.den;
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function distance(a: Rational, b: Rational): Rational {
+  return { num: abs(a.num * b.den - b.num * a.den), den: a.den * b.den };
+}
+
+/** Every supported unit pair differs by a whole factor in one of the two directions. */
+function convertExact(value: Rational, from: string, to: string): Rational | null {
+  const up = convert(1, from, to);
+  const down = convert(1, to, from);
+  if (up === null || down === null) return null;
+  return up >= 1
+    ? { num: value.num * BigInt(up), den: value.den }
+    : { num: value.num, den: value.den * BigInt(down) };
+}
+
 type Statistic = "mean" | "median" | "p95" | "sum" | "rate";
 
-function aggregate(samples: readonly number[], stat: Statistic) {
+function aggregate(samples: readonly number[], stat: Statistic): Rational {
   if (stat === "median" || stat === "p95") {
     const sorted = samples.toSorted((a, b) => a - b);
-    const index = (stat === "median" ? 0.5 : 0.95) * (sorted.length - 1);
-    const lower = sorted[Math.floor(index)];
-    const upper = sorted[Math.ceil(index)];
-    if (lower === undefined || upper === undefined) return NaN;
-    const weight = index - Math.floor(index);
-    return lower * (1 - weight) + upper * weight;
+    const [part, whole] = stat === "median" ? [1, 2] : [19, 20];
+    const position = part * (sorted.length - 1);
+    const index = Math.floor(position / whole);
+    const weight = BigInt(position % whole);
+    const lower = rational(sorted[index] ?? 0);
+    const upper = rational(sorted[index + 1] ?? 0);
+    const parts = BigInt(whole);
+    return {
+      num: lower.num * upper.den * (parts - weight) + upper.num * lower.den * weight,
+      den: lower.den * upper.den * parts,
+    };
   }
-  const sum = samples.reduce((total, sample) => total + sample, 0);
-  return stat === "sum" ? sum : sum / samples.length;
+  const values = samples.map(rational);
+  // Denominators are powers of ten, so the largest one divides evenly by the rest.
+  const den = values.reduce((max, value) => (value.den > max ? value.den : max), 1n);
+  const num = values.reduce(
+    (total, value) => total + (value.den === den ? value.num : value.num * (den / value.den)),
+    0n,
+  );
+  return stat === "sum" ? { num, den } : { num, den: den * BigInt(samples.length) };
 }
 
 export function verifyArithmeticReaggregation(input: {
@@ -153,21 +237,36 @@ export function verifyArithmeticReaggregation(input: {
   if (!Number.isFinite(reported) || !samples.every(Number.isFinite))
     return result("ERROR", "non_finite_input", "보고값 또는 표본에 유한하지 않은 수가 있습니다.");
 
-  const expected =
-    reportedUnit !== undefined && sampleUnit !== undefined
-      ? convert(reported, reportedUnit, sampleUnit)
-      : reported;
-  if (expected === null)
+  const computed = aggregate(samples, stat);
+  const converts = reportedUnit !== undefined && sampleUnit !== undefined;
+  const expected = converts
+    ? convertExact(rational(reported), reportedUnit, sampleUnit)
+    : rational(reported);
+  const computedAsReported = converts ? convertExact(computed, sampleUnit, reportedUnit) : computed;
+  if (expected === null || computedAsReported === null)
     return result("FAIL", "unit_mismatch", "보고값과 표본의 단위를 맞출 수 없습니다.");
 
-  const computed = aggregate(samples, stat);
-  if (!Number.isFinite(computed))
+  const values = { computed: ratToNumber(computed), expected: ratToNumber(expected) };
+  if (!Number.isFinite(values.computed) || !Number.isFinite(values.expected))
     return result("ERROR", "non_finite_result", "재계산 결과가 수치 범위를 벗어났습니다.");
-  const tolerance = input.tolerance ?? Math.max(1e-6, Math.abs(computed) * 1e-4);
-  if (!Number.isFinite(tolerance) || tolerance < 0)
+  if (input.tolerance !== undefined && !(Number.isFinite(input.tolerance) && input.tolerance >= 0))
     return result("ERROR", "invalid_tolerance", "허용 오차는 0 이상의 유한한 수여야 합니다.");
-  const values = { computed, expected };
-  if (Math.abs(expected - computed) > tolerance)
+  const difference = distance(expected, computed);
+  const tolerances =
+    input.tolerance === undefined
+      ? [
+          { num: 1n, den: 1_000_000n },
+          { num: abs(computed.num), den: computed.den * 10_000n },
+        ]
+      : input.tolerance === 0
+        ? []
+        : [rational(input.tolerance)];
+  // A report equal to the nearest double in its own unit cannot be stated any more precisely,
+  // so 1/3 passes at zero tolerance. Any other double differs from the aggregate.
+  const matches =
+    Object.is(reported === 0 ? 0 : reported, ratToNumber(computedAsReported)) ||
+    tolerances.some((tolerance) => order(difference, tolerance) <= 0);
+  if (!matches)
     return result(
       "FAIL",
       "arithmetic_mismatch",
@@ -275,13 +374,18 @@ export function verifyProtectedPaths(input: {
   });
 }
 
+// The most digits Number.prototype.toFixed can print; it also bounds the power of ten below.
+const MAX_DECIMALS = 100;
+
 export function verifyGrimProportion(input: {
   checkId: string;
   reportedPercent: number;
+  /** The percentage as printed, such as "33.33". Needed when a double cannot hold every digit. */
+  reportedText?: string;
   sampleSize: number;
   decimals: number;
 }): VerificationCheckItem {
-  const { checkId, reportedPercent, sampleSize, decimals } = input;
+  const { checkId, reportedPercent, reportedText, sampleSize, decimals } = input;
   const result = checkResult(checkId, "integrity", [
     { name: "표본 수 " + sampleSize, source: "declared" },
     { name: "소수점 이하 " + decimals + "자리", source: "declared" },
@@ -290,7 +394,8 @@ export function verifyGrimProportion(input: {
     !Number.isSafeInteger(sampleSize) ||
     sampleSize <= 0 ||
     !Number.isSafeInteger(decimals) ||
-    decimals < 0
+    decimals < 0 ||
+    decimals > MAX_DECIMALS
   )
     return result(
       "NO_COVERAGE",
@@ -305,13 +410,30 @@ export function verifyGrimProportion(input: {
     );
   if (!Number.isFinite(reportedPercent))
     return result("ERROR", "non_finite_input", "보고 비율이 유한한 수가 아닙니다.");
+  if (reportedText !== undefined) {
+    if (!/^[+-]?\d+(\.\d+)?$/u.test(reportedText) || Number(reportedText) !== reportedPercent)
+      return result(
+        "ERROR",
+        "invalid_reported_text",
+        "보고 비율의 원문이 십진수가 아니거나 보고값과 다릅니다.",
+      );
+  } else if (ulp(reportedPercent) >= 10 ** -decimals)
+    // Neighboring printed values share a double here, so the printed one is unknown.
+    return result(
+      "NO_COVERAGE",
+      "insufficient_numeric_precision",
+      "보고 비율을 담은 수의 정밀도가 보고 자릿수보다 낮아 검증할 수 없습니다.",
+    );
 
   // The nearest feasible count minimizes the distance to the reported percentage.
-  const k = Math.min(sampleSize, Math.max(0, Math.round((reportedPercent / 100) * sampleSize)));
-  const computed = (k / sampleSize) * 100;
-  const eps = 0.5 * 10 ** -decimals + 1e-12;
-  const values = { computed, expected: reportedPercent };
-  if (Math.abs(computed - reportedPercent) > eps)
+  const reported = parseDecimal(reportedText ?? String(reportedPercent));
+  const size = BigInt(sampleSize);
+  const nearest = (2n * reported.num * size + 100n * reported.den) / (200n * reported.den);
+  const k = nearest < 0n ? 0n : nearest > size ? size : nearest;
+  const computed = { num: 100n * k, den: size };
+  const halfStep = { num: 1n, den: 2n * 10n ** BigInt(decimals) };
+  const values = { computed: ratToNumber(computed), expected: reportedText ?? reportedPercent };
+  if (order(distance(computed, reported), halfStep) > 0)
     return result(
       "FAIL",
       "grim_impossible_proportion",
@@ -341,4 +463,181 @@ export function verifyEvidenceCitations(input: {
   if (citations.some((citation) => !citation.resolved))
     return result("FAIL", "unresolved_citation", "찾을 수 없는 인용이 있습니다.", { citations });
   return result("PASS", "citations_resolved", "모든 인용 위치를 확인했습니다.", { citations });
+}
+
+export function verifyThresholdClaim(input: {
+  checkId: string;
+  baseline: number;
+  condition: number;
+  /** Required relative improvement in basis points: 1000 is 10%. */
+  thresholdBps: number;
+  direction: "lower_is_better" | "higher_is_better";
+  operator: ">=" | ">";
+  baselineUnit?: string;
+  conditionUnit?: string;
+}): VerificationCheckItem {
+  const { baseline, condition, thresholdBps, baselineUnit, conditionUnit } = input;
+  const result = checkResult(input.checkId, "conclusion", [
+    { name: "개선율 " + input.operator + " " + thresholdBps / 100 + "%", source: "declared" },
+  ]);
+  if (![baseline, condition, thresholdBps].every(Number.isFinite))
+    return result("ERROR", "non_finite_input", "측정값 또는 기준에 유한하지 않은 수가 있습니다.");
+  if (!Number.isSafeInteger(thresholdBps))
+    return result("ERROR", "invalid_threshold", "개선 기준은 정수 bp여야 합니다.");
+  if (baseline <= 0)
+    return result(
+      "NO_COVERAGE",
+      "non_positive_baseline",
+      "기준값이 0 이하라 상대 개선율을 계산할 수 없습니다.",
+    );
+  const from = rational(baseline);
+  const to =
+    baselineUnit !== undefined && conditionUnit !== undefined
+      ? convertExact(rational(condition), conditionUnit, baselineUnit)
+      : rational(condition);
+  if (to === null)
+    return result("FAIL", "unit_mismatch", "기준값과 실험값의 단위를 맞출 수 없습니다.");
+
+  const drop = from.num * to.den - to.num * from.den;
+  // Both sides of the ratio share from.den * to.den, which cancels out.
+  const gain = {
+    num: input.direction === "lower_is_better" ? drop : -drop,
+    den: from.num * to.den,
+  };
+  const values = {
+    computed: ratToNumber({ num: gain.num * 100n, den: gain.den }),
+    expected: thresholdBps / 100,
+  };
+  if (!Number.isFinite(values.computed))
+    return result("ERROR", "non_finite_result", "개선율이 수치 범위를 벗어났습니다.");
+  const compared = order(gain, { num: BigInt(thresholdBps), den: 10_000n });
+  return compared > 0 || (compared === 0 && input.operator === ">=")
+    ? result("PASS", "threshold_met", "개선율이 선언한 기준을 충족합니다.", values)
+    : result("FAIL", "threshold_not_met", "개선율이 선언한 기준에 미치지 못합니다.", values);
+}
+
+export type VerificationCriteria = {
+  readonly evaluation?: string | null;
+  readonly direction?: string | null;
+  readonly directionDigest?: string | null;
+  readonly evaluationRevision?: number | string | null;
+};
+/** `context` is what the study already knew, which every locked decision extends. */
+export type VerificationCriteriaChange = "evaluation" | "direction" | "revision" | "context";
+
+/** Names what differs between two criteria; a field missing on both sides is unchanged. */
+export function changedCriteria(
+  current: VerificationCriteria,
+  previous: VerificationCriteria,
+): readonly VerificationCriteriaChange[] {
+  const differs = (field: keyof VerificationCriteria) =>
+    String(current[field] ?? "") !== String(previous[field] ?? "");
+  const changes: VerificationCriteriaChange[] = [];
+  if (differs("evaluation")) changes.push("evaluation");
+  if (differs("direction")) changes.push("direction");
+  if (differs("evaluationRevision")) changes.push("revision");
+  if (differs("directionDigest")) changes.push("context");
+  return changes;
+}
+
+const criteriaLabel: Record<VerificationCriteriaChange, string> = {
+  evaluation: "평가 기준",
+  direction: "연구 방향",
+  revision: "기준 버전",
+  context: "연구 맥락",
+};
+
+export function verifyCriteriaDrift(input: {
+  checkId: string;
+  current: VerificationCriteria;
+  previous?: VerificationCriteria | null;
+}): VerificationCheckItem {
+  const { current, previous } = input;
+  const result = checkResult(input.checkId, "design", []);
+  if (!previous)
+    return result("NOT_APPLICABLE", "no_prior_criteria", "비교할 이전 평가 기준이 없습니다.");
+  const values = {
+    computed: current.evaluation ?? null,
+    expected: previous.evaluation ?? null,
+  };
+  const changes = changedCriteria(current, previous);
+  if (!changes.length)
+    return result("PASS", "criteria_unchanged", "이전 버전과 평가 기준이 같습니다.", values);
+  if (changes.every((change) => change === "context"))
+    return result(
+      "WARN",
+      "research_context_changed",
+      "평가 기준은 같지만 이전 버전과 연구 맥락이 다릅니다.",
+      values,
+    );
+  return result(
+    "WARN",
+    "criteria_changed",
+    "이전 버전과 달라진 항목은 " +
+      changes.map((change) => criteriaLabel[change]).join(", ") +
+      "입니다.",
+    values,
+  );
+}
+
+export function verifyStudyRunsCoverage(input: {
+  checkId: string;
+  runs: ReadonlyArray<{
+    readonly runId: string;
+    readonly conditionLabel: string;
+    readonly baselineValue: number | null;
+    readonly conditionValue: number | null;
+  }>;
+  assessment: "supported" | "contradicted" | "inconclusive" | "unassessed";
+  direction: "lower_is_better" | "higher_is_better" | null;
+}): VerificationCheckItem {
+  const { runs, assessment, direction } = input;
+  const result = checkResult(input.checkId, "fairness", [
+    { name: "같은 연구의 완료된 실행", source: "observed" },
+  ]);
+  const notApplicable = () =>
+    result(
+      "NOT_APPLICABLE",
+      "single_or_unassessed_study",
+      "서로 비교할 실행이 부족하거나 결론이 정해지지 않았습니다.",
+    );
+  if (direction === null || (assessment !== "supported" && assessment !== "contradicted"))
+    return notApplicable();
+
+  const measured = new Set<string>();
+  const citations: VerificationCitation[] = [];
+  let moved = 0;
+  let conflicts = 0;
+  for (const { runId, conditionLabel, baselineValue, conditionValue } of runs) {
+    if (baselineValue === null || conditionValue === null) continue;
+    if (!Number.isFinite(baselineValue) || !Number.isFinite(conditionValue)) continue;
+    if (measured.has(runId)) continue;
+    measured.add(runId);
+    if (conditionValue === baselineValue) continue;
+    moved++;
+    const improved = conditionValue < baselineValue === (direction === "lower_is_better");
+    if (improved === (assessment === "supported")) continue;
+    conflicts++;
+    if (citations.length < 10) citations.push({ label: conditionLabel, locator: runId });
+  }
+  // One measured run has nothing to be compared with, whichever way it moved.
+  if (measured.size < 2) return notApplicable();
+  if (moved === 0)
+    return result(
+      "NO_COVERAGE",
+      "no_directional_runs",
+      "완료된 실행 " + measured.size + "개에서 모두 변화가 없어 결론과 비교할 수 없습니다.",
+    );
+  if (conflicts > 0)
+    return result(
+      "WARN",
+      "conflicting_study_runs",
+      "완료된 실행 " + measured.size + "개 중 " + conflicts + "개가 결론과 반대 방향입니다.",
+      { computed: conflicts, expected: 0, citations },
+    );
+  return result(
+    "PASS",
+    "study_runs_consistent",
+    "완료된 실행 " + measured.size + "개 중 결론과 반대인 실행이 없습니다.",
+  );
 }
