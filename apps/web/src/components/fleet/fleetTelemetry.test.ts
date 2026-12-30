@@ -704,6 +704,57 @@ describe("fleetAlerts", () => {
     ]);
   });
 
+  it("words disk, storage and connection alerts in Korean", () => {
+    const rows = oneMachine([
+      {
+        ...entry(null),
+        pressure: {
+          level: "critical",
+          since: "2026-10-20T11:50:00.000Z",
+          reasons: [
+            {
+              signal: "disk",
+              level: "critical",
+              message: "disk 9 GiB free (0%), under 15 GiB and 5%",
+            },
+          ],
+          loadPerCore: null,
+          eventLoopDelayMs: null,
+        },
+      },
+    ]);
+    const away: FleetConnection = {
+      state: "unreachable",
+      label: "Unreachable",
+      reason: null,
+      since: NOW - 4 * 60_000,
+    };
+    const full = withMetrics(entry(null), {
+      storage: {
+        databaseBytes: 12 * 1024 ** 3,
+        reclaimableBytes: 0,
+        measuredAt: new Date(NOW).toISOString(),
+        memoryBytes: null,
+        historyBytes: 12 * 1024 ** 3,
+        historyBudgetBytes: 4 * 1024 ** 3,
+      },
+    });
+    const ko = { environmentOf, ko: true };
+    expect([
+      ...view(fleetAlerts(rows, new Map(), NOW, ko)),
+      ...view(fleetAlerts(oneMachine([full]), new Map(), NOW, ko)),
+      ...view(fleetAlerts(oneMachine([]), new Map([["studio", away]]), NOW, ko)),
+    ]).toEqual([
+      ["destructive", "디스크가 거의 찼어요 · 9 GiB(0%) 남음", "storage"],
+      [
+        "destructive",
+        "대화 기록이 12 GB로 한도 4 GB의 3배예요. 이 기기의 ntpo가 느려져요",
+        "compact",
+      ],
+      ["muted", "연결할 수 없음 · 4분 0초째", "retry"],
+    ]);
+  });
+
   it("rewords an older server's bare fetch failure", () => {
     const rows = oneMachine([
       entry(null),

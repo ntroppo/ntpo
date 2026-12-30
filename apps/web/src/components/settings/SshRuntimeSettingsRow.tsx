@@ -20,6 +20,8 @@ import { useContext, useEffect, useRef, useState } from "react";
 
 import { sshRuntime } from "~/state/sshRuntime";
 import { useCheckForUpdateWhenHostIsNewer } from "../sidebar/newerHostUpdateCheck";
+import { preparationKo } from "../connectionProgressKo";
+import { koreanRuntimeStatus } from "./ConnectionsSettings.logic";
 import { Button } from "../ui/button";
 import {
   AlertDialog,
@@ -89,7 +91,8 @@ function SshRuntimeSettingsRowContent({
       : status?.state === "preparing"
         ? (status.phase ?? "connecting")
         : null;
-  const phaseText = enabled && phase !== null ? sshRuntimePhaseText(phase) : null;
+  const phaseText =
+    enabled && phase !== null ? (ko ? preparationKo[phase] : sshRuntimePhaseText(phase)) : null;
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [commandError, setCommandError] = useState<string | null>(null);
@@ -206,7 +209,7 @@ function SshRuntimeSettingsRowContent({
       {status ? (
         <div>
           {pendingAdd && status.state !== "preparing" && phaseText === null ? (
-            <p>{sshRuntimeStatusText(status)}</p>
+            <p>{ko ? koreanRuntimeStatus(status) : sshRuntimeStatusText(status)}</p>
           ) : null}
           {recovery && status.state !== "trust_pending" && phaseText === null ? (
             <p>

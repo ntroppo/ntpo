@@ -500,6 +500,7 @@ type ConsoleProps = {
 
 export default function FleetConsole(props: ConsoleProps) {
   const gt = useGT();
+  const ko = useResearchLocale() === "ko";
   const locale = useLocale();
   const { snapshot, connections, heat } = props;
   const [view, setView] = useState<"initial" | "expanded" | "collapsed">(
@@ -557,6 +558,7 @@ export default function FleetConsole(props: ConsoleProps) {
       environmentOf,
       pendingSince: status.pendingSince,
       stalls,
+      ko,
       idleBilling: new Map(
         snapshot.idleCloudMachines.map(({ machineId, owner, ownerLabel }) => [
           machineId,

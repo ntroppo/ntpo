@@ -38,7 +38,8 @@ const UPDATE_STAGE_LABELS: Record<ServerUpdateStage, string> = {
 };
 const pendingUpdateEnvironmentIds = new Set<EnvironmentId>();
 
-export function serverUpdateStageLabel(stage: ServerUpdateStage): string {
+export function serverUpdateStageLabel(stage: ServerUpdateStage, ko = false): string {
+  if (ko) return stage === "resuming" ? "다시 시작 중…" : "내려받는 중…";
   return UPDATE_STAGE_LABELS[stage];
 }
 

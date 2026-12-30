@@ -922,9 +922,7 @@ it("uses reconciled SSH presentation in the chat banner while keeping fresh fail
   };
   await fixture.rerender(<div />);
   await mount();
-  expect(banner()?.textContent).toContain(
-    "Installing ntpo runtime. First setup can take a few minutes",
-  );
+  expect(banner()?.textContent?.match(/Installing ntpo runtime/g)).toHaveLength(1);
   expect(banner()?.textContent).not.toContain("OLD SETUP TIMEOUT");
 });
 

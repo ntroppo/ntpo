@@ -27,6 +27,15 @@ import type {
 
 import { formatElapsedDurationLabel } from "~/timestampFormat";
 
+import {
+  connectionTextKo,
+  durationKo,
+  hostFailureKo,
+  pressureReasonKo,
+  slowCauseKo,
+  storageAlertKo,
+  storageLinesKo,
+} from "./fleetAlertsKo";
 import { isFleetConnectionWait, type FleetConnection } from "./fleetConnection";
 
 export interface FleetHostRead {
@@ -127,11 +136,16 @@ export function lastKnownLabel(
   row: FleetHostRow,
   lastSeen: HostLastSeen,
   now: number,
+  ko = false,
 ): string | null {
   const sampledAt = row.entry?.metrics?.sampledAt;
   if (row.tone !== "stale" || sampledAt === undefined) return null;
   const seenAt =
     (row.sourceKey === null ? undefined : lastSeen.get(row.sourceKey)?.seenAt) ?? sampledAt;
+  if (ko)
+    return now - seenAt < 5_000
+      ? "마지막 확인: 방금"
+      : "마지막 확인: " + durationKo(now - seenAt) + " 전";
   const age = formatElapsedDurationLabel(new Date(Math.min(seenAt, now)).toISOString(), now);
   return age === "just now" ? "last known just now" : "last known " + age + " ago";
 }
@@ -299,8 +313,12 @@ const ALERT_ORDER: Record<FleetAlertTone, number> = { destructive: 0, warning: 1
 function connectionAlert(
   connection: FleetConnection,
   now: number,
+  ko: boolean,
 ): (Pick<FleetAlert, "tone" | "detail"> & { readonly retry: boolean }) | null {
-  const detail = connection.reason === null ? connection.label : connection.reason;
+  const text = (english: string) => (ko ? connectionTextKo(english) : english);
+  const label = text(connection.label);
+  const why = connection.reason === null ? null : text(connection.reason);
+  const detail = why ?? label;
   const elapsed = connection.since === undefined ? 0 : now - connection.since;
   switch (connection.state) {
     case "attention":
@@ -315,7 +333,22 @@ function connectionAlert(
       });
       return {
         tone: "warning",
-        detail: connection.reason === null ? wait.text : wait.text + " · " + connection.reason,
+        detail: [
+          ko
+            ? [
+                wait.slow ? "아직 연결 중" : "연결 중",
+                durationKo(elapsed),
+                connection.step && !/^(re)?connecting$/iu.test(connection.step)
+                  ? connectionTextKo(connection.step)
+                  : null,
+              ]
+                .filter((part) => part !== null)
+                .join(" · ")
+            : wait.text,
+          why,
+        ]
+          .filter((part) => part !== null)
+          .join(" · "),
         retry: wait.slow,
       };
     }
@@ -326,14 +359,16 @@ function connectionAlert(
         tone: "muted",
         detail:
           (elapsed < 60_000
-            ? connection.label
-            : connection.label + " for " + formatHealthDuration(elapsed)) +
-          (connection.reason === null ? "" : " · " + connection.reason),
+            ? label
+            : ko
+              ? label + " · " + durationKo(elapsed) + "째"
+              : label + " for " + formatHealthDuration(elapsed)) +
+          (why === null ? "" : " · " + why),
         retry: true,
       };
     case "offline":
     case "stopped":
-      return { tone: "muted", detail: connection.label, retry: false };
+      return { tone: "muted", detail: label, retry: false };
     default:
       return null;
   }
@@ -370,10 +405,12 @@ export function fleetAlerts(
       string,
       { readonly owner: EnvironmentId; readonly ownerLabel: string; readonly ownedHere: boolean }
     >;
+
+    readonly ko?: boolean;
   } = {},
   gt: ReturnType<typeof useGT> = gtFallback,
 ): ReadonlyArray<FleetAlert> {
-  const unreadable = options.unreadable ?? [];
+  const { ko = false, unreadable = [] } = options;
   const lastSeen = options.lastSeen ?? new Map();
   const alerts: FleetAlert[] = unreadable.map(({ key, label }) => ({
     key: key + ":unreadable",
@@ -387,7 +424,7 @@ export function fleetAlerts(
       row.machineId === null ? undefined : options.environmentOf?.get(row.machineId);
     const act = (kind: FleetAlertActionKind) =>
       environmentId === undefined ? {} : { action: { kind, environmentId } };
-    const fromConnection = connection === undefined ? null : connectionAlert(connection, now);
+    const fromConnection = connection === undefined ? null : connectionAlert(connection, now, ko);
     if (fromConnection !== null) {
       const { retry, ...alert } = fromConnection;
       alerts.push({
@@ -399,7 +436,9 @@ export function fleetAlerts(
     }
     const billing = row.machineId === null ? undefined : options.idleBilling?.get(row.machineId);
     if (billing !== undefined) {
-      const detail = "Running with nothing on it; Boat bills while it runs";
+      const detail = ko
+        ? "작업 없이 켜져 있어요. 켜져 있는 동안 Boat 요금이 나와요"
+        : "Running with nothing on it; Boat bills while it runs";
       alerts.push({
         key: row.key + ":idle-billing",
         tone: "warning",
@@ -409,17 +448,23 @@ export function fleetAlerts(
           : {
               detail:
                 detail +
-                ". Stop it from " +
-                billing.ownerLabel +
-                "'s Settings → Connections → Cloud machines",
+                (ko
+                  ? ". " + billing.ownerLabel + "의 설정 → 연결 → 클라우드 머신에서 멈출 수 있어요"
+                  : ". Stop it from " +
+                    billing.ownerLabel +
+                    "'s Settings → Connections → Cloud machines"),
             }),
       });
     }
     const entry = row.entry;
     if (entry === null) continue;
     if (fromConnection === null && (row.tone === "stale" || row.tone === "unreachable")) {
-      const lastKnown = lastKnownLabel(row, lastSeen, now);
-      const why = entry.message === undefined ? null : plainHostFailure(row.label, entry.message);
+      const lastKnown = lastKnownLabel(row, lastSeen, now, ko);
+      const why =
+        entry.message === undefined
+          ? null
+          : (ko ? hostFailureKo : plainHostFailure)(row.label, entry.message);
+      const unreachable = ko ? "연결할 수 없음" : "Unreachable";
       alerts.push({
         key: row.key + ":reach",
         tone: "warning",
@@ -427,8 +472,8 @@ export function fleetAlerts(
         detail:
           why === null
             ? lastKnown === null
-              ? "Unreachable"
-              : "Unreachable, " + lastKnown
+              ? unreachable
+              : unreachable + ", " + lastKnown
             : lastKnown === null
               ? why
               : why + " · " + lastKnown,
@@ -440,10 +485,12 @@ export function fleetAlerts(
 
     let storageExplained = false;
     if (fromConnection === null && row.tone === "ok") {
+      const pendingSinceMs =
+        environmentId === undefined ? null : (options.pendingSince?.get(environmentId) ?? null);
+      const stall = environmentId === undefined ? undefined : options.stalls?.get(environmentId);
       const responsiveness = presentHostResponsiveness({
-        pendingSinceMs:
-          environmentId === undefined ? null : (options.pendingSince?.get(environmentId) ?? null),
-        stall: environmentId === undefined ? undefined : options.stalls?.get(environmentId),
+        pendingSinceMs,
+        stall,
         storage,
         nowMs: now,
       });
@@ -453,7 +500,13 @@ export function fleetAlerts(
           key: row.key + ":responsive",
           tone: responsiveness.tone === "destructive" ? "destructive" : "warning",
           label: row.label,
-          detail: responsiveness.label + " · " + responsiveness.cause,
+          detail: ko
+            ? (responsiveness.kind === "froze"
+                ? durationKo(stall?.durationMs ?? 0) + " 동안 멈췄어요"
+                : "응답 없음 · " + durationKo(now - (pendingSinceMs ?? now))) +
+              " · " +
+              slowCauseKo(storage, stall)
+            : responsiveness.label + " · " + responsiveness.cause,
           ...(responsiveness.compact ? act("compact") : {}),
         });
       }
@@ -465,7 +518,9 @@ export function fleetAlerts(
       const progress =
         storage.compactingMs === null
           ? null
-          : "Compacting history · " + formatHealthDuration(storage.compactingMs);
+          : ko
+            ? "기록 정리 중 · " + durationKo(storage.compactingMs)
+            : "Compacting history · " + formatHealthDuration(storage.compactingMs);
       alerts.push({
         key: row.key + ":storage",
         tone:
@@ -475,10 +530,15 @@ export function fleetAlerts(
               ? "muted"
               : "warning",
         label: row.label,
-        detail: [storage.alert, progress].filter((part) => part !== null).join(" · "),
-        lines: [storage.summary, storage.archive, storage.lastResult].filter(
-          (line) => line !== null,
-        ),
+        detail: [ko ? storageAlertKo(storage) : storage.alert, progress]
+          .filter((part) => part !== null)
+          .join(" · "),
+        lines:
+          ko && metrics?.storage
+            ? storageLinesKo(storage, metrics.storage)
+            : [storage.summary, storage.archive, storage.lastResult].filter(
+                (line) => line !== null,
+              ),
         ...(storage.action === null || progress !== null ? {} : act(storage.action)),
       });
     }
@@ -488,7 +548,7 @@ export function fleetAlerts(
         key: row.key + ":strays",
         tone: "muted",
         label: row.label,
-        detail: strays.detail,
+        detail: ko ? "남아 있는 ntpo 서버 " + strays.count + "개" : strays.detail,
         lines: strays.lines,
         ...act("clean_up"),
       });
@@ -498,46 +558,60 @@ export function fleetAlerts(
         key: row.key + ":unsupported",
         tone: "muted",
         label: row.label,
-        detail: "Update ntpo to report status",
+        detail: ko ? "ntpo를 업데이트하면 상태를 볼 수 있어요" : "Update ntpo to report status",
       });
     }
 
     const pressure = entry.pressure;
     if (row.tone === "ok" && pressure !== undefined && pressure.level !== "ok") {
       const top = pressure.reasons[0];
-      const reason = top?.message;
+      const reason =
+        top === undefined ? undefined : ko ? pressureReasonKo(top.message) : top.message;
+      const critical = pressure.level === "critical";
+      const heading =
+        top?.signal === "disk"
+          ? critical
+            ? ko
+              ? "디스크가 거의 찼어요"
+              : "Almost out of disk space"
+            : ko
+              ? "디스크 공간이 부족해요"
+              : "Low on disk space"
+          : critical
+            ? ko
+              ? "과부하"
+              : "Overloaded"
+            : ko
+              ? "부하가 높아요"
+              : "Under heavy load";
 
       const disk = pressure.reasons.some((entry) => entry.signal === "disk");
       alerts.push({
         key: row.key + ":pressure",
         tone: pressure.level === "critical" ? "destructive" : "warning",
         label: row.label,
-        detail:
-          (top?.signal === "disk"
-            ? pressure.level === "critical"
-              ? "Almost out of disk space"
-              : "Low on disk space"
-            : pressure.level === "critical"
-              ? "Overloaded"
-              : "Under heavy load") + (reason === undefined ? "" : ", " + reason),
+        detail: heading + (reason === undefined ? "" : (ko ? " · " : ", ") + reason),
         ...(disk ? act("storage") : {}),
       });
     }
 
-    const version = entry.serverVersion === undefined ? "" : ", runs ntpo " + entry.serverVersion;
+    const version =
+      entry.serverVersion === undefined
+        ? ""
+        : (ko ? " · ntpo " : ", runs ntpo ") + entry.serverVersion;
     if (row.tone === "ok" && entry.compatibility === "incompatible") {
       alerts.push({
         key: row.key + ":version",
         tone: "destructive",
         label: row.label,
-        detail: "Incompatible" + version,
+        detail: (ko ? "호환되지 않는 버전" : "Incompatible") + version,
       });
     } else if (row.tone === "ok" && entry.compatibility === "degraded") {
       alerts.push({
         key: row.key + ":version",
         tone: "muted",
         label: row.label,
-        detail: "Compatibility unknown" + version,
+        detail: (ko ? "호환 여부를 알 수 없음" : "Compatibility unknown") + version,
       });
     } else if (entry.compatibility === undefined && entry.versionMismatch === true) {
       alerts.push({
@@ -546,8 +620,10 @@ export function fleetAlerts(
         label: row.label,
         detail:
           entry.serverVersion === undefined
-            ? "Different ntpo version"
-            : "Runs ntpo " + entry.serverVersion,
+            ? ko
+              ? "ntpo 버전이 달라요"
+              : "Different ntpo version"
+            : (ko ? "ntpo 버전 " : "Runs ntpo ") + entry.serverVersion,
       });
     }
   }

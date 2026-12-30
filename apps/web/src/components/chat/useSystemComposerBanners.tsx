@@ -106,8 +106,13 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not reconnect environment",
-          description: error instanceof Error ? error.message : "Failed to reconnect.",
+          title: ko ? "다시 연결하지 못했어요" : "Could not reconnect environment",
+          description:
+            error instanceof Error
+              ? error.message
+              : ko
+                ? "잠시 후 다시 시도해 주세요."
+                : "Failed to reconnect.",
         }),
       );
     }
@@ -134,8 +139,13 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Could not disconnect server",
-            description: error instanceof Error ? error.message : "Failed to disconnect.",
+            title: ko ? "연결을 해제하지 못했어요" : "Could not disconnect server",
+            description:
+              error instanceof Error
+                ? error.message
+                : ko
+                  ? "잠시 후 다시 시도해 주세요."
+                  : "Failed to disconnect.",
           }),
         );
       }
@@ -162,8 +172,10 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     versionMismatch !== null && versionMismatchDismissKey !== null && !versionMismatchDismissed;
   const versionMismatchServerLabel =
     hasMultipleRegisteredEnvironments && activeThreadEnvironmentId !== null
-      ? `${activeEnvironment?.label ?? serverConfig?.environment.label ?? activeThreadEnvironmentId} server`
-      : "server";
+      ? `${activeEnvironment?.label ?? serverConfig?.environment.label ?? activeThreadEnvironmentId}${ko ? " 서버" : " server"}`
+      : ko
+        ? "서버"
+        : "server";
   const serverUpdateEnvironmentId = activeThreadEnvironmentId;
   const versionMismatchSelfUpdate = resolveServerSelfUpdateCapability(serverConfig);
   const versionMismatchInstallation = serverConfig?.environment.capabilities.serverInstallation;
@@ -240,10 +252,12 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
       environmentReconnecting && (updateRunning || !reconnectWarningGraceElapsed);
     if (activeEnvironmentUnavailableState && unavailableConnection && !suppressUnavailableBanner) {
       const { label } = activeEnvironmentUnavailableState;
-      const { error, failureSuppressed } = unavailableConnection;
+      const { error, failureSuppressed, sshPreparation } = unavailableConnection;
       const statusText = connectionStatusText(unavailableConnection);
       const diskFull = isDiskSpaceError(error) || isDiskSpaceError(statusText);
-      const detail = error ?? (failureSuppressed ? statusText : null);
+      // The title already names a setup step, so only a runtime that is ready adds something here.
+      const runtimeReady = failureSuppressed && sshPreparation === undefined;
+      const detail = error ?? (runtimeReady ? (ko ? "런타임 준비 완료" : statusText) : null);
       const describe = () => {
         if (diskFull) {
           return ko
@@ -336,6 +350,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     ) {
       const updateInProgress = serverUpdateState.status === "running";
       const updateFailed = serverUpdateState.status === "failed";
+      const updateAvailable = ko ? "서버 업데이트가 있어요" : "Server update available";
       items.push({
         id: `server-version:${serverUpdateEnvironmentId}`,
         variant: updateFailed ? "error" : "default",
@@ -343,7 +358,11 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
         icon: <ComposerServerUpdateIcon status={serverUpdateState.status} />,
         title:
           updateInProgress || updateFailed ? (
-            `${updateFailed ? "Could not update" : "Updating"} ${versionMismatchServerLabel}`
+            ko ? (
+              `${versionMismatchServerLabel} ${updateFailed ? "업데이트 실패" : "업데이트 중"}`
+            ) : (
+              `${updateFailed ? "Could not update" : "Updating"} ${versionMismatchServerLabel}`
+            )
           ) : versionMismatch ? (
             <Tooltip>
               <TooltipTrigger
@@ -352,7 +371,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
                     type="button"
                     className="block max-w-full cursor-help truncate rounded-sm text-left"
                   >
-                    Server update available
+                    {updateAvailable}
                   </button>
                 }
               />
@@ -362,17 +381,17 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
               </TooltipPopup>
             </Tooltip>
           ) : (
-            "Server update available"
+            updateAvailable
           ),
         description:
           serverUpdateState.status === "failed"
             ? serverUpdateState.message
             : serverUpdateState.status === "running"
-              ? serverUpdateStageLabel(serverUpdateState.stage)
+              ? serverUpdateStageLabel(serverUpdateState.stage, ko)
               : versionMismatchSelfUpdate !== null &&
                   (versionMismatchSelfUpdate !== "desktop-managed" ||
                     !versionMismatchDesktopAppUpdate)
-                ? serverUpdateGuidance(versionMismatchSelfUpdate)
+                ? serverUpdateGuidance(versionMismatchSelfUpdate, ko)
                 : undefined,
         actions: updateInProgress ? (
           disconnectAction
@@ -387,14 +406,16 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
             desktopAppUpdate={versionMismatchDesktopAppUpdate}
             threadContinuation={versionMismatchThreadContinuation}
             targetVersion={versionMismatch.clientVersion}
-            label={updateFailed ? "Retry" : "Update"}
+            label={
+              ko ? (updateFailed ? "다시 시도" : "업데이트") : updateFailed ? "Retry" : "Update"
+            }
             variant="ghost"
           />
         ),
         ...(updateInProgress || (!updateFailed && !versionMismatchDismissKey)
           ? {}
           : {
-              dismissLabel: "Dismiss update notice",
+              dismissLabel: ko ? "업데이트 알림 닫기" : "Dismiss update notice",
               onDismiss: () => {
                 if (updateFailed) {
                   dismissServerUpdateFailure(serverUpdateState);
@@ -414,10 +435,16 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
         variant: "warning",
         priority: "urgent",
         icon: <ComposerServerUpdateIcon status="running" />,
-        title: `Restarting ${versionMismatchServerLabel} for ntpo ${runtimeDrain.targetVersion}`,
-        description: runtimeDrain.forced
-          ? "You can send new messages once it reconnects. Work still running at the deadline resumes after the restart."
-          : "You can send new messages once it reconnects. Running work finishes first; if it runs too long, the restart is called off.",
+        title: ko
+          ? `ntpo ${runtimeDrain.targetVersion} 업데이트로 ${versionMismatchServerLabel} 다시 시작 중`
+          : `Restarting ${versionMismatchServerLabel} for ntpo ${runtimeDrain.targetVersion}`,
+        description: ko
+          ? runtimeDrain.forced
+            ? "다시 연결되면 메시지를 보낼 수 있어요. 끝나지 않은 작업은 다시 시작한 뒤 이어져요."
+            : "다시 연결되면 메시지를 보낼 수 있어요. 진행 중인 작업을 먼저 끝내고, 너무 오래 걸리면 다시 시작하지 않아요."
+          : runtimeDrain.forced
+            ? "You can send new messages once it reconnects. Work still running at the deadline resumes after the restart."
+            : "You can send new messages once it reconnects. Running work finishes first; if it runs too long, the restart is called off.",
       });
     }
     return items;
