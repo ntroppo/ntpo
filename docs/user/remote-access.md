@@ -501,7 +501,9 @@ verified yet.
 ### A fresh VPS
 
 Open **Settings → Connections → Add device → SSH**, or tell an agent to
-“connect a new SSH host” and give it the address and SSH user. Check the displayed
+“connect a new SSH host” and give it the address and SSH user. To use the server only for
+its terminals and tasks, choose **Add device → Add a new server** in the desktop sidebar
+instead; it adds the host without installing ntpo there. Check the displayed
 host-key fingerprint against your server provider's record before approving.
 The first approval also lets ntpo add its Include line to your SSH config. Approving
 only pins the key; the checks run again before ntpo installs anything.

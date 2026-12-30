@@ -38,7 +38,7 @@ const STEP_STATES = {
   skipped: { Icon: CircleDashedIcon, label: msg("Skipped"), tone: "text-muted-foreground" },
 };
 
-function SetupCommand({ command }: { readonly command: string }) {
+export function SetupCommand({ command }: { readonly command: string }) {
   const gt = useGT();
   const [error, setError] = useState<string | null>(null);
   const { copyToClipboard, isCopied } = useCopyToClipboard({

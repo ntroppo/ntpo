@@ -15,6 +15,7 @@ import {
   DialogTrigger,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { AddServerForm, useServerForNewHosts } from "./AddServerForm";
 
 export function RegisterDevices({ ko, saved }: { ko: boolean; saved: readonly string[] }) {
   const [open, setOpen] = useState(false);
@@ -43,6 +44,8 @@ function RegistrationForm({
   const { data, refresh, error, isPending } = useEnvironmentQuery(desktopSshHostsStateAtom);
   const [aliases, save] = useRegisteredAliases();
   const [search, setSearch] = useState("");
+  const environmentId = useServerForNewHosts();
+  const [adding, setAdding] = useState(false);
   const [picked, pick] = useState<ReadonlySet<string>>(new Set());
   const known = new Set([...aliases, ...saved]);
   const names = Array.from(
@@ -55,10 +58,24 @@ function RegistrationForm({
   const visible = names.filter((n) => n.toLowerCase().includes(search.trim().toLowerCase()));
   const valid = names.filter((n) => picked.has(n));
   const placeholder = ko ? "SSH 기기 이름 검색" : "Search SSH aliases";
+  if (adding && environmentId)
+    return (
+      <AddServerForm
+        environmentId={environmentId}
+        configured={(data ?? []).filter((h) => h.source === "ssh-config").map((h) => h.alias)}
+        ko={ko}
+        onAdded={(alias) => {
+          save((previous) => Array.from(new Set([...previous, alias])));
+          refresh();
+        }}
+        back={() => setAdding(false)}
+        close={close}
+      />
+    );
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{ko ? "등록할 기기를 선택하세요" : "Choose devices to add"}</DialogTitle>
+        <DialogTitle>{ko ? "기기 추가" : "Add device"}</DialogTitle>
       </DialogHeader>
       <DialogPanel>
         <div className="relative">
@@ -115,9 +132,12 @@ function RegistrationForm({
             </p>
           )}
         </div>
-        <p className="text-meta text-muted-foreground">
-          {ko ? "등록해도 바로 접속하지 않아요." : "Adding devices does not connect to them."}
-        </p>
+        {environmentId ? (
+          <Button variant="outline" onClick={() => setAdding(true)}>
+            <PlusIcon />
+            {ko ? "새 서버 추가" : "Add a new server"}
+          </Button>
+        ) : null}
       </DialogPanel>
       <DialogFooter>
         <Button variant="ghost-muted" onClick={close}>
