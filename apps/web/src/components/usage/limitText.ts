@@ -26,7 +26,7 @@ const RULES: ReadonlyArray<readonly [RegExp, (...groups: string[]) => string]> =
   [/^(.+): No accounts reported\.$/u, (source) => `${source}: 알려 준 계정이 없어요.`],
   [/^Weekly$/u, () => "주간"],
   [/^Monthly$/u, () => "월간"],
-  [/^Session$/u, () => "세션"],
+  [/^Session$/u, () => "5h"],
   [/^No reset credits banked$/u, () => "모아 둔 초기화 크레딧 없음"],
   [/^(\d+) (?:reset credits? )?banked$/u, (count) => `초기화 크레딧 ${count}개`],
   [/^(\d+) left$/u, (count) => `${count}개 남음`],

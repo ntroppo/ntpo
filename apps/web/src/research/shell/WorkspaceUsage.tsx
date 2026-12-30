@@ -129,7 +129,7 @@ export function periodLabel(w: ServerProviderUsageWindow, ko: boolean) {
   return w.label.replace(
     /^(Go · )?(Weekly|Session|Monthly)(?= · |$)/u,
     (_, prefix, period) =>
-      (prefix ?? "") + (period === "Session" ? "세션" : period === "Weekly" ? "주간" : "월간"),
+      (prefix ?? "") + (period === "Session" ? "5h" : period === "Weekly" ? "주간" : "월간"),
   );
 }
 

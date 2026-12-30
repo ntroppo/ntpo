@@ -1,3 +1,4 @@
+import { useResearchLocale } from "~/research/i18n";
 import { useGT, useLocale } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -631,6 +632,7 @@ function ConsoleDetails(
 ) {
   const { snapshot, connections, heat, rows, status, alerts, now, featured } = props;
   const gt = useGT();
+  const ko = useResearchLocale() === "ko";
   const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
   const throughput = useAtomValue(fleetThroughputAtom);
   const detailsRef = useRef<HTMLDivElement>(null);
@@ -778,7 +780,9 @@ function ConsoleDetails(
                           (window.label === "Weekly"
                             ? gt("Weekly")
                             : window.label === "Session"
-                              ? gt("Session")
+                              ? ko
+                                ? "5h"
+                                : gt("Session")
                               : window.label) +
                           " " +
                           Math.round(window.usedPercent) +

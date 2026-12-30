@@ -52,7 +52,7 @@ export function quotaTicks(usedPercent: number): number {
 export function formatQuotaWindowLabel(label: string, ko: boolean): string {
   if (!ko) return label;
   if (label === "Weekly") return "주간";
-  if (label === "Session") return "세션";
+  if (label === "Session") return "5h";
   return label;
 }
 
