@@ -33,6 +33,7 @@ export type SettingsPath =
   | "/settings/memory"
   | "/settings/projects"
   | "/settings/models"
+  | "/settings/visualization"
   | "/settings/advanced"
   | "/settings/workspace"
   | "/settings/general"
@@ -102,6 +103,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/diagnostics": msg("Diagnostics"),
   "/settings/projects": msg("Project"),
   "/settings/models": msg("Models and permissions"),
+  "/settings/visualization": msg("Visualization"),
   "/settings/advanced": msg("Advanced"),
   "/settings/workspace": msg("Projects and threads"),
   "/settings/general": msg("General"),
@@ -487,11 +489,11 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "chat-visualization",
-    title: msg("Auto visualization"),
-    to: "/settings/general",
+    title: msg("Charts and diagrams in answers"),
+    to: "/settings/visualization",
     scope: "project-defaults",
     searchTerms: [
-      "chart graph diagram svg kpi mermaid visual compare before after 자동 시각화 차트",
+      "auto visualization chart graph diagram svg kpi mermaid compare before after report 자동 시각화 그래프 보고서",
     ],
   },
   {
@@ -1068,6 +1070,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/diagnostics": "environment",
   "/settings/projects": "project",
   "/settings/models": null,
+  "/settings/visualization": null,
   "/settings/advanced": null,
   "/settings/workspace": null,
   "/settings/general": null,

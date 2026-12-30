@@ -3,6 +3,7 @@ import {
   ArchiveIcon,
   ArrowLeftIcon,
   BoxIcon,
+  ChartNoAxesColumnIcon,
   ShieldCheckIcon,
   InboxIcon,
   BrainIcon,
@@ -76,6 +77,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   Record<SettingsPath, ComponentType<{ className?: string }>>
 > = {
   "/settings/models": BoxIcon,
+  "/settings/visualization": ChartNoAxesColumnIcon,
   "/settings/workspace": FolderWithFilesIcon,
   "/settings/advanced": ShieldCheckIcon,
   "/settings/memory": BrainIcon,

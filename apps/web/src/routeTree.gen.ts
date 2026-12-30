@@ -28,6 +28,7 @@ import { Route as ChatDecisionsRouteImport } from './routes/_chat.decisions'
 import { Route as ChatBotRouteImport } from './routes/_chat.bot'
 import { Route as ChatTerminalTerminalIdRouteImport } from './routes/_chat.terminal.$terminalId'
 import { Route as ChatSettingsWorkspaceRouteImport } from './routes/_chat.settings.workspace'
+import { Route as ChatSettingsVisualizationRouteImport } from './routes/_chat.settings.visualization'
 import { Route as ChatSettingsStorageRouteImport } from './routes/_chat.settings.storage'
 import { Route as ChatSettingsSourceControlRouteImport } from './routes/_chat.settings.source-control'
 import { Route as ChatSettingsSnapShotRouteImport } from './routes/_chat.settings.snap-shot'
@@ -147,6 +148,12 @@ const ChatSettingsWorkspaceRoute = ChatSettingsWorkspaceRouteImport.update({
   path: '/workspace',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
+const ChatSettingsVisualizationRoute =
+  ChatSettingsVisualizationRouteImport.update({
+    id: '/visualization',
+    path: '/visualization',
+    getParentRoute: () => ChatSettingsRoute,
+  } as any)
 const ChatSettingsStorageRoute = ChatSettingsStorageRouteImport.update({
   id: '/storage',
   path: '/storage',
@@ -315,6 +322,7 @@ export interface FileRoutesByFullPath {
   '/settings/snap-shot': typeof ChatSettingsSnapShotRoute
   '/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/settings/storage': typeof ChatSettingsStorageRoute
+  '/settings/visualization': typeof ChatSettingsVisualizationRoute
   '/settings/workspace': typeof ChatSettingsWorkspaceRoute
   '/terminal/$terminalId': typeof ChatTerminalTerminalIdRoute
 }
@@ -359,6 +367,7 @@ export interface FileRoutesByTo {
   '/settings/snap-shot': typeof ChatSettingsSnapShotRoute
   '/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/settings/storage': typeof ChatSettingsStorageRoute
+  '/settings/visualization': typeof ChatSettingsVisualizationRoute
   '/settings/workspace': typeof ChatSettingsWorkspaceRoute
   '/terminal/$terminalId': typeof ChatTerminalTerminalIdRoute
 }
@@ -405,6 +414,7 @@ export interface FileRoutesById {
   '/_chat/settings/snap-shot': typeof ChatSettingsSnapShotRoute
   '/_chat/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/_chat/settings/storage': typeof ChatSettingsStorageRoute
+  '/_chat/settings/visualization': typeof ChatSettingsVisualizationRoute
   '/_chat/settings/workspace': typeof ChatSettingsWorkspaceRoute
   '/_chat/terminal/$terminalId': typeof ChatTerminalTerminalIdRoute
 }
@@ -451,6 +461,7 @@ export interface FileRouteTypes {
     | '/settings/snap-shot'
     | '/settings/source-control'
     | '/settings/storage'
+    | '/settings/visualization'
     | '/settings/workspace'
     | '/terminal/$terminalId'
   fileRoutesByTo: FileRoutesByTo
@@ -495,6 +506,7 @@ export interface FileRouteTypes {
     | '/settings/snap-shot'
     | '/settings/source-control'
     | '/settings/storage'
+    | '/settings/visualization'
     | '/settings/workspace'
     | '/terminal/$terminalId'
   id:
@@ -540,6 +552,7 @@ export interface FileRouteTypes {
     | '/_chat/settings/snap-shot'
     | '/_chat/settings/source-control'
     | '/_chat/settings/storage'
+    | '/_chat/settings/visualization'
     | '/_chat/settings/workspace'
     | '/_chat/terminal/$terminalId'
   fileRoutesById: FileRoutesById
@@ -687,6 +700,13 @@ declare module '@tanstack/react-router' {
       path: '/workspace'
       fullPath: '/settings/workspace'
       preLoaderRoute: typeof ChatSettingsWorkspaceRouteImport
+      parentRoute: typeof ChatSettingsRoute
+    }
+    '/_chat/settings/visualization': {
+      id: '/_chat/settings/visualization'
+      path: '/visualization'
+      fullPath: '/settings/visualization'
+      preLoaderRoute: typeof ChatSettingsVisualizationRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
     '/_chat/settings/storage': {
@@ -894,6 +914,7 @@ interface ChatSettingsRouteChildren {
   ChatSettingsSnapShotRoute: typeof ChatSettingsSnapShotRoute
   ChatSettingsSourceControlRoute: typeof ChatSettingsSourceControlRoute
   ChatSettingsStorageRoute: typeof ChatSettingsStorageRoute
+  ChatSettingsVisualizationRoute: typeof ChatSettingsVisualizationRoute
   ChatSettingsWorkspaceRoute: typeof ChatSettingsWorkspaceRoute
 }
 
@@ -919,6 +940,7 @@ const ChatSettingsRouteChildren: ChatSettingsRouteChildren = {
   ChatSettingsSnapShotRoute: ChatSettingsSnapShotRoute,
   ChatSettingsSourceControlRoute: ChatSettingsSourceControlRoute,
   ChatSettingsStorageRoute: ChatSettingsStorageRoute,
+  ChatSettingsVisualizationRoute: ChatSettingsVisualizationRoute,
   ChatSettingsWorkspaceRoute: ChatSettingsWorkspaceRoute,
 }
 

@@ -161,5 +161,7 @@ it("opens the general page by default and resolves old links to the same setting
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/settings/source-control"));
   await router.navigate({ to: "/settings/general", hash: "default-model" });
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/settings/models"));
+  await router.navigate({ to: "/settings/general", hash: "chat-visualization" });
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/settings/visualization"));
   expect(page.getByRole("alert").elements()).toEqual([]);
 });

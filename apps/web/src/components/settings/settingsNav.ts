@@ -14,6 +14,7 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     label: msg("Agents"),
     paths: [
       "/settings/models",
+      "/settings/visualization",
       "/settings/providers",
       "/settings/memory",
       "/settings/scheduled-tasks",
