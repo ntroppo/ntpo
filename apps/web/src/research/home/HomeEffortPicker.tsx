@@ -1,5 +1,5 @@
 import { Slider } from "@base-ui/react/slider";
-import { useRef } from "react";
+import { type RefObject, useRef } from "react";
 import {
   getDescriptorStringValue,
   isReasoningSelect,
@@ -76,6 +76,8 @@ export function HomeEffortPicker({
   open,
   onOpenChange,
   disabled,
+  showBadge,
+  triggerRef,
 }: {
   entry: ProviderInstanceEntry;
   selection: ModelSelection;
@@ -85,6 +87,8 @@ export function HomeEffortPicker({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   disabled: boolean;
+  showBadge: boolean;
+  triggerRef: RefObject<HTMLButtonElement | null>;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const info = homeEffort(entry, selection);
@@ -111,17 +115,30 @@ export function HomeEffortPicker({
       <PopoverTrigger
         render={
           <ComposerControl
+            ref={triggerRef}
             disabled={disabled}
-            aria-label={title + ", " + label}
-            className="h-8 max-w-32 gap-1.5 rounded-full bg-foreground/5 px-2.5 hover:bg-foreground/10 data-pressed:bg-foreground/12 @max-[22rem]/composer:max-w-24 @max-[22rem]/composer:px-2"
+            aria-label={[
+              ko ? "모델과 추론 강도" : "Model and reasoning effort",
+              getDisplayModelName(model),
+              label,
+            ].join(", ")}
+            className="h-8 max-w-64 min-w-0 shrink px-2"
           />
         }
       >
-        <EffortMeter step={index} count={steps.length} />
-        <span className="min-w-0 truncate">{label}</span>
-        <span className="flex @max-[22rem]/composer:hidden">
-          <ComposerControlChevron size="sm" />
-        </span>
+        <ProviderInstanceIcon
+          driverKind={entry.driverKind}
+          displayName={entry.displayName}
+          accentColor={entry.accentColor}
+          showBadge={showBadge}
+          className="size-4"
+          iconClassName="size-4"
+          indicatorBackground="var(--contrast-input)"
+          badgeClassName="right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs"
+        />
+        <span className="min-w-0 truncate">{getDisplayModelName(model)}</span>
+        <span className="shrink-0 font-normal text-muted-foreground">{label}</span>
+        <ComposerControlChevron size="sm" />
       </PopoverTrigger>
       <PopoverPopup
         align="end"

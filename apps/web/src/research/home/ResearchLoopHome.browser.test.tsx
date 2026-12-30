@@ -140,16 +140,14 @@ it.each(["ko", "en"] as const)(
       const button = (name: string) => home.getByRole("button", { name, exact: true });
       const intake = button(ko ? "기존 연구 이어가기" : "Continue existing research");
       const report = button(ko ? "보고서 열기" : "Open report");
-      await button(ko ? "일반 작업" : "General").click();
+      const research = button(ko ? "연구 설계" : "Research");
+      await research.click();
+      await expect.element(research).toHaveAttribute("aria-pressed", "false");
       expect(report.query()).toBeNull();
       expect(intake.query()).toBeNull();
       expect(home.element().textContent).not.toMatch(/비교 예제|example/iu);
-      const general = button(ko ? "일반 작업" : "General");
-      const research = button(ko ? "연구 설계" : "Research");
       await expect.element(home.getByRole("textbox")).toHaveFocus();
-      (general.element() as HTMLElement).focus();
-      await userEvent.keyboard("{ArrowRight}");
-      await expect.element(research).toHaveFocus();
+      (research.element() as HTMLElement).focus();
       await userEvent.keyboard(" ");
       await expect.element(research).toHaveFocus();
       await expect.element(report).toBeVisible();
@@ -166,7 +164,7 @@ it.each(["ko", "en"] as const)(
         const first = intake.element().getBoundingClientRect();
         const last = report.element().getBoundingClientRect();
         const modeTop = research.element().getBoundingClientRect().top;
-        await general.click();
+        await research.click();
         expect(research.element().getBoundingClientRect().top).toBe(modeTop);
         await research.click();
         expect(research.element().getBoundingClientRect().top).toBe(modeTop);
@@ -205,7 +203,7 @@ it("keeps saved examples, search, archive navigation and report import in the ta
     const button = (name: string) => home.getByRole("button", { name, exact: true });
     await button("작업 목록 1").click();
     await expect.element(home.getByText("저장된 속도 검토")).toBeVisible();
-    await button("일반 작업").click();
+    await button("연구 설계").click();
     expect(button("기존 연구 이어가기").query()).toBeNull();
     expect(button("검색").element().getBoundingClientRect().height).toBe(32);
     expect(button("보고서 열기").element().getBoundingClientRect().height).toBe(32);
@@ -338,7 +336,7 @@ it("resumes only the most recently updated real report in the reading view", asy
     await expect.element(latest).toBeVisible();
     expect(home.getByText("저장된 속도 검토").query()).toBeNull();
     expect(home.getByText("이전 실험").query()).toBeNull();
-    await home.getByRole("button", { name: "일반 작업", exact: true }).click();
+    await home.getByRole("button", { name: "연구 설계", exact: true }).click();
     for (const width of [1200, 360, 320]) {
       await page.viewport(width, width === 1200 ? 760 : 680);
       root.toggle("dark", width !== 320);
@@ -349,8 +347,9 @@ it("resumes only the most recently updated real report in the reading view", asy
       await expect.element(field).toHaveValue("응답 시간이 달라진 이유는?");
       await captureBoard("guided-" + width);
       await field.fill("");
-      await home.getByRole("button", { name: "일반 작업", exact: true }).click();
+      await home.getByRole("button", { name: "연구 설계", exact: true }).click();
     }
+    await home.getByRole("button", { name: "연구 설계", exact: true }).click();
     await home.getByRole("button", { name: "작업 목록 3" }).click();
     await expect.element(home.getByText("이전 실험")).toBeVisible();
     await home.getByRole("button", { name: "목록 접기 3" }).click();
@@ -371,7 +370,6 @@ it("keeps the Home composer interactive while study reads are pending and lets u
   const home = screen.getByRole("region", { name: "Research Loop" });
   expect(home.getByText("연구를 불러오는 중").query()).toBeNull();
   await expect.element(home.getByRole("textbox")).toBeVisible();
-  await home.getByRole("button", { name: "연구 설계", exact: true }).click();
   await expect
     .element(home.getByRole("button", { name: "보고서 열기", exact: true }))
     .toBeVisible();

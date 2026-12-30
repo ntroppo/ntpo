@@ -1,4 +1,4 @@
-import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
+import { Toggle } from "~/components/ui/toggle";
 import { useHomeModel } from "./useHomeModel";
 import { PastResearch } from "./PastResearch";
 import { startInChat } from "~/hooks/useStartChatNew";
@@ -82,7 +82,6 @@ const copy = {
   ko: {
     home: "홈",
     workspace: "작업 공간",
-    general: "일반 작업",
     guided: "연구 설계",
     task: "무엇을 도와드릴까요?",
     taskHint: "질문이나 할 일을 적어 주세요.",
@@ -114,7 +113,6 @@ const copy = {
   en: {
     home: "Home",
     workspace: "Workspace",
-    general: "General",
     guided: "Research",
     task: "What can I help with?",
     taskHint: "Enter a question or task.",
@@ -225,7 +223,6 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
     })),
   ];
   const target = targets.find((item) => item.value === selected);
-  const TargetIcon = target?.icon ?? FolderIcon;
   const addProject = () => openCommandPalette({ open: "add-project" });
   const targetKey = selected === "scratch" ? scratchKey : selected;
   const [lastTargetKey, setLastTargetKey] = useState(targetKey);
@@ -445,7 +442,7 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
           />
         }
       >
-        <TargetIcon aria-hidden className="hidden size-4 @xs/composer:block" />
+        <FolderIcon aria-hidden className="hidden size-4 @xs/composer:block" />
         {target?.value === "scratch" ? (
           <span className="min-w-0 truncate text-sm">
             <span className="@min-[17rem]/composer:hidden">{t.unset}</span>
@@ -587,38 +584,21 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
           }}
         />
         <div className="flex items-center gap-1 pt-2 @max-[34rem]/composer:flex-wrap @max-3xs/composer:-mx-1 @xs/composer:gap-2">
-          <div className="shrink-0 @max-[34rem]/composer:w-full">
-            <ToggleGroup
-              aria-label={locale === "ko" ? "작업 방식" : "Task mode"}
-              size="mode"
-              disabled={busy || !!reviewProject}
-              value={[guided ? "research" : "general"]}
-              onValueChange={([next]) => {
-                if (next) setQuestion({ ...draftQuestion, guided: next === "research" });
-              }}
-            >
-              <Toggle
-                value="general"
-                onClick={(event) => {
-                  if (event.detail > 0) input.current?.focus();
-                }}
-              >
-                <MessageSquareIcon aria-hidden className="size-4" />
-                {t.general}
-              </Toggle>
-              <Toggle
-                value="research"
-                id={unified ? "design-study" : undefined}
-                onClick={(event) => {
-                  if (event.detail > 0) input.current?.focus();
-                }}
-              >
-                <CompassIcon aria-hidden className="size-4" />
-                {t.guided}
-              </Toggle>
-            </ToggleGroup>
-          </div>
           {targetMenu}
+          <Toggle
+            id={unified ? "design-study" : undefined}
+            variant="quiet"
+            size="mode"
+            disabled={busy || !!reviewProject}
+            pressed={guided}
+            onPressedChange={(next) => setQuestion({ ...draftQuestion, guided: next })}
+            onClick={(event) => {
+              if (event.detail > 0) input.current?.focus();
+            }}
+          >
+            <CompassIcon aria-hidden className="size-4" />
+            {t.guided}
+          </Toggle>
           <div className="ml-auto flex min-w-0 items-center gap-1 @xs/composer:gap-1.5 @max-[28rem]/composer:w-full @max-[28rem]/composer:justify-end">
             {question && (
               <Tooltip>

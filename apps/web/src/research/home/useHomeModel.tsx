@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   DEFAULT_RUNTIME_MODE,
   DEFAULT_SERVER_SETTINGS,
@@ -34,6 +34,7 @@ import {
   deriveProviderInstanceEntries,
   isProviderInstancePickerReady,
   NO_PROVIDER_MODEL_SELECTION,
+  shouldShowInstanceBadge,
   sortProviderInstanceEntries,
 } from "~/providerInstances";
 import { useEnvironmentProviders } from "~/state/environments";
@@ -76,6 +77,7 @@ export function useHomeModel({
       ? state.stickyModelSelectionByProvider[state.stickyActiveProvider]
       : null,
   );
+  const trigger = useRef<HTMLButtonElement>(null);
   const gt = useGT();
   const m = useMessages();
   // A home pick belongs to this destination only, never to another server's identically named agent.
@@ -134,6 +136,10 @@ export function useHomeModel({
     ...runtimeModeConfig[resolvedMode.mode],
   };
   const RuntimeModeIcon = activeModeOption.icon;
+  const effortEntry =
+    active && selection && !reason(instanceId, model) && homeEffort(active, selection)
+      ? active
+      : null;
   return {
     selection,
     runtimeMode: resolvedMode.mode,
@@ -194,7 +200,8 @@ export function useHomeModel({
           showChevron
           popupAlign="end"
           disabled={busy}
-          triggerClassName="h-8 max-w-44 rounded-full bg-foreground/5 px-2.5 hover:bg-foreground/10 data-pressed:bg-foreground/12 @max-[34rem]/composer:max-w-36 @max-[22rem]/composer:px-2"
+          anchor={effortEntry ? trigger : undefined}
+          triggerClassName="h-8 max-w-44 px-2"
           triggerAriaLabel={[ko ? "모델 선택" : "Choose model", model].filter(Boolean).join(", ")}
           getModelDisabledReason={reason}
           onInstanceModelChange={(agent, slug) => {
@@ -202,10 +209,12 @@ export function useHomeModel({
             pick(next);
           }}
         />
-        {active && selection && !reason(instanceId, model) && (
+        {effortEntry && selection && (
           <HomeEffortPicker
             key={targetKey + ":" + instanceId + ":" + model}
-            entry={active}
+            entry={effortEntry}
+            showBadge={shouldShowInstanceBadge(effortEntry, entries)}
+            triggerRef={trigger}
             selection={selection}
             ko={ko}
             disabled={busy}

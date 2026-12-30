@@ -234,7 +234,8 @@ export function SidebarResearchProjects(props: Props) {
       if (project) select(project.isScratch ? "scratch" : homeProjectKey(project));
       await navigate({ to: "/", hash: "research-question" });
       requestAnimationFrame(() => {
-        document.getElementById("design-study")?.click();
+        const design = document.getElementById("design-study");
+        if (design?.getAttribute("aria-pressed") === "false") design.click();
         document.getElementById("research-question")?.focus();
       });
       return true;
