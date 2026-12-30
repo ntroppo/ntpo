@@ -641,6 +641,9 @@ export function applyServerSettingsPatch(
     ...(patch.reviewGuideModelSelection !== undefined
       ? { reviewGuideModelSelection: patch.reviewGuideModelSelection }
       : {}),
+    ...(patch.researchReviewModelSelection !== undefined
+      ? { researchReviewModelSelection: patch.researchReviewModelSelection }
+      : {}),
     ...(patch.memoryModelSelection !== undefined
       ? { memoryModelSelection: patch.memoryModelSelection }
       : {}),

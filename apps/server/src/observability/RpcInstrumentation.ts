@@ -94,6 +94,8 @@ const RPC_AGGREGATES = {
   [RESEARCH_WS_METHODS.gateOverrideConfirm]: "research",
   [RESEARCH_WS_METHODS.studyConfigure]: "research",
   [RESEARCH_WS_METHODS.studyEntryAdd]: "research",
+  [RESEARCH_WS_METHODS.studyReviewStart]: "research",
+  [RESEARCH_WS_METHODS.studyAutoReviewSet]: "research",
   [RESEARCH_WS_METHODS.masterModels]: "research",
   [RESEARCH_WS_METHODS.masterReview]: "research",
   [RESEARCH_WS_METHODS.independentReviewRun]: "research",

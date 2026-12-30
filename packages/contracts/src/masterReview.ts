@@ -3,6 +3,23 @@ import { ProviderInstanceId } from "./providerInstance.ts";
 const text = Schema.String.check(Schema.isMaxLength(16384));
 const id = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256));
 const record = Schema.Struct({ text, evidenceIds: Schema.Array(id) });
+/** Whether the recorded comparison and checks hold up against the evidence, not whether the idea won. */
+export const ResearchReviewJudgment = Schema.Literals([
+  "consistent",
+  "inconsistent",
+  "inconclusive",
+]);
+export type ResearchReviewJudgment = typeof ResearchReviewJudgment.Type;
+
+export const ResearchReviewVerdict = Schema.Struct({
+  judgment: ResearchReviewJudgment,
+  reason: Schema.String,
+  proposal: Schema.String,
+  unverifiedNumbers: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+export type ResearchReviewVerdict = typeof ResearchReviewVerdict.Type;
+
+const verdict = Schema.Struct({ judgment: ResearchReviewJudgment, reason: text, proposal: text });
 export const MasterModelOutput = Schema.Struct({
   observations: Schema.Array(record),
   interpretations: Schema.Array(record),
@@ -24,6 +41,7 @@ export const MasterModelOutput = Schema.Struct({
     }),
   ),
   userNoteComparison: Schema.optionalKey(text),
+  verdict: Schema.optionalKey(verdict),
 });
 export type MasterModelOutput = typeof MasterModelOutput.Type;
 export const MasterRoute = Schema.Struct({
@@ -76,4 +94,5 @@ export const StrictMasterOutput = Schema.Struct({
     criterion: text,
   }),
   userNoteComparison: text,
+  verdict,
 });

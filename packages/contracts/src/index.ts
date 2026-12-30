@@ -180,6 +180,8 @@ export * from "./ntpoclawLanes.ts";
 export * from "./decisions.ts";
 export * from "./research.ts";
 export * from "./researchReview.ts";
+export * from "./researchReviewSettings.ts";
+export * from "./researchRunReview.ts";
 export * from "./researchStudy.ts";
 export * from "./researchStudyFlow.ts";
 export * from "./researchExperimentLog.ts";

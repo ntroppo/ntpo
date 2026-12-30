@@ -7,6 +7,7 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { ResearchEvidenceRef, ResearchOptionId, ResearchReportId, Sha256Hex } from "./research.ts";
+import { ResearchRunReview } from "./researchRunReview.ts";
 import { StudyKey } from "./researchStudy.ts";
 
 export const RESEARCH_V2_MIN_OPTIONS = 2;
@@ -242,6 +243,7 @@ export const ResearchStudyRecord = Schema.Struct({
   reportId: Schema.NullOr(ResearchReportId),
   directionRevision: NonNegativeInt,
   status: Schema.Literals(["awaiting_plan", "running", "paused", "completed", "declined"]),
+  autoReview: Schema.optionalKey(Schema.Boolean),
   locale: Schema.optionalKey(ResearchStudyLocale),
   createdAt: Schema.Int,
   updatedAt: Schema.Int,
@@ -382,6 +384,8 @@ export const ResearchStudyState = Schema.Struct({
   targets: Schema.Array(ResearchStudyTargetSpec),
   questions: Schema.Array(ResearchQuestionV2),
   runs: Schema.Array(ResearchStudyRun),
+  /** Absent from servers that cannot review a run. */
+  reviews: Schema.optionalKey(Schema.Array(ResearchRunReview)),
   latestReportId: Schema.NullOr(ResearchReportId),
   questionV2Supported: Schema.Literal(true),
 });

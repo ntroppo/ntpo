@@ -57,6 +57,7 @@ import * as StorageCleanupLayer from "./storageCleanupLayer.ts";
 import * as WorktreeCheckoutHealth from "./vcs/WorktreeCheckoutHealth.ts";
 import * as ObservedCheckService from "./threadResults/ObservedCheckService.ts";
 import * as ThreadResultService from "./threadResults/ThreadResultService.ts";
+import * as ResearchRunReviewMonitor from "./research/ResearchRunReviewMonitor.ts";
 import * as ResearchStudyMonitor from "./research/ResearchStudyMonitor.ts";
 
 import { heartbeat, HeartbeatWebSocket } from "./wsHeartbeat.ts";
@@ -818,7 +819,10 @@ const layerNotes = NotesLayers.layer.pipe(
   ),
   Layer.provide(ThreadResultService.layer),
 );
-const layerResearch = ResearchStudyMonitor.layerServer;
+const layerResearch = Layer.merge(
+  ResearchStudyMonitor.layerServer,
+  ResearchRunReviewMonitor.layerRunning,
+);
 const layerMakeRoutes = Layer.mergeAll(
   Layer.effectDiscard(
     Effect.gen(function* () {

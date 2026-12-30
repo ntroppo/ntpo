@@ -107,6 +107,8 @@ describe("research method coverage", () => {
       "studyInterviewStep",
       "studyStateGet",
       "studyEntryAdd",
+      "studyReviewStart",
+      "studyAutoReviewSet",
       "questionV2Answer",
       "studyPolicySet",
       "studyCoordinatorSet",

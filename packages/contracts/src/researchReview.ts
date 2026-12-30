@@ -1,4 +1,4 @@
-import { MasterRoute } from "./masterReview.ts";
+import { MasterRoute, ResearchReviewVerdict } from "./masterReview.ts";
 import { StudyView } from "./researchStudy.ts";
 import * as Schema from "effect/Schema";
 
@@ -85,6 +85,7 @@ export const ResearchIndependentReviewResult = Schema.Struct({
   ),
   droppedCitations: Schema.Array(Schema.String),
   unverifiedNumberCount: NonNegativeInt,
+  verdict: Schema.optionalKey(ResearchReviewVerdict),
   summaryComment: Schema.String,
   commentRecorded: Schema.Boolean,
 });

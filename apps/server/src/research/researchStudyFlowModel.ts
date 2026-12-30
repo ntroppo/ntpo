@@ -109,6 +109,7 @@ export type StudyRow = {
   coordinator_epoch: number;
   workspace_mode?: "worktree" | "project_cwd" | "sandbox" | "ssh_remote";
   samples?: number;
+  auto_review?: number;
   report_id: string | null;
   direction_revision: number;
   status: "awaiting_plan" | "running" | "paused" | "completed" | "declined";
@@ -366,6 +367,7 @@ export const toStudyModel = Effect.fn("ResearchStudyFlow.toStudy")(function* (ro
     reportId: row.report_id,
     directionRevision: row.direction_revision,
     status: row.status,
+    autoReview: row.auto_review === 1,
     locale: row.locale,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
