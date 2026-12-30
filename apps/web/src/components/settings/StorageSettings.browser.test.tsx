@@ -153,7 +153,7 @@ it.each([
       ...state.settings,
       storageCleanup: {
         ...state.settings.storageCleanup,
-        browserArtifactsAfterDays: 1,
+        worktreeAfterDays: 1,
         logsAfterDays: 8,
       },
     };
@@ -248,7 +248,7 @@ it("labels planned worktrees as awaiting cleanup", async () => {
   expect(screen.container.textContent).toContain("Will be cleaned up");
 });
 
-const rule = "Delete old browser artifacts";
+const rule = "Delete old rotated logs";
 const ruleSwitch = (screen: Screen) => screen.getByRole("switch", { name: rule });
 const daysInput = (screen: Screen) => screen.getByLabelText(`${rule} in days`);
 const saves = () => state.update.mock.calls.map(([patch]) => patch.storageCleanup);
@@ -256,7 +256,7 @@ const failSave = (index: number) => act(() => state.update.mock.calls[index]?.[1
 const withSavedAge = (days: number) => {
   state.settings = {
     ...state.settings,
-    storageCleanup: { ...state.settings.storageCleanup, browserArtifactsAfterDays: days },
+    storageCleanup: { ...state.settings.storageCleanup, logsAfterDays: days },
   };
 };
 
@@ -270,7 +270,7 @@ it("saves a newly enabled retention rule only once its age is committed", async 
 
   await userEvent.fill(daysInput(screen), "30");
   await userEvent.keyboard("{Enter}");
-  expect(saves()).toEqual([{ browserArtifactsAfterDays: 30 }]);
+  expect(saves()).toEqual([{ logsAfterDays: 30 }]);
   await expect.element(ruleSwitch(screen)).toBeChecked();
 });
 
@@ -304,7 +304,7 @@ it("saves an edited draft when focus leaves its row, not when it reaches the swi
   await expect.element(ruleSwitch(screen)).toHaveFocus();
   expect(state.update).not.toHaveBeenCalled();
   await userEvent.tab();
-  expect(saves()).toEqual([{ browserArtifactsAfterDays: 30 }]);
+  expect(saves()).toEqual([{ logsAfterDays: 30 }]);
 });
 
 it("saves a stepped first age only once it is committed", async () => {
@@ -316,7 +316,7 @@ it("saves a stepped first age only once it is committed", async () => {
   await expect.element(daysInput(screen)).toHaveValue("10");
   expect(state.update).not.toHaveBeenCalled();
   await userEvent.keyboard("{Enter}");
-  expect(saves()).toEqual([{ browserArtifactsAfterDays: 10 }]);
+  expect(saves()).toEqual([{ logsAfterDays: 10 }]);
 });
 
 it("does not save the draft age when Enter is pressed on invalid text", async () => {
@@ -337,7 +337,7 @@ it("switching an edited saved rule off never saves its age afterwards", async ()
   await userEvent.click(ruleSwitch(screen));
   await expect.element(ruleSwitch(screen)).not.toBeChecked();
   await userEvent.click(screen.getByRole("heading", { name: rule }));
-  expect(saves()).toEqual([{ browserArtifactsAfterDays: null }]);
+  expect(saves()).toEqual([{ logsAfterDays: null }]);
 });
 
 it("returns a newly enabled retention rule to off when its first save fails", async () => {
@@ -346,7 +346,7 @@ it("returns a newly enabled retention rule to off when its first save fails", as
   await userEvent.click(ruleSwitch(screen));
   await expect.element(daysInput(screen)).toHaveFocus();
   await userEvent.keyboard("{Enter}");
-  expect(saves()).toEqual([{ browserArtifactsAfterDays: 8 }]);
+  expect(saves()).toEqual([{ logsAfterDays: 8 }]);
 
   await failSave(0);
   await expect.element(ruleSwitch(screen)).not.toBeChecked();

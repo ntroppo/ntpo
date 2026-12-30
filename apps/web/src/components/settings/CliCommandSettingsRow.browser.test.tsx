@@ -60,10 +60,9 @@ it("labels the desktop CLI row and its registry entry by the ntpo command", () =
   const entry = SETTINGS_SEARCH_ITEMS.find((item) => item.id === "cli-command");
   expect(entry?.title).toBe("ntpo command");
   expect(entry?.searchTerms?.join(" ")).toMatch(/\bntpo\b/);
-  expect(entry?.searchTerms?.join(" ")).not.toMatch(/ntpo/);
 });
 
-it("names the ntpo command, not the old CLI, in the install failure toast", async () => {
+it("names the ntpo command and the reason in the install failure toast", async () => {
   const state: DesktopCliCommandState = {
     supported: true,
     installedPath: null,
@@ -87,7 +86,6 @@ it("names the ntpo command, not the old CLI, in the install failure toast", asyn
     title: "Could not install the ntpo command",
     description: "Could not set up the ntpo command launcher.",
   });
-  expect(`${toasts[0]?.title} ${toasts[0]?.description ?? ""}`).not.toMatch(/\bntpo\b/i);
 });
 
 it("localizes the CLI setting and preserves the installation path", async () => {
