@@ -25,7 +25,7 @@ import {
 import { openLaunchRoute } from "./launchRoute";
 
 describe("NTPO feature gates", () => {
-  it("enables Fleet and the hub settings while keeping the in-app bot disabled", () => {
+  it("enables Fleet while keeping the hub settings and the in-app bot disabled", () => {
     expect(NTPO_FEATURES).toEqual({
       computerUse: false,
       snapShot: false,
@@ -39,6 +39,7 @@ describe("NTPO feature gates", () => {
       diagnostics: false,
       advancedMemory: false,
       phonePairing: false,
+      hubSettings: false,
       defenderNotice: false,
     });
   });
@@ -68,13 +69,14 @@ describe("NTPO feature gates", () => {
     expect(isSettingsPathEnabled("/settings/advanced")).toBe(false);
     expect(isSettingsPathEnabled("/settings/diagnostics")).toBe(false);
     expect(isSettingsPathEnabled("/settings/providers")).toBe(true);
-    expect(isSettingsPathEnabled("/settings/hub")).toBe(true);
+    expect(isSettingsPathEnabled("/settings/hub")).toBe(false);
     const items = SETTINGS_SEARCH_ITEMS.filter(isSettingsSearchItemEnabled);
     const paths = new Set(items.map((item) => item.to));
     expect(paths.has("/settings/snap-shot")).toBe(false);
     expect(paths.has("/settings/ntpo-bot")).toBe(false);
-    expect(paths.has("/settings/hub")).toBe(true);
+    expect(paths.has("/settings/hub")).toBe(false);
     const ids = new Set<string>(items.map((item) => item.id));
+    expect(ids.has("agent-authority")).toBe(true);
     expect(ids.has("guest-links")).toBe(false);
     expect(ids.has("hub-connect-access")).toBe(false);
     expect(ids.has("hub-device")).toBe(false);

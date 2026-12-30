@@ -481,3 +481,44 @@ it("offers no deletion in an app that cannot do it", async () => {
   await expect.element(screen.getByRole("heading", { name: "old" })).toBeVisible();
   expect(screen.getByRole("button", { name: "old 세션 삭제" }).query()).toBeNull();
 });
+
+it("offers one deletion per session in a server card's rows", async () => {
+  const work = session(5, "work", "claude");
+  const second = session(5, "work", "bash", { key: "$5|1|23458|%6", window: 1 });
+  const readTmux = vi.fn().mockResolvedValue(list(work, second, session(6, "train", "python")));
+  const closeTmuxSession = vi.fn().mockResolvedValue({ kind: "closed" });
+  using _bridge = stubGlobal("desktopBridge", { readTmux, closeTmuxSession });
+  await using screen = await render(
+    <>
+      <FleetTmux ko aliases={["lab-rows"]} />
+      <FleetTmux ko secondary expandIdle aliases={["lab-rows"]} />
+    </>,
+  );
+  await screen.getByRole("button", { name: "기기 연결" }).click();
+  // One from the session card above, one from the rows.
+  await expect
+    .element(screen.getByRole("button", { name: "train 세션 삭제" }).last())
+    .toBeVisible();
+  expect(screen.getByRole("button", { name: "work 세션 삭제" }).elements()).toHaveLength(2);
+  await screen.getByRole("button", { name: "train 세션 삭제" }).last().click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "삭제" }).click();
+  expect(closeTmuxSession).toHaveBeenCalledExactlyOnceWith({
+    alias: "lab-rows",
+    pane: "$6|1|23458|%6",
+  });
+});
+
+it("connects and disconnects in the connection list without listing sessions", async () => {
+  const readTmux = vi
+    .fn()
+    .mockResolvedValueOnce({ kind: "error", code: "timeout" })
+    .mockResolvedValue(list(session(7, "train", "python")));
+  using _bridge = stubGlobal("desktopBridge", { readTmux });
+  await using screen = await render(<ConfiguredSshHost alias="lab-list" ko inConnectionList />);
+  await screen.getByRole("button", { name: "연결", exact: true }).click();
+  await screen.getByRole("button", { name: "기기 연결" }).click();
+  await expect.element(screen.getByText("연결됨")).toBeVisible();
+  expect(screen.getByText("train").query()).toBeNull();
+  await screen.getByRole("button", { name: "연결 해제" }).click();
+  await expect.element(screen.getByRole("button", { name: "연결", exact: true })).toBeVisible();
+});

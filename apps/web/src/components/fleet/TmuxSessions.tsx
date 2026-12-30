@@ -137,6 +137,21 @@ export function TmuxSessions({
   const selected = sortedPanes.find((p) => p.key === view?.key);
   const number = (p: DesktopTmuxPane) => p.window + "." + p.index;
   const refresh = ko ? "로그 새로고침" : "Refresh log";
+  const idle = rows ? sortedPanes.filter((p) => paneStatus(p) === "idle") : [];
+  const listed = sortedPanes.filter((p) => !idle.includes(p));
+  // Rows have no session card, so the first row of a session carries its delete button.
+  const deletes = rows && window.desktopBridge?.closeTmuxSession !== undefined;
+  const deletable = new Set(
+    deletes ? [...sessions.values()].flatMap(([first]) => first?.key ?? []) : [],
+  );
+  const deleteSlot = (p: DesktopTmuxPane) =>
+    deletes ? (
+      <div className="flex w-10 shrink-0 justify-center">
+        {deletable.has(p.key) ? (
+          <TmuxSessionDelete alias={alias} session={p.session} name={p.name} ko={ko} />
+        ) : null}
+      </div>
+    ) : null;
   const row = (p: DesktopTmuxPane) => {
     const state = paneStateLabel(p, ko, gpuOptions);
     const logOnly = p.dead || !!p.jobState;
@@ -201,7 +216,8 @@ export function TmuxSessions({
           key={p.key}
           className={cn(
             "flex w-full min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5",
-            rows ? "min-h-10 px-4 py-2" : "min-h-9 rounded-md px-2 py-1.5",
+            rows ? "min-h-10 py-2 pl-4" : "min-h-9 rounded-md px-2 py-1.5",
+            rows && !deletes && "pr-4",
           )}
         >
           <div className="flex min-w-40 flex-1 items-center gap-2.5">{info}</div>
@@ -252,11 +268,12 @@ export function TmuxSessions({
                 {tmuxContinueDescription(continueMode, programOf(p.command), ko)}
               </TooltipPopup>
             </Tooltip>
+            {deleteSlot(p)}
           </div>
         </div>
       );
     }
-    return (
+    const line = (
       <button
         key={p.key}
         type="button"
@@ -285,9 +302,14 @@ export function TmuxSessions({
         </span>
       </button>
     );
+    if (!deletes) return line;
+    return (
+      <div key={p.key} className="flex min-w-0 items-center">
+        <div className="min-w-0 flex-1">{line}</div>
+        {deleteSlot(p)}
+      </div>
+    );
   };
-  const idle = rows ? sortedPanes.filter((p) => paneStatus(p) === "idle") : [];
-  const listed = sortedPanes.filter((p) => !idle.includes(p));
   return (
     <div className={cn("@container/list min-w-0", !rows && "mt-1 grid gap-2")}>
       {!rows && sessions.size > 0 && (

@@ -30,6 +30,7 @@ Each feature has its own variable:
 | Diagnostics      | `NTPO_FEATURE_DIAGNOSTICS`       | Off     |
 | Advanced memory  | `NTPO_FEATURE_ADVANCED_MEMORY`   | Off     |
 | Phone pairing    | `NTPO_FEATURE_PHONE_PAIRING`     | Off     |
+| Hub settings     | `NTPO_FEATURE_HUB_SETTINGS`      | Off     |
 | Defender notice  | `NTPO_FEATURE_DEFENDER_NOTICE`   | Off     |
 
 `1` and `true` enable a feature. `0` and `false` disable it. Values ignore case and surrounding spaces. An absent variable uses the default. Any other value, including an empty value, disables that feature and writes a warning naming the variable. Repeated reads of the same invalid value do not repeat the warning. There is no switch that enables all features.

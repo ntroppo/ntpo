@@ -20,6 +20,7 @@ export type NtpoFeatureName =
   | "diagnostics"
   | "advancedMemory"
   | "phonePairing"
+  | "hubSettings"
   | "defenderNotice";
 
 export const OPTIONAL_WORKSPACE_FEATURES = [
@@ -40,6 +41,7 @@ export const NTPO_FEATURES: Readonly<Record<NtpoFeatureName, boolean>> = {
   diagnostics: false,
   advancedMemory: false,
   phonePairing: false,
+  hubSettings: false,
   defenderNotice: false,
 };
 

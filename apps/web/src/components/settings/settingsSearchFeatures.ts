@@ -4,6 +4,7 @@ import type { SettingsPath, SettingsSearchItem } from "./settingsSearch";
 
 const SETTINGS_PATH_FEATURES: Readonly<Partial<Record<SettingsPath, NtpoFeatureName>>> = {
   "/settings/snap-shot": "snapShot",
+  "/settings/hub": "hubSettings",
   "/settings/ntpo-bot": "inAppBot",
   "/settings/advanced": "diagnostics",
   "/settings/diagnostics": "diagnostics",

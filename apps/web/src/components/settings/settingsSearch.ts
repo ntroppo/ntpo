@@ -550,6 +550,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/general",
     searchTerms: ["queue steer running turn send default behavior composer"],
   },
+  {
+    id: "agent-authority",
+    title: msg("What agents may do on their own"),
+    to: "/settings/models",
+    scope: "environment-defaults",
+    searchTerms: ["agent permission profiles capabilities limits supervisor worker manager 권한"],
+  },
   ...RESEARCH_REVIEW_SETTINGS_SEARCH_ITEMS,
   ...UPDATES_SETTINGS_SEARCH_ITEMS,
   {
