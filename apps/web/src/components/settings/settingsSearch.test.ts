@@ -283,7 +283,8 @@ describe("searchSettings", () => {
   it.each([
     ["default model", "default-model", "/settings/models"],
     ["new threads", "new-threads", "/settings/models"],
-    ["Open pull requests in ntpo", "pull-request-links-open-in-app", "/settings/integrations"],
+    ["open source skills", "ntpo-skills", "/settings/skills"],
+    ["ntpo docs", "ntpo-docs-skill", "/settings/skills"],
     ["tool listing", "agent-tool-listing", "/settings/integrations"],
     ["ntpo bot home", "ntpo-bot-home", "/settings/ntpo-bot"],
     ["slack", "slack-connection", "/settings/ntpo-bot"],

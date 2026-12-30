@@ -42,6 +42,7 @@ import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
+import * as ProcessRunner from "./processRunner.ts";
 import * as ScratchThreadPromotion from "./project/ScratchThreadPromotion.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
@@ -768,6 +769,7 @@ it.effect(
           namedProjectsRoot: process.cwd(),
         }),
         layerConfigEnvironment,
+        Layer.mock(ProcessRunner.ProcessRunner)({}),
         Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
         Layer.mock(EnvironmentAuth.EnvironmentAuth)({
           getDescriptor: () =>
@@ -937,6 +939,7 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
         namedProjectsRoot: process.cwd(),
       }),
       layerConfigEnvironment,
+      Layer.mock(ProcessRunner.ProcessRunner)({}),
       Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
       Layer.mock(EnvironmentAuth.EnvironmentAuth)({
         getDescriptor: () =>
@@ -1149,6 +1152,7 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
         namedProjectsRoot: process.cwd(),
       }),
       layerConfigEnvironment,
+      Layer.mock(ProcessRunner.ProcessRunner)({}),
       Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
       Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
     );

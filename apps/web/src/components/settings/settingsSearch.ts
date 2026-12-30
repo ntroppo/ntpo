@@ -34,6 +34,7 @@ export type SettingsPath =
   | "/settings/projects"
   | "/settings/models"
   | "/settings/visualization"
+  | "/settings/skills"
   | "/settings/advanced"
   | "/settings/workspace"
   | "/settings/general"
@@ -104,6 +105,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/projects": msg("Project"),
   "/settings/models": msg("Models and permissions"),
   "/settings/visualization": msg("Visualization"),
+  "/settings/skills": msg("Skills"),
   "/settings/advanced": msg("Advanced"),
   "/settings/workspace": msg("Projects and threads"),
   "/settings/general": msg("General"),
@@ -1072,6 +1074,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/projects": "project",
   "/settings/models": null,
   "/settings/visualization": null,
+  "/settings/skills": null,
   "/settings/advanced": null,
   "/settings/workspace": null,
   "/settings/general": null,

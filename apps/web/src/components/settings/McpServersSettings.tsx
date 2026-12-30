@@ -1,7 +1,7 @@
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
-import { ntpoMcpProviderName, type EnvironmentId, type NtpoMcpServer } from "@ntpo/contracts";
-import { squashAtomCommandFailure } from "@ntpo/client-runtime/state/runtime";
+import { PlusIcon, TrashIcon } from "~/components/solar";
+import type { EnvironmentId, NtpoMcpServer } from "@ntpo/contracts";
 import { useState } from "react";
 import { randomUUID } from "~/lib/utils";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
@@ -46,7 +46,7 @@ export function McpServersSettings() {
     environment?.connection.phase === "connected" && environment.serverConfig !== null;
   const projectScoped = scope.kind === "project" || scope.kind === "checkout";
   return (
-    <SettingsSection id="mcp-servers" title={gt("MCP servers")}>
+    <SettingsSection id="mcp-servers" title={gt("External tools")}>
       {connected && environment ? (
         <ServerList
           key={environment.environmentId}
@@ -55,8 +55,8 @@ export function McpServersSettings() {
         />
       ) : (
         <SettingsRow
-          title={gt("MCP servers")}
-          description={gt("Connect an environment to manage its MCP servers.")}
+          title={gt("Not connected")}
+          description={gt("Connect this computer to see its tools.")}
         />
       )}
     </SettingsSection>
@@ -89,7 +89,7 @@ function ServerList({
     });
     setPending(false);
     if (result._tag === "Failure") {
-      setError(String(squashAtomCommandFailure(result)));
+      setError(gt("Setting not saved"));
       return false;
     }
     return true;
@@ -102,8 +102,8 @@ function ServerList({
         </p>
       ) : null}
       <SettingsRow
-        title={gt("Manage servers")}
-        description={gt("Servers are available to new agent sessions on this environment.")}
+        title={gt("Connect external tools (MCP)")}
+        description={gt("For example, connect Notion and agents read your documents themselves.")}
         control={
           <Button
             size="sm"
@@ -111,7 +111,8 @@ function ServerList({
             disabled={!canWrite || pending}
             onClick={() => setEditing({})}
           >
-            {gt("Add server")}
+            <PlusIcon aria-hidden />
+            {gt("Add tool")}
           </Button>
         }
       />
@@ -121,16 +122,17 @@ function ServerList({
           title={name}
           description={
             <span>
-              {server.transport} ·{" "}
               {server.transport === "stdio" ? server.command : new URL(server.url).origin}
               <br />
-              Agents see it as {ntpoMcpProviderName(name)} · {supportedProviders(server.transport)}
+              {gt("Agents that can use it: {agents}", {
+                agents: supportedProviders(server.transport),
+              })}
             </span>
           }
           control={
             <div className="flex items-center gap-2">
               <Switch
-                aria-label={`Enable ${name}`}
+                aria-label={name}
                 checked={server.enabled}
                 disabled={!canWrite || pending}
                 onCheckedChange={(enabled) => void save(name, { ...server, enabled })}
@@ -144,12 +146,13 @@ function ServerList({
                 {gt("Edit")}
               </Button>
               <Button
-                size="xs"
-                variant="outline"
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={gt("Delete {name}", { name })}
                 disabled={!canWrite || pending}
                 onClick={() => setRemoving(name)}
               >
-                {gt("Remove")}
+                <TrashIcon aria-hidden />
               </Button>
             </div>
           }
@@ -180,9 +183,11 @@ function ServerList({
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove {removing}?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {gt("Disconnect {name}?", { name: removing ?? "" })}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              {gt("This removes the server and its stored secrets from this environment.")}
+              {gt("The saved keys and tokens for it are deleted too.")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -199,7 +204,7 @@ function ServerList({
                   });
               }}
             >
-              {gt("Remove")}
+              {gt("Disconnect")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -226,13 +231,14 @@ function ServerDialog({
   onClose: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const [draft, setDraft] = useState<Draft>(() => draftFor(originalName, existing));
   const [error, setError] = useState<string | null>(null);
   const change = (patch: Partial<Draft>) => setDraft((previous) => ({ ...previous, ...patch }));
   const submit = async () => {
     const result = serverFromDraft(draft, names, originalName);
     if ("error" in result) {
-      setError(result.error);
+      setError(m(result.error));
       return;
     }
     setError(null);
@@ -247,8 +253,8 @@ function ServerDialog({
     >
       <DialogPopup>
         <DialogHeader>
-          <DialogTitle>{existing ? gt("Edit MCP server") : gt("Add MCP server")}</DialogTitle>
-          <DialogDescription>{gt("Changes apply to new agent sessions.")}</DialogDescription>
+          <DialogTitle>{existing ? gt("Edit tool") : gt("Add tool")}</DialogTitle>
+          <DialogDescription>{gt("Applies to threads you start from now on.")}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <form
@@ -268,9 +274,9 @@ function ServerDialog({
                 onChange={(event) => change({ name: event.target.value })}
               />
             </div>
-            <fieldset className="grid gap-1">
-              <legend>{gt("Transport")}</legend>
-              <div className="flex gap-4">
+            <fieldset className="grid gap-1 text-sm">
+              <legend>{gt("How to connect")}</legend>
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
                 <label>
                   <input
                     type="radio"
@@ -278,7 +284,7 @@ function ServerDialog({
                     checked={draft.transport === "stdio"}
                     onChange={() => change({ transport: "stdio", entries: [] })}
                   />{" "}
-                  stdio
+                  {gt("Run a program")}
                 </label>
                 <label>
                   <input
@@ -287,7 +293,7 @@ function ServerDialog({
                     checked={draft.transport === "http"}
                     onChange={() => change({ transport: "http", entries: [] })}
                   />{" "}
-                  HTTP
+                  {gt("Internet address")}
                 </label>
               </div>
             </fieldset>
@@ -312,18 +318,18 @@ function ServerDialog({
               </>
             ) : (
               <div className="grid gap-1">
-                <Label htmlFor="mcp-url">URL</Label>
+                <Label htmlFor="mcp-url">{gt("Address")}</Label>
                 <Input
                   id="mcp-url"
                   value={draft.url}
                   onChange={(event) => change({ url: event.target.value })}
                 />
                 <p className="text-xs text-muted-foreground">
-                  {gt("Don't put secrets in the URL; add them as headers.")}
+                  {gt("Don't put keys or tokens in the address. Add them as headers below.")}
                 </p>
               </div>
             )}
-            <fieldset className="grid gap-2">
+            <fieldset className="grid gap-2 text-sm">
               <legend>
                 {draft.transport === "stdio" ? gt("Environment variables") : gt("Headers")}
               </legend>
@@ -374,7 +380,7 @@ function ServerDialog({
                     })
                   }
                 >
-                  {gt("Add key")}
+                  {gt("Add item")}
                 </Button>
               </div>
             </fieldset>

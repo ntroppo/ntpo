@@ -3,6 +3,7 @@ import { EnvironmentId, ProjectId, ServerConfig } from "@ntpo/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@ntpo/contracts/settings";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { setNtpoRuntimeFeatureOverride } from "@ntpo/shared/ntpoFeatures";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
@@ -109,6 +110,10 @@ const [group] = buildSidebarProjectSnapshots({
   primaryEnvironmentId: environmentId,
   resolveEnvironmentLabel: () => "Desk",
 });
+function withPullRequests() {
+  setNtpoRuntimeFeatureOverride("pullRequests", true);
+  return { [Symbol.dispose]: () => setNtpoRuntimeFeatureOverride("pullRequests", undefined) };
+}
 const isInert = (element: Element) => element.closest("[inert]") !== null;
 
 it.each([
@@ -118,6 +123,7 @@ it.each([
     search: { project: group!.projectKey, checkout: group!.memberProjects[0]!.physicalProjectKey },
   },
 ])("shows device preferences read-only for $scope", async ({ search }) => {
+  using _pullRequests = withPullRequests();
   await ensureClientSettingsHydrated();
   await persistClientSettingsPatch(
     { browserProfiles: [{ id: "work", name: "Work", kind: "persistent" }] },
@@ -138,6 +144,7 @@ it.each([
   );
 });
 it("keeps the PR preference without browser settings for the device", async () => {
+  using _pullRequests = withPullRequests();
   await ensureClientSettingsHydrated();
   await using screen = await render(
     <SettingsScopeProvider search={{}} onChange={() => {}}>
@@ -151,4 +158,15 @@ it("keeps the PR preference without browser settings for the device", async () =
   expect(document.body.textContent).not.toMatch(
     /Agent browser access|Default browser|Add profile|Computer Use|Search engine/,
   );
+});
+
+it("leaves out the pull request preference while that feature is off", async () => {
+  await using screen = await render(
+    <SettingsScopeProvider search={{}} onChange={() => {}}>
+      <IntegrationsSettingsPanel />
+    </SettingsScopeProvider>,
+    { router: "/settings/integrations" },
+  );
+  await expect.element(screen.getByText("Connect external tools (MCP)")).toBeVisible();
+  expect(screen.getByText("Open pull requests in ntpo").query()).toBeNull();
 });

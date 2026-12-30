@@ -379,6 +379,7 @@ export const make = Effect.gen(function* () {
       providerInstancePreconditions: true,
       devDisciplineSkill: true,
       builtInSkills: [...MESSAGE_NAMED_BUILTIN_SKILLS],
+      skillInstall: true,
       threadSnooze: true,
       threadPromotion: true,
       threadForceStop: true,

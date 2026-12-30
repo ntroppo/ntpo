@@ -372,7 +372,7 @@ whose message names the skill, on Codex, Claude, Cursor, Grok, Antigravity,
 OpenCode and Pi. It needs no agent restart. A message that starts with a provider command does not
 load it, and neither does a skill name inside an attachment. Agents can name it in briefs for the
 tasks they delegate. Turn it off for every project, or for one project, in **Settings →
-Integrations → Agent tools**; on mobile, under **Agent behavior**.
+Skills**; on mobile, under **Agent behavior**.
 
 Send `/compact` in an existing conversation to reduce context usage when the
 provider supports it. On web and desktop, open **Chat tools** (⋯) → **Context window**

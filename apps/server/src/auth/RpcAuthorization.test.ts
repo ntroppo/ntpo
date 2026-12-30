@@ -942,6 +942,21 @@ it.effect("global skills RPCs execute only with settings write", () =>
             calls++;
             return { globalSkillsDir: "/fixture/skills", skills: [] };
           }),
+        [GLOBAL_SKILLS_WS_METHODS.globalOrigins]: () =>
+          Effect.sync(() => {
+            calls++;
+            return [];
+          }),
+        [GLOBAL_SKILLS_WS_METHODS.globalInspect]: () =>
+          Effect.sync(() => {
+            calls++;
+            return { source: "/fixture", kind: "folder" as const, skills: [], truncated: false };
+          }),
+        [GLOBAL_SKILLS_WS_METHODS.globalInstall]: () =>
+          Effect.sync(() => {
+            calls++;
+            return { globalSkillsDir: "/fixture/skills", skills: [] };
+          }),
       });
       const denied = yield* RpcTest.makeClient(WsGlobalSkillsRpcGroup).pipe(
         Effect.provide(
@@ -949,8 +964,13 @@ it.effect("global skills RPCs execute only with settings write", () =>
         ),
       );
       for (const request of [
-        denied[GLOBAL_SKILLS_WS_METHODS.globalRemove]({ name: "ntpo:x" }),
-        denied[GLOBAL_SKILLS_WS_METHODS.globalRescan]({}),
+        denied[GLOBAL_SKILLS_WS_METHODS.globalOrigins]({ checkUpdates: true }).pipe(Effect.asVoid),
+        denied[GLOBAL_SKILLS_WS_METHODS.globalInspect]({ source: "/fixture" }).pipe(Effect.asVoid),
+        denied[GLOBAL_SKILLS_WS_METHODS.globalRemove]({ name: "ntpo:x" }).pipe(Effect.asVoid),
+        denied[GLOBAL_SKILLS_WS_METHODS.globalRescan]({}).pipe(Effect.asVoid),
+        denied[GLOBAL_SKILLS_WS_METHODS.globalInstall]({ source: "/fixture", paths: [""] }).pipe(
+          Effect.asVoid,
+        ),
       ]) {
         expect(yield* Effect.flip(request)).toMatchObject({
           _tag: "EnvironmentAuthorizationError",

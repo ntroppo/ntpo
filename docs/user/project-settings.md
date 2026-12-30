@@ -38,7 +38,7 @@ task's result still lands in its parent thread, which sees it on its next turn. 
 machine's setting. Every other provider setting stays per machine.
 
 The **Development discipline** built-in skill works the same way: with a project selected, set it
-to On, Off or Inherit in **Settings → Integrations → Agent tools**. Off keeps it out of that
+to On, Off or Inherit in **Settings → Skills**. Off keeps it out of that
 project's `$` menu and turns, while other projects keep the environment's value. Inherit
 follows the environment again. Environments running an older ntpo do not offer the control.
 
@@ -215,19 +215,19 @@ ntpo lists two tools to each agent it runs: `ntpo_describe`, which finds ntpo's 
 available through them, so an agent starts with a small context instead of a long tool list.
 
 If an agent on one of your providers handles this badly, list every tool again: in
-**Settings → Integrations → Agent tools**, set **ntpo tools agents see** to **All tools**. The
+**Settings → Integrations → ntpo tools for agents**, set **Tool list** to **Show all from the start**. The
 setting applies to the whole environment. Running agents are told that the list changed; Pi picks
-the change up in its next session. Set it back to **Core**, or reset it, to return to the two
+the change up in its next session. Set it back to **Look up when needed**, or reset it, to return to the two
 tools. Outside agents that connect to ntpo's MCP URL always see every tool.
 
-**Core + ntpo_eval** adds `ntpo_eval`, which runs several ntpo calls as one small program and
+**Look up and run several at once (trial)** adds `ntpo_eval`, which runs several ntpo calls as one small program and
 returns only what the program keeps, so agents without a code mode spend fewer turns. It is
 opt-in while ntpo measures whether it helps; choose it in the same row.
 
 ## Defaults and inheritance
 
 General contains the model and workspace for new threads. Integrations controls agent browser
-access. Its **Agent tools** row, which chooses between ntpo's core tools and every tool for the
+access. Its **Tool list** row, which chooses between ntpo's core tools and every tool for the
 agents ntpo runs, applies to the whole environment and has no project override. Source control
 contains automatic pull, the default pull request merge method and text
 generation. The same rows edit environment defaults or project overrides depending on the

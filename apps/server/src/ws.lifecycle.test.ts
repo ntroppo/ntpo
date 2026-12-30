@@ -137,6 +137,7 @@ import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
+import * as ProcessRunner from "./processRunner.ts";
 import * as ScratchThreadPromotion from "./project/ScratchThreadPromotion.ts";
 
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
@@ -321,6 +322,7 @@ it.effect.each([
         Layer.mock(UsageLimitSources.UsageLimitSources)({}),
         Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
         Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+        Layer.mock(ProcessRunner.ProcessRunner)({}),
         Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
         Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
           namedProjectsRoot: process.cwd(),
@@ -428,6 +430,7 @@ const clientRpcLayer = Effect.fn("WsLifecycleTest.clientRpcLayer")(function* <RO
     Layer.mock(UsageLimitSources.UsageLimitSources)({}),
     Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
     Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+    Layer.mock(ProcessRunner.ProcessRunner)({}),
     Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
     Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: process.cwd() }),
     Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),

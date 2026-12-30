@@ -11,6 +11,7 @@ import { enrichProjectShells } from "./project/enrichProjectShells.ts";
 import { vcsStatusHandlers } from "./vcs/vcsStatusHandlers.ts";
 import { makeSqlWorktreeHolderLookup, WorktreeHolderGuard } from "./git/WorktreeHolderGuard.ts";
 import { makeMemoryMutationHandlers } from "./memory/MemoryMutationHandlers.ts";
+import * as ProcessRunner from "./processRunner.ts";
 import { makeGlobalSkillsRpcLayer } from "./skills/GlobalSkillsRpcHandlers.ts";
 import * as AccessRpc from "./auth/AccessRpc.ts";
 import { makeOmittableShellReaders } from "./orchestration-v2/ThreadFamilyLookup.ts";
@@ -2833,7 +2834,12 @@ export const layerWsRpc = (
         yield* ResearchRpc.makeResearchRpcLayer(),
         yield* ResearchRpc.makeExperimentLogRpcLayer(),
         ServerWsSpeechStreamRpcGroup.toLayer(speechStreamHandlers),
-        makeGlobalSkillsRpcLayer(config.globalSkillsDir, serverSettings, providerRegistry),
+        makeGlobalSkillsRpcLayer(
+          config.globalSkillsDir,
+          serverSettings,
+          providerRegistry,
+          yield* ProcessRunner.ProcessRunner,
+        ),
         RemoteLaunchCatalog.makeRpcLayer(remoteLaunchCatalog),
       );
     }),

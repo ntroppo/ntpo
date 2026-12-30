@@ -23,6 +23,7 @@ const SETTINGS_ITEM_FEATURES: ReadonlyMap<string, NtpoFeatureName> = new Map([
   ["device-hub", "deviceSimulators"],
   ["device-platform-support", "deviceSimulators"],
   ["hub-device", "phonePairing"],
+  ["pull-request-links-open-in-app", "pullRequests"],
 ]);
 
 function isFeatureOn(feature: NtpoFeatureName | undefined): boolean {

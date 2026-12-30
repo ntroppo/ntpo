@@ -70,8 +70,8 @@ or `threadId`. To list threads across projects, pass `allProjects: true` to
 
 ## Work with files and terminals
 
-In **Settings → Integrations → Agent tools**, choose workspace and terminal access for the
-environment or project. Both start **Off**. Approve the matching optional access when the agent
+In **Settings → Integrations → ntpo tools for agents**, choose **Files of other threads** and
+**ntpo terminal** for the environment or project. Both start **Off**. Approve the matching optional access when the agent
 signs in; existing agent permissions, including Full access, do not add these grants.
 
 An agent can list, search paths and read uncommitted workspace files. Saves require the version
