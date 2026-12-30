@@ -49,14 +49,16 @@ import { holdSharedTask, refreshResources } from "../resource";
 import { ResearchFailureNotice } from "../ui";
 import { QuestionV2Card } from "./QuestionV2Card";
 import { DecisionFlowGraph } from "./DecisionFlowGraph";
+import { ACTIVE_RUN } from "./decisionFlowModel";
+import { reviewPending, useReviewSettings } from "./reviewSettings";
+import { useNowMinute } from "~/hooks/useNowMinute";
+import { appendReadingQuestion } from "../board/revealChat";
 import { StudyRecord } from "./StudyRecord";
 import { StudyRunRow } from "./StudyRunRow";
 
 export function studyStateKey(projectId: ProjectId): string {
   return `study:${projectId}`;
 }
-
-const ACTIVE_RUN = new Set(["queued", "running", "unknown", "cancel_requested"]);
 
 const studySignature = (state: ResearchStudyState) =>
   [
@@ -159,20 +161,29 @@ export function StudyFlowPanel(props: {
   useEffect(() => {
     if (!props.inline && activeReport && !chosenReport) chooseReport(activeReport);
   }, [activeReport, props.inline, chosenReport, chooseReport]);
+  const reviewing = reviewPending(
+    state.value,
+    useReviewSettings().start,
+    Date.parse(`${useNowMinute()}Z`),
+  );
   const shouldPoll =
     liveStudy !== null &&
     (!props.inline || !!selected || (!!props.threadId && props.threadId === liveStudy.threadId)) &&
-    liveStudy.coordinatorMode !== "absent" &&
-    (state.value?.coordinator.status === "reconciling" ||
-      (state.value?.runs ?? []).some((run) => ACTIVE_RUN.has(run.status)));
+    (reviewing ||
+      (liveStudy.coordinatorMode !== "absent" &&
+        (state.value?.coordinator.status === "reconciling" ||
+          (state.value?.runs ?? []).some((run) => ACTIVE_RUN.has(run.status)))));
   const pollStudyId =
     shouldPoll && !(props.inline && props.boardVisible) ? liveStudy.studyId : null;
   const activeRuns = state.value?.runs.filter((run) => ACTIVE_RUN.has(run.status)) ?? [];
   const remote = activeRuns.some((run) => run.targetMode === "ssh");
   // The server monitor already observes dispatched SSH runs and backs off on
   // disconnect. Queued commands still need a coordinator tick for dispatch.
+  const waitsForReview =
+    reviewing && activeRuns.length === 0 && state.value?.coordinator.status !== "reconciling";
   const observeOnly =
-    remote && activeRuns.every((run) => run.targetMode === "ssh" && run.status !== "queued");
+    waitsForReview ||
+    (remote && activeRuns.every((run) => run.targetMode === "ssh" && run.status !== "queued"));
   const setStudyState = state.set;
   useEffect(() => {
     if (pollStudyId === null) return;
@@ -199,14 +210,14 @@ export function StudyFlowPanel(props: {
               pending = false;
             });
         },
-        remote ? REMOTE_POLL_MS : LOCAL_POLL_MS,
+        remote || waitsForReview ? REMOTE_POLL_MS : LOCAL_POLL_MS,
       );
       return () => {
         stopped = true;
         window.clearInterval(timer);
       };
     });
-  }, [pollStudyId, calls, props.projectId, setStudyState, remote, observeOnly]);
+  }, [pollStudyId, calls, props.projectId, setStudyState, remote, observeOnly, waitsForReview]);
 
   if (state.value === null) {
     if (props.compact || props.inline) return null;
@@ -939,7 +950,6 @@ export function StudyFlowPanel(props: {
       )}
       {props.board && study && !showForm && showBelow && (
         <DecisionFlowGraph
-          projectId={props.projectId}
           state={current}
           ko={ko}
           onChanged={(next) => {
@@ -947,6 +957,9 @@ export function StudyFlowPanel(props: {
             invalidate((n) => n + 1);
           }}
           onSelectRun={(run) => selectStudy({ id: study.studyId, run: run.runId })}
+          onDraft={(prompt) => {
+            if (props.threadRef) appendReadingQuestion(props.threadRef, prompt);
+          }}
         />
       )}
       {showBelow && entries}

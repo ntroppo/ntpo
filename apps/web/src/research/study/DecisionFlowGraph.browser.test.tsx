@@ -79,7 +79,7 @@ it("highlights upstream causes and downstream effects when selecting a run node"
   const onSelectRun = vi.fn();
   await using screen = await render(
     <ResearchHarness fake={fake}>
-      <DecisionFlowGraph projectId={PROJECT_ID} state={studyState} ko onSelectRun={onSelectRun} />
+      <DecisionFlowGraph state={studyState} ko onSelectRun={onSelectRun} />
     </ResearchHarness>,
   );
 
@@ -106,7 +106,7 @@ it("keeps the rationale editor collapsed until a decision button is clicked and 
 
   await using screen = await render(
     <ResearchHarness fake={fake}>
-      <DecisionFlowGraph projectId={PROJECT_ID} state={studyState} ko onChanged={onChanged} />
+      <DecisionFlowGraph state={studyState} ko onChanged={onChanged} />
     </ResearchHarness>,
   );
 
@@ -125,5 +125,83 @@ it("keeps the rationale editor collapsed until a decision button is clicked and 
     kind: "keep",
     runId: "r1",
     text: "지연 시간이 뚜렷하게 줄어 기본값으로 채택해요.",
+  });
+});
+
+const route = { instanceId: "codex", model: "gpt-x", label: "Codex", destination: "codex" };
+const other = { instanceId: "claude", model: "opus-x", label: "Claude", destination: "claude" };
+const reviewed = (reviews: ReadonlyArray<unknown>) =>
+  ({ ...studyState, journal: [], reviews }) as unknown as ResearchStudyState;
+const finding = {
+  reviewId: "v1",
+  runId: "r1",
+  trigger: "person",
+  status: "completed",
+  reviewer: { instanceId: "codex", model: "gpt-x" },
+  blind: true,
+  startedAt: 900,
+  finishedAt: 960,
+  verdict: {
+    judgment: "inconsistent",
+    reason: "표본이 3개뿐이라 차이를 믿기 어려워요",
+    proposal: "표본을 5개로 늘려 다시 실험",
+  },
+  concerns: [{ text: "첫 실행에 워밍업이 섞였어요", check: "워밍업을 빼고 다시 재요" }],
+  failure: null,
+};
+
+it("sends the experiment to the model picked on its review card", async () => {
+  using _locale = researchLocaleScope("ko");
+  const running = reviewed([
+    { ...finding, status: "running", finishedAt: null, verdict: null, concerns: [] },
+  ]);
+  const fake = createFakeResearch({
+    masterModels: () => ok([route, other]),
+    studyReviewStart: () => ok(running),
+  } as never);
+  const onChanged = vi.fn();
+  await using screen = await render(
+    <ResearchHarness fake={fake}>
+      <DecisionFlowGraph state={reviewed([])} ko onChanged={onChanged} />
+    </ResearchHarness>,
+  );
+
+  await screen.getByRole("combobox", { name: "검수 모델" }).click();
+  await screen.getByRole("option", { name: "opus-x" }).click();
+  expect(fake.inputsOf("studyReviewStart")).toHaveLength(0);
+  await screen.getByRole("button", { name: "검수 시작" }).click();
+  await vi.waitFor(() => expect(onChanged).toHaveBeenCalledWith(running));
+  expect(fake.inputsOf("studyReviewStart")).toEqual([
+    { projectId: PROJECT_ID, studyId: "s1", runId: "r1", route: other, blind: true },
+  ]);
+});
+
+it("proposes going back after a problem and drafts the rerun only when asked", async () => {
+  using _locale = researchLocaleScope("ko");
+  const fake = createFakeResearch({ studyEntryAdd: () => ok(reviewed([finding])) });
+  const onDraft = vi.fn();
+  await using screen = await render(
+    <ResearchHarness fake={fake}>
+      <DecisionFlowGraph
+        state={reviewed([finding])}
+        ko
+        onChanged={vi.fn<(next: ResearchStudyState) => void>()}
+        onDraft={onDraft}
+      />
+    </ResearchHarness>,
+  );
+
+  await expect.element(screen.getByText("근거와 어긋남 · 내 차례")).toBeVisible();
+  await vi.waitFor(() =>
+    expect(screen.container.querySelector('[data-flow-line="proposal"]')).not.toBeNull(),
+  );
+  expect(fake.inputsOf("studyEntryAdd")).toHaveLength(0);
+  await screen.getByRole("button", { name: "수정 · 재실험" }).first().click();
+  await vi.waitFor(() => expect(onDraft).toHaveBeenCalledOnce());
+  expect(onDraft.mock.calls[0]?.[0]).toContain("표본을 5개로 늘려 다시 실험");
+  expect(fake.inputsOf("studyEntryAdd")[0]).toMatchObject({
+    entryId: "decision_v1",
+    kind: "revise",
+    runId: "r1",
   });
 });

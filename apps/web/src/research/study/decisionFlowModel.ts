@@ -1,13 +1,30 @@
-import type {
-  ResearchQuestionV2,
-  ResearchStudyEntry,
-  ResearchStudyRun,
-  ResearchStudyState,
+import {
+  reviewDecisionEntryId,
+  type ResearchQuestionV2,
+  type ResearchRunReview,
+  type ResearchStudyEntry,
+  type ResearchStudyRun,
+  type ResearchStudyState,
 } from "@ntpo/contracts";
 import { changeLabel, formatNum, trendOf, trendWord } from "./studyStats";
 
-export type DecisionFlowNodeKind = "hypothesis" | "question" | "run" | "judgment";
+export type DecisionFlowNodeKind = "hypothesis" | "question" | "run" | "review" | "judgment";
 export type DecisionFlowTone = "neutral" | "info" | "success" | "warning" | "destructive";
+
+export type RunReviewStage =
+  | "waiting"
+  | "ready"
+  | "running"
+  | "failed"
+  | "consistent"
+  | "attention"
+  | "resolved";
+
+export interface RunReviewView {
+  readonly stage: RunReviewStage;
+  readonly latest: ResearchRunReview | null;
+  readonly decision: ResearchStudyEntry | null;
+}
 
 export interface DecisionFlowNode {
   readonly id: string;
@@ -17,9 +34,12 @@ export interface DecisionFlowNode {
   readonly badge: string;
   readonly title: string;
   readonly subtitle?: string | undefined;
+  readonly measured?: string | undefined;
   readonly detail?: string | undefined;
   readonly tone: DecisionFlowTone;
   readonly run?: ResearchStudyRun | undefined;
+  readonly review?: RunReviewView | undefined;
+  /** The settled question that started this run; it has no card of its own. */
   readonly question?: ResearchQuestionV2 | undefined;
   readonly entry?: ResearchStudyEntry | undefined;
   readonly upstreamIds: ReadonlyArray<string>;
@@ -30,19 +50,26 @@ export interface DecisionFlowEdge {
   readonly id: string;
   readonly from: string;
   readonly to: string;
-  readonly label: string;
 }
 
 export interface DecisionFlowGraphData {
   readonly nodes: ReadonlyArray<DecisionFlowNode>;
   readonly edges: ReadonlyArray<DecisionFlowEdge>;
+  /** A review asking to go back to its run. Nothing runs until the person decides. */
+  readonly proposals: ReadonlyArray<DecisionFlowEdge>;
   readonly stats: {
-    readonly decisions: number;
     readonly runs: number;
-    readonly improved: number;
-    readonly recordedJudgments: number;
+    readonly reviews: number;
+    readonly myTurn: number;
   };
 }
+
+export const ACTIVE_RUN: ReadonlySet<ResearchStudyRun["status"]> = new Set([
+  "queued",
+  "running",
+  "unknown",
+  "cancel_requested",
+]);
 
 const JUDGMENT_KINDS = new Set<ResearchStudyEntry["kind"]>([
   "branch",
@@ -83,13 +110,6 @@ function questionStatusLabel(status: ResearchQuestionV2["status"], ko: boolean):
     case "superseded":
       return ko ? "대체됨" : "Superseded";
   }
-}
-
-function questionTone(status: ResearchQuestionV2["status"]): DecisionFlowTone {
-  if (status === "confirmed") return "info";
-  if (status === "open" || status === "hold") return "warning";
-  if (status === "declined") return "destructive";
-  return "neutral";
 }
 
 function runStatusLabel(status: ResearchStudyRun["status"], ko: boolean): string {
@@ -134,11 +154,44 @@ function entryBadge(kind: ResearchStudyEntry["kind"], ko: boolean): string {
   }
 }
 
-function entryTone(kind: ResearchStudyEntry["kind"]): DecisionFlowTone {
-  if (kind === "keep" || kind === "finish") return "success";
-  if (kind === "revise" || kind === "branch") return "info";
-  if (kind === "defer") return "warning";
-  return "neutral";
+const REVIEW_TONE: Record<RunReviewStage, DecisionFlowTone> = {
+  waiting: "neutral",
+  ready: "neutral",
+  running: "info",
+  failed: "destructive",
+  consistent: "success",
+  attention: "warning",
+  resolved: "neutral",
+};
+
+/** Null when the run has nothing to review: it did not complete, or the server cannot review. */
+export function runReviewView(
+  state: ResearchStudyState,
+  run: ResearchStudyRun,
+): RunReviewView | null {
+  if (state.reviews === undefined) return null;
+  const latest = state.reviews
+    .filter((review) => review.runId === run.runId)
+    .reduce<ResearchRunReview | null>(
+      (newest, review) => (newest && newest.startedAt >= review.startedAt ? newest : review),
+      null,
+    );
+  if (!latest) {
+    if (ACTIVE_RUN.has(run.status)) return { stage: "waiting", latest, decision: null };
+    return run.status === "completed" ? { stage: "ready", latest, decision: null } : null;
+  }
+  const decision =
+    state.journal?.find((entry) => entry.entryId === reviewDecisionEntryId(latest.reviewId)) ??
+    null;
+  const stage =
+    latest.status !== "completed"
+      ? latest.status
+      : latest.verdict?.judgment === "consistent"
+        ? "consistent"
+        : decision
+          ? "resolved"
+          : "attention";
+  return { stage, latest, decision };
 }
 
 interface RawNode {
@@ -148,13 +201,15 @@ interface RawNode {
   readonly badge: string;
   readonly title: string;
   readonly subtitle?: string | undefined;
+  readonly measured?: string | undefined;
   readonly detail?: string | undefined;
   readonly tone: DecisionFlowTone;
   readonly run?: ResearchStudyRun | undefined;
+  readonly review?: RunReviewView | undefined;
+  /** The settled question that started this run; it has no card of its own. */
   readonly question?: ResearchQuestionV2 | undefined;
   readonly entry?: ResearchStudyEntry | undefined;
   readonly parentId: string | null;
-  readonly edgeLabel: string;
 }
 
 function latestBefore(
@@ -176,7 +231,8 @@ export function buildDecisionFlow(state: ResearchStudyState, ko: boolean): Decis
     return {
       nodes: [],
       edges: [],
-      stats: { decisions: 0, runs: 0, improved: 0, recordedJudgments: 0 },
+      proposals: [],
+      stats: { runs: 0, reviews: 0, myTurn: 0 },
     };
   }
 
@@ -205,13 +261,15 @@ export function buildDecisionFlow(state: ResearchStudyState, ko: boolean): Decis
     detail: study.hypothesis,
     tone: "neutral",
     parentId: null,
-    edgeLabel: "",
   };
 
   const questions = state.questions.toSorted((a, b) => a.createdAt - b.createdAt);
   const runs = state.runs.toSorted((a, b) => a.startedAt - b.startedAt);
+  const reviewDecisions = new Set(
+    (state.reviews ?? []).map((review) => reviewDecisionEntryId(review.reviewId)),
+  );
   const entries = (state.journal ?? [])
-    .filter((entry) => JUDGMENT_KINDS.has(entry.kind))
+    .filter((entry) => JUDGMENT_KINDS.has(entry.kind) && !reviewDecisions.has(entry.entryId))
     .toSorted((a, b) => a.createdAt - b.createdAt);
 
   const runNodesMeta = runs.map((run) => ({ id: `r:${run.runId}`, timestamp: run.startedAt }));
@@ -220,8 +278,12 @@ export function buildDecisionFlow(state: ResearchStudyState, ko: boolean): Decis
   const questionIds = new Set(questions.map((q) => q.id));
   const runIds = new Set(runs.map((r) => r.runId));
 
+  const startedQuestions = new Set(runs.map((run) => run.questionId));
+  // An answered question that led to a run, or an approved plan, is described by the run instead.
+  const settled = (q: ResearchQuestionV2) =>
+    q.status === "confirmed" && (q.kind === "plan_approval" || startedQuestions.has(q.id));
+
   const rawNodes: RawNode[] = [root];
-  let improved = 0;
 
   for (const q of questions) {
     const chosen = q.options.find((opt) => opt.id === q.chosenOptionId);
@@ -245,17 +307,9 @@ export function buildDecisionFlow(state: ResearchStudyState, ko: boolean): Decis
       title: answerText || q.question,
       subtitle: statusText,
       detail: answerText && answerText !== q.question ? `${q.question} · ${answerText}` : q.summary,
-      tone: questionTone(q.status),
+      tone: q.status === "open" || q.status === "hold" ? "warning" : "neutral",
       question: q,
       parentId,
-      edgeLabel:
-        q.kind === "plan_approval"
-          ? ko
-            ? "설계 승인"
-            : "Approve plan"
-          : ko
-            ? "후속 결정"
-            : "Next decision",
     });
   }
 
@@ -275,7 +329,6 @@ export function buildDecisionFlow(state: ResearchStudyState, ko: boolean): Decis
     const trend = hasPair
       ? trendOf(run.baselineValue, run.conditionValue, lowerIsBetter)
       : "neutral";
-    if (trend === "better") improved += 1;
     const delta = hasPair ? changeLabel(run.baselineValue, run.conditionValue, unit, ko) : null;
     const word = trendWord(trend, ko);
     const valueLine =
@@ -283,7 +336,9 @@ export function buildDecisionFlow(state: ResearchStudyState, ko: boolean): Decis
         ? `${formatNum(run.baselineValue)} → ${formatNum(run.conditionValue)}${unit && unit !== "%" ? ` ${unit}` : unit}`
         : null;
     const subtitle = hasPair
-      ? [valueLine, delta && word ? `${delta} · ${word}` : delta].filter(Boolean).join(" · ")
+      ? delta && word
+        ? `${delta} · ${word}`
+        : (delta ?? runStatusLabel(run.status, ko))
       : failedCheck
         ? ko
           ? "검사 미통과"
@@ -298,9 +353,11 @@ export function buildDecisionFlow(state: ResearchStudyState, ko: boolean): Decis
         ? "destructive"
         : trend === "better"
           ? "success"
-          : run.status === "completed"
+          : run.status === "running"
             ? "info"
-            : "warning";
+            : run.status === "unknown" || (run.status === "completed" && missingCheck)
+              ? "warning"
+              : "neutral";
 
     const parentId = questionIds.has(run.questionId)
       ? `q:${run.questionId}`
@@ -330,11 +387,12 @@ export function buildDecisionFlow(state: ResearchStudyState, ko: boolean): Decis
       badge: `${ko ? "실험" : "Run"} R${index + 1}`,
       title: run.conditionLabel,
       subtitle,
+      measured: valueLine ?? undefined,
       detail: [valueLine, checkSummary, run.placementReason].filter(Boolean).join(" · "),
       tone,
       run,
+      question: questions.find((q) => q.id === run.questionId && settled(q)),
       parentId,
-      edgeLabel: ko ? "실험 실행" : "Execute",
     });
   }
 
@@ -351,8 +409,6 @@ export function buildDecisionFlow(state: ResearchStudyState, ko: boolean): Decis
             ],
             entry.createdAt,
           ) ?? "hypothesis");
-    const edgeLabel =
-      entry.kind === "branch" ? (ko ? "가설 분기" : "Branch") : ko ? "결과 판단" : "Judgment";
     rawNodes.push({
       id: `e:${entry.entryId}`,
       kind: "judgment",
@@ -365,24 +421,70 @@ export function buildDecisionFlow(state: ResearchStudyState, ko: boolean): Decis
           ? (runs.find((r) => r.runId === entry.runId)?.conditionLabel ?? undefined)
           : undefined),
       detail: entry.text,
-      tone: entryTone(entry.kind),
+      tone: "neutral",
       entry,
       parentId,
-      edgeLabel,
     });
   }
+
+  const hidden = new Map(
+    questions.filter(settled).map((q) => {
+      const id = `q:${q.id}`;
+      return [id, rawNodes.find((node) => node.id === id)?.parentId ?? null] as const;
+    }),
+  );
+  const shownParent = (id: string | null) => {
+    let parent = id;
+    const seen = new Set<string>();
+    while (parent !== null && hidden.has(parent) && !seen.has(parent)) {
+      seen.add(parent);
+      parent = hidden.get(parent) ?? null;
+    }
+    return parent !== null && hidden.has(parent) ? "hypothesis" : parent;
+  };
+  const visible = rawNodes
+    .filter((node) => !hidden.has(node.id))
+    .map((node) => ({ ...node, parentId: shownParent(node.parentId) }));
+  const continued = new Set(visible.map((node) => node.parentId));
+  const reviewNodes = visible.flatMap((node): RawNode[] => {
+    const review = node.run && runReviewView(state, node.run);
+    // A run the study already moved on from offers its review in the inspector instead.
+    if (!node.run || !review || (review.stage === "ready" && continued.has(node.id))) return [];
+    return [
+      {
+        id: `v:${node.run.runId}`,
+        kind: "review",
+        timestamp: review.latest?.startedAt ?? node.run.finishedAt ?? node.run.startedAt,
+        badge: ko ? "검수" : "Review",
+        title: node.badge,
+        detail: review.latest?.verdict?.reason,
+        tone: REVIEW_TONE[review.stage],
+        run: node.run,
+        review,
+        parentId: node.id,
+      },
+    ];
+  });
+  const reviewed = new Map(reviewNodes.map((node) => [node.parentId, node.id]));
+  const drawn = [
+    ...visible.map((node) => ({
+      ...node,
+      parentId: reviewed.get(node.parentId) ?? node.parentId,
+    })),
+    ...reviewNodes,
+  ];
 
   const upstreamMap = new Map<string, string[]>();
   const downstreamMap = new Map<string, string[]>();
   const edges: DecisionFlowEdge[] = [];
-  const rawById = new Map(rawNodes.map((n) => [n.id, n]));
+  const rawById = new Map(drawn.map((n) => [n.id, n]));
 
-  for (const node of rawNodes) {
+  for (const node of drawn) {
     upstreamMap.set(node.id, []);
     downstreamMap.set(node.id, []);
   }
 
-  for (const node of rawNodes) {
+  for (const node of drawn) {
     if (!node.parentId || node.parentId === node.id || !rawById.has(node.parentId)) continue;
     upstreamMap.get(node.id)?.push(node.parentId);
     downstreamMap.get(node.parentId)?.push(node.id);
@@ -390,7 +492,6 @@ export function buildDecisionFlow(state: ResearchStudyState, ko: boolean): Decis
       id: `${node.parentId}->${node.id}`,
       from: node.parentId,
       to: node.id,
-      label: node.edgeLabel,
     });
   }
 
@@ -412,7 +513,7 @@ export function buildDecisionFlow(state: ResearchStudyState, ko: boolean): Decis
     return col;
   };
 
-  const nodes: DecisionFlowNode[] = rawNodes.map((node) => ({
+  const nodes: DecisionFlowNode[] = drawn.map((node) => ({
     id: node.id,
     kind: node.kind,
     column: columnOf(node.id),
@@ -420,9 +521,11 @@ export function buildDecisionFlow(state: ResearchStudyState, ko: boolean): Decis
     badge: node.badge,
     title: node.title,
     subtitle: node.subtitle,
+    measured: node.measured,
     detail: node.detail,
     tone: node.tone,
     run: node.run,
+    review: node.review,
     question: node.question,
     entry: node.entry,
     upstreamIds: upstreamMap.get(node.id) ?? [],
@@ -432,11 +535,19 @@ export function buildDecisionFlow(state: ResearchStudyState, ko: boolean): Decis
   return {
     nodes,
     edges,
+    proposals: reviewNodes.flatMap((node) =>
+      node.review?.stage === "attention" && node.review.latest?.verdict?.proposal && node.parentId
+        ? [{ id: `${node.id}~>${node.parentId}`, from: node.id, to: node.parentId }]
+        : [],
+    ),
     stats: {
-      decisions: questions.length,
       runs: runs.length,
-      improved,
-      recordedJudgments: entries.length,
+      reviews: (state.reviews ?? []).filter((review) => review.status === "completed").length,
+      myTurn: drawn.filter(
+        (node) =>
+          node.review?.stage === "attention" ||
+          (node.kind === "question" && node.tone === "warning"),
+      ).length,
     },
   };
 }

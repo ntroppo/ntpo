@@ -261,10 +261,13 @@ function Board({
               />
               {value.study && (
                 <DecisionFlowGraph
-                  projectId={projectId}
                   state={value}
                   ko={ko}
                   onChanged={setStudyState}
+                  onDraft={(prompt) => {
+                    dismiss();
+                    nextRound(prompt);
+                  }}
                 />
               )}
             </ReviewDialog>

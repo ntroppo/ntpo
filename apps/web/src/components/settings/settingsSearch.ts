@@ -1,6 +1,7 @@
 import { BETA_SETTINGS_SEARCH_ITEMS } from "./settingsSearchBetaItems";
 import { CLONE_SETTINGS_SEARCH_ITEMS } from "./settingsSearchCloneItems";
 import { NTPO_BOT_SEARCH_ITEMS } from "./settingsSearchNtpoBotItems";
+import { RESEARCH_REVIEW_SETTINGS_SEARCH_ITEMS } from "./settingsSearchResearchReviewItems";
 import { UPDATES_SETTINGS_SEARCH_ITEMS } from "./settingsSearchUpdatesItems";
 import { isNtpoConnectEnabled } from "@ntpo/shared/ntpoConnect";
 import { isElectron } from "~/env";
@@ -547,6 +548,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/general",
     searchTerms: ["queue steer running turn send default behavior composer"],
   },
+  ...RESEARCH_REVIEW_SETTINGS_SEARCH_ITEMS,
   ...UPDATES_SETTINGS_SEARCH_ITEMS,
   {
     id: "codex-turn-survival",

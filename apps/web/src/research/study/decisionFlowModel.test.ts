@@ -1,5 +1,6 @@
 import type { ResearchStudyRun, ResearchStudyState } from "@ntpo/contracts";
 import { describe, expect, it } from "vite-plus/test";
+import { placeDecisionFlow } from "./decisionFlowLayout";
 import { buildDecisionFlow, causalChainIds } from "./decisionFlowModel";
 
 function runFixture(
@@ -46,7 +47,7 @@ describe("buildDecisionFlow", () => {
     const graph = buildDecisionFlow(empty, true);
     expect(graph.nodes).toEqual([]);
     expect(graph.edges).toEqual([]);
-    expect(graph.stats).toEqual({ decisions: 0, runs: 0, improved: 0, recordedJudgments: 0 });
+    expect(graph.stats).toEqual({ runs: 0, reviews: 0, myTurn: 0 });
   });
 
   it("links hypothesis, decisions, runs, and judgments into a causal chain", () => {
@@ -127,33 +128,20 @@ describe("buildDecisionFlow", () => {
     } as unknown as ResearchStudyState;
 
     const graph = buildDecisionFlow(state, true);
-    expect(graph.stats).toEqual({
-      decisions: 2,
-      runs: 2,
-      improved: 2,
-      recordedJudgments: 2,
-    });
+    expect(graph.stats).toEqual({ runs: 2, reviews: 0, myTurn: 0 });
 
     const byId = new Map(graph.nodes.map((node) => [node.id, node]));
     expect(byId.get("hypothesis")?.column).toBe(0);
-    expect(byId.get("q:q1")?.column).toBe(1);
-    expect(byId.get("r:r1")?.column).toBe(2);
-    expect(byId.get("e:e1")?.column).toBe(3);
-    expect(byId.get("q:q2")?.column).toBe(4);
-    expect(byId.get("r:r2")?.column).toBe(5);
-    expect(byId.get("e:e2")?.column).toBe(6);
+    expect(byId.get("r:r1")?.column).toBe(1);
+    expect(byId.get("e:e1")?.column).toBe(2);
+    expect(byId.get("r:r2")?.column).toBe(3);
+    expect(byId.get("e:e2")?.column).toBe(4);
+    expect(byId.has("q:q1")).toBe(false);
+    expect(byId.get("r:r1")?.question?.id).toBe("q1");
     expect(byId.has("e:pin1")).toBe(false);
 
     const chain = causalChainIds(graph, "r:r1");
-    expect([...chain].sort()).toEqual([
-      "e:e1",
-      "e:e2",
-      "hypothesis",
-      "q:q1",
-      "q:q2",
-      "r:r1",
-      "r:r2",
-    ]);
+    expect([...chain].sort()).toEqual(["e:e1", "e:e2", "hypothesis", "r:r1", "r:r2"]);
   });
 
   it("hides delta and marks failed check runs as destructive", () => {
@@ -183,6 +171,103 @@ describe("buildDecisionFlow", () => {
     const runNode = graph.nodes.find((node) => node.id === "r:r1");
     expect(runNode?.tone).toBe("destructive");
     expect(runNode?.subtitle).toBe("검사 미통과");
-    expect(graph.stats.improved).toBe(0);
+  });
+
+  const study = {
+    studyId: "s1",
+    hypothesis: "속도 개선",
+    metric: "latency",
+    metricUnit: "ms",
+    metricDirection: "lower_is_better",
+    createdAt: 100,
+  };
+  const review = (reviewId: string, runId: string, judgment: string, startedAt: number) => ({
+    reviewId,
+    runId,
+    trigger: "person",
+    status: "completed",
+    reviewer: { instanceId: "codex", model: "gpt" },
+    blind: true,
+    startedAt,
+    finishedAt: startedAt + 10,
+    verdict: { judgment, reason: "표본이 적어요", proposal: "표본을 늘려요" },
+    concerns: [],
+    failure: null,
+  });
+
+  it("asks for the person's decision only about the newest review, until it is recorded", () => {
+    const base = {
+      study,
+      questions: [],
+      runs: [runFixture({ runId: "r1", startedAt: 200 })],
+      reviews: [review("v1", "r1", "consistent", 300), review("v2", "r1", "inconsistent", 400)],
+      journal: [],
+    };
+    const asking = buildDecisionFlow(base as unknown as ResearchStudyState, true);
+    expect(asking.proposals).toMatchObject([{ from: "v:r1", to: "r:r1" }]);
+    expect(asking.stats).toEqual({ runs: 1, reviews: 2, myTurn: 1 });
+
+    const decided = buildDecisionFlow(
+      {
+        ...base,
+        journal: [
+          { entryId: "decision_v2", kind: "keep", text: "둘게요", runId: "r1", createdAt: 500 },
+        ],
+      } as unknown as ResearchStudyState,
+      true,
+    );
+    expect(decided.nodes.map((node) => node.id)).toEqual(["hypothesis", "r:r1", "v:r1"]);
+    expect(decided.nodes.at(-1)?.review?.stage).toBe("resolved");
+    expect(decided.proposals).toEqual([]);
+    expect(decided.stats.myTurn).toBe(0);
+  });
+
+  it("offers a review only where one can happen", () => {
+    const runs = [
+      runFixture({ runId: "done", startedAt: 200 }),
+      runFixture({ runId: "broken", startedAt: 201, status: "failed" }),
+      runFixture({ runId: "live", startedAt: 202, status: "running", finishedAt: null }),
+      runFixture({ runId: "passed-by", startedAt: 203 }),
+    ];
+    const state = {
+      study,
+      questions: [],
+      runs,
+      journal: runs.map((run) => ({
+        entryId: "e-" + run.runId,
+        kind: "note",
+        text: "메모",
+        runId: run.runId === "passed-by" ? "passed-by" : undefined,
+        createdAt: 150,
+      })),
+    };
+    const stages = (reviews: unknown) =>
+      buildDecisionFlow({ ...state, reviews } as unknown as ResearchStudyState, true).nodes.flatMap(
+        (node) => (node.review ? [[node.id, node.review.stage]] : []),
+      );
+    expect(stages(undefined)).toEqual([]);
+    expect(stages([])).toContainEqual(["v:live", "waiting"]);
+    expect(stages([]).map(([id]) => id)).not.toContain("v:broken");
+    expect(stages([]).map(([id]) => id)).not.toContain("v:passed-by");
+  });
+
+  it("gives every card its own cell when a decision branches into two experiments", () => {
+    const state = {
+      study,
+      questions: [],
+      runs: [
+        runFixture({ runId: "r1", startedAt: 200 }),
+        runFixture({ runId: "r2", startedAt: 400 }),
+        runFixture({ runId: "r3", startedAt: 401 }),
+      ],
+      reviews: [review("v1", "r1", "consistent", 300), review("v3", "r3", "consistent", 500)],
+      journal: [{ entryId: "e1", kind: "revise", text: "키워요", runId: "r1", createdAt: 350 }],
+    } as unknown as ResearchStudyState;
+    const placed = placeDecisionFlow(buildDecisionFlow(state, true).nodes);
+    const cells = placed.map(({ row, column }) => `${row}:${column}`);
+    expect(new Set(cells).size).toBe(cells.length);
+    const line = new Map(placed.map((item) => [item.node.id, item.line]));
+    expect(line.get("v:r1")).toBe(line.get("r:r1"));
+    expect(line.get("r:r3")).not.toBe(line.get("r:r2"));
   });
 });
