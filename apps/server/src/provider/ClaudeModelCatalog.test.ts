@@ -198,6 +198,15 @@ describe("Claude model catalog", () => {
     );
   });
 
+  it("offers Opus 5.6 only where Claude Code can run it, and 5.5 first everywhere else", () => {
+    const slugs = (version: string) =>
+      resolveClaudeModelsForVersion(BUNDLED_CLAUDE_MODEL_CATALOG, version).map(({ slug }) => slug);
+    assert.strictEqual(slugs("2.1.354")[0], "claude-opus-5-6");
+    assert.include(slugs("2.1.354"), "claude-sonnet-5-6");
+    assert.strictEqual(slugs("2.1.353")[0], "claude-opus-5-5");
+    assert.notInclude(slugs("2.1.353"), "claude-sonnet-5-6");
+  });
+
   it("resolves aliases and declarative adapter mappings", () => {
     const base = manifest();
     const input: ModelManifestData = {

@@ -44,7 +44,7 @@ export function resolveServerChatModelSelection(
   const defaultSlug =
     DEFAULT_MODEL_BY_PROVIDER[ProviderDriverKind.make(driver)] ??
     (driver === "claudeAgent"
-      ? "claude-opus-5-5"
+      ? "claude-opus-5-6"
       : driver === "antigravity"
         ? ANTIGRAVITY_DEFAULT_MODEL
         : "gpt-5.4");
