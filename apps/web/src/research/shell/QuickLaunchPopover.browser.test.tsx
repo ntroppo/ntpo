@@ -18,12 +18,20 @@ const state = vi.hoisted(() => ({
   environments: [
     { environmentId: "desk" as EnvironmentId, label: "이 기기", sshAliases: [] as string[] },
     { environmentId: "gpu-01" as EnvironmentId, label: "gpu-01", sshAliases: ["gpu-01"] },
+    { environmentId: "bare" as EnvironmentId, label: "bare", sshAliases: ["bare"] },
   ],
 }));
 
 vi.mock("~/hooks/useOpenServerChat", () => ({
   useOpenServerChat: () => ({ openServerChat: state.openServerChat, opening: false }),
 }));
+vi.mock("~/state/server", async (original) =>
+  (await import("~/components/connectedAgents.testkit")).serverStateWithAgents(
+    await original<typeof import("~/state/server")>(),
+    (id) =>
+      id === "bare" ? [] : id === "desk" ? ["cursor"] : ["antigravity", "claudeAgent", "codex"],
+  ),
+);
 vi.mock("~/state/environments", async (original) => ({
   ...(await original<typeof import("~/state/environments")>()),
   usePrimaryEnvironmentId: () => EnvironmentId.make("desk"),
@@ -49,6 +57,11 @@ async function mountPopover() {
         path: "/settings/connections",
         component: () => null,
       }),
+      createRoute({
+        getParentRoute: () => root,
+        path: "/settings/providers",
+        component: () => <p>agent settings</p>,
+      }),
     ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
@@ -61,11 +74,13 @@ it("switches target server pills and launches Claude chat on the selected SSH se
   await using screen = await mountPopover();
 
   await screen.getByRole("button", { name: "빠른 실행" }).click();
-  await expect.element(page.getByRole("button", { name: /Antigravity/ })).toBeVisible();
-  await expect.element(page.getByRole("button", { name: /Claude/ })).toBeVisible();
-  await expect.element(page.getByRole("button", { name: /Codex/ })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /Cursor/ })).toBeVisible();
+  expect(page.getByRole("button", { name: /Claude/ }).query()).toBeNull();
 
   await page.getByRole("button", { name: "gpu-01" }).click();
+  await expect.element(page.getByRole("button", { name: /Antigravity/ })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /Codex/ })).toBeVisible();
+  expect(page.getByRole("button", { name: /Cursor/ }).query()).toBeNull();
   await page.getByRole("button", { name: /Claude.*gpu-01에서 대화 시작/ }).click();
 
   expect(state.openServerChat).toHaveBeenCalledExactlyOnceWith({
@@ -79,6 +94,7 @@ it("filters agent launch rows live with the search box", async () => {
   await using screen = await mountPopover();
 
   await screen.getByRole("button", { name: "빠른 실행" }).click();
+  await page.getByRole("button", { name: "gpu-01" }).click();
   await page.getByRole("searchbox", { name: "빠른 실행 검색" }).fill("codex");
 
   await expect.element(page.getByRole("button", { name: /Codex/ })).toBeVisible();
@@ -99,4 +115,15 @@ it("finds Antigravity by its CLI name and starts it on the selected server", asy
     environmentId: "gpu-01",
     driver: "antigravity",
   });
+});
+
+it("offers to connect an agent on a server that has none", async () => {
+  using _locale = researchLocaleScope("ko");
+  await using screen = await mountPopover();
+
+  await screen.getByRole("button", { name: "빠른 실행" }).click();
+  await page.getByRole("button", { name: "bare" }).click();
+  expect(page.getByRole("button", { name: /대화 시작/ }).query()).toBeNull();
+  await page.getByRole("button", { name: "에이전트 연결", exact: true }).click();
+  await expect.element(screen.getByText("agent settings")).toBeVisible();
 });

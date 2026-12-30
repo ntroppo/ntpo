@@ -161,7 +161,7 @@ it.each([1100, 390, 320])(
       const connect = button("기기 연결");
       await expect.element(connect).toBeVisible();
       await expect
-        .element(screen.getByRole("region", { name: "사용량과 작업 단계" }))
+        .element(screen.getByRole("region", { name: "사용량", exact: true }))
         .toBeVisible();
       await expect.element(screen.getByText("11%")).not.toBeInTheDocument();
       expect(readTmux).not.toHaveBeenCalled();
@@ -190,7 +190,7 @@ it.each([1100, 390, 320])(
       await expect.element(screen.getByRole("tab", { name: "연결" })).not.toBeInTheDocument();
       await screen.getByRole("tab", { name: "장비 구성도" }).click();
       await expect
-        .element(screen.getByRole("region", { name: "사용량과 작업 단계" }))
+        .element(screen.getByRole("region", { name: "사용량", exact: true }))
         .toBeVisible();
       const graph = screen.getByRole("region", { name: "장비 구성도" });
       await expect

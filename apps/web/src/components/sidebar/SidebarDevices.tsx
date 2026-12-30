@@ -10,8 +10,8 @@ import {
   useTerminalWorkspaceLauncher,
 } from "../fleet/terminalWorkspaceRequest";
 import { useOpenServerChat } from "~/hooks/useOpenServerChat";
-import { AGENT_OPTIONS, serverChatLabel } from "../quickChatAgents";
 import { ChevronDownIcon, ChevronRightIcon, Columns2Icon, XIcon } from "../solar";
+import { SidebarDeviceAgents } from "./SidebarDeviceAgents";
 import { SidebarTool } from "./SidebarTool";
 import { SidebarDeviceTasks } from "./SidebarDeviceTasks";
 import { usePrimaryEnvironmentId } from "~/state/environments";
@@ -209,21 +209,18 @@ export function SidebarDevices({ onNavigate }: { onNavigate?: () => void }) {
                   </Link>
                   {environmentId || terminals || removable ? (
                     <div className="flex items-center pointer-fine:absolute pointer-fine:right-0 pointer-fine:opacity-0 group-hover/device:static group-hover/device:opacity-100 group-has-focus-visible/device:static group-has-focus-visible/device:opacity-100">
-                      {environmentId
-                        ? AGENT_OPTIONS.map(({ driver, name: agent, Icon }) => (
-                            <SidebarTool
-                              key={driver}
-                              label={serverChatLabel(name, agent, ko)}
-                              disabled={opening}
-                              onClick={() => {
-                                void openServerChat({ environmentId, driver });
-                                onNavigate?.();
-                              }}
-                            >
-                              <Icon aria-hidden className="size-3.5" />
-                            </SidebarTool>
-                          ))
-                        : null}
+                      {environmentId ? (
+                        <SidebarDeviceAgents
+                          environmentId={environmentId}
+                          name={name}
+                          disabled={opening}
+                          ko={ko}
+                          onChat={(driver) => {
+                            void openServerChat({ environmentId, driver });
+                            onNavigate?.();
+                          }}
+                        />
+                      ) : null}
                       {terminals ? (
                         <SidebarTool
                           label={ko ? `${name} 워크스페이스 열기` : `Open ${name} workspace`}

@@ -1,7 +1,9 @@
 import { useAtomSet } from "@effect/atom-react";
 import type { DesktopTmuxPane, ScopedThreadRef } from "@ntpo/contracts";
 
-import { AGENT_OPTIONS } from "../quickChatAgents";
+import { ProviderLogo } from "../chat/ProviderLogo";
+import { ConnectAgentButton } from "../ConnectAgentButton";
+import { useConnectedAgents } from "../quickChatAgents";
 import { FlaskConicalIcon, MessageSquareIcon, TerminalIcon } from "../solar";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -41,7 +43,8 @@ export function FleetTopologySelection({
   readonly onOpenStudy?: ((studyId: string) => void) | undefined;
 }) {
   const { environmentId, sshAlias } = server;
-  const { available, opening, chat, error } = useFleetServerChat({ environmentId, sshAlias, ko });
+  const { target, opening, chat, error } = useFleetServerChat({ environmentId, sshAlias, ko });
+  const agents = useConnectedAgents(target);
   const { devices } = useDeviceTasks();
   const selectedPane =
     item?.paneKey !== undefined && sshAlias !== null
@@ -142,20 +145,30 @@ export function FleetTopologySelection({
           </Button>
         ) : null}
         {primary === "attach" ? terminalButton : null}
-        {available
-          ? AGENT_OPTIONS.map(({ driver, name, Icon }, index) => (
-              <Button
-                key={driver}
-                size="compact"
-                variant={primary === null && index === 0 ? "default" : "outline"}
-                disabled={chatDisabled}
-                onClick={() => void chat(driver)}
+        {agents?.map(({ driver, name }) => {
+          const label = ko ? `${name} 대화` : `${name} chat`;
+          return (
+            <Tooltip key={driver}>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant="outline"
+                    aria-label={label}
+                    disabled={chatDisabled}
+                    onClick={() => void chat(driver)}
+                  />
+                }
               >
-                <Icon aria-hidden className="size-3.5" />
-                {ko ? `${name} 대화` : `${name} chat`}
-              </Button>
-            ))
-          : null}
+                <ProviderLogo driver={driver} className="size-4" />
+              </TooltipTrigger>
+              <TooltipPopup>{label}</TooltipPopup>
+            </Tooltip>
+          );
+        })}
+        {agents?.length === 0 && target !== null ? (
+          <ConnectAgentButton environmentId={target} ko={ko} />
+        ) : null}
         {primary === "attach" ? null : terminalButton}
         {canContinue && attachable !== undefined ? (
           <Tooltip>

@@ -12,13 +12,14 @@ import {
 import { useState } from "react";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { setWorkspaceView } from "~/research/shell/workspaceView";
+import { deriveProviderInstanceEntries, isProviderInstancePickerReady } from "~/providerInstances";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readProjects } from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useScratchProject } from "./useScratchProject";
 
-export type QuickChatDriver = "antigravity" | "claudeAgent" | "codex";
+export type QuickChatDriver = ProviderDriverKind | "antigravity" | "claudeAgent" | "codex";
 
 export interface ServerProjectCandidate {
   readonly environmentId: EnvironmentId;
@@ -33,10 +34,11 @@ export function resolveServerChatModelSelection(
   driver: QuickChatDriver,
 ): ModelSelection {
   const list = providers ?? [];
+  const entries = deriveProviderInstanceEntries(list).filter(
+    (entry) => entry.driverKind === driver && isProviderInstancePickerReady(entry),
+  );
   const match =
-    list.find(
-      (provider) => provider.driver === driver && provider.enabled && provider.status === "ready",
-    ) ??
+    (entries.find((entry) => entry.status === "ready") ?? entries[0])?.snapshot ??
     list.find((provider) => provider.driver === driver && provider.enabled) ??
     list.find((provider) => provider.driver === driver);
   const defaultSlug =
@@ -48,10 +50,7 @@ export function resolveServerChatModelSelection(
         : "gpt-5.4");
   const model = match?.models[0]?.slug ?? defaultSlug;
   const instanceId =
-    match?.instanceId ??
-    ProviderInstanceId.make(
-      driver === "claudeAgent" ? "claude" : driver === "antigravity" ? "antigravity" : "codex",
-    );
+    match?.instanceId ?? ProviderInstanceId.make(driver === "claudeAgent" ? "claude" : driver);
   return { instanceId, model };
 }
 

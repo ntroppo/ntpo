@@ -451,6 +451,7 @@ function PaneList({
         )}
       {items?.length ? (
         <TmuxSessions
+          alias={target}
           rows={secondary}
           expandIdle={expandIdle}
           gpuOptions={gpuOptions}

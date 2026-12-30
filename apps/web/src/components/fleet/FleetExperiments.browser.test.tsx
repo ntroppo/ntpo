@@ -45,6 +45,15 @@ vi.mock("~/hooks/useOpenServerChat", async (original) => ({
   ...(await original<typeof import("~/hooks/useOpenServerChat")>()),
   useOpenServerChat: () => ({ openServerChat: state.openServerChat, opening: false }),
 }));
+vi.mock("~/state/server", async (original) =>
+  (await import("~/components/connectedAgents.testkit")).serverStateWithAgents(
+    await original<typeof import("~/state/server")>(),
+    (id) =>
+      id === "b"
+        ? ["claudeAgent", "codex", "grok", "cursor", "pi"]
+        : ["antigravity", "claudeAgent", "codex"],
+  ),
+);
 vi.mock("~/state/entities", async (original) => ({
   ...(await original<typeof import("~/state/entities")>()),
   useProjects: () => state.projects,
@@ -600,6 +609,22 @@ it("starts Antigravity on the chosen connected device from the sidebar", async (
   expect(state.openServerChat).toHaveBeenCalledExactlyOnceWith({
     environmentId: "a",
     driver: "antigravity",
+  });
+});
+
+it("keeps further agents of a sidebar device in a menu, so its name stays readable", async () => {
+  using _locale = researchLocaleScope("ko");
+  state.openServerChat.mockClear();
+  await using screen = await render(<RouterProvider router={launch("/")} />);
+  await screen.getByRole("link", { name: /GPU 서버 02 · 연결됨/ }).hover();
+  const direct = screen.getByRole("button", { name: /^GPU 서버 02 .* 대화 시작$/ });
+  await expect.element(direct.nth(2)).toBeVisible();
+  expect(direct.elements()).toHaveLength(3);
+  await screen.getByRole("button", { name: "GPU 서버 02 다른 에이전트" }).click();
+  await page.getByRole("menuitem", { name: "Cursor 대화" }).click();
+  expect(state.openServerChat).toHaveBeenCalledExactlyOnceWith({
+    environmentId: "b",
+    driver: "cursor",
   });
 });
 

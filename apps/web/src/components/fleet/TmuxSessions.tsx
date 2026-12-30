@@ -16,6 +16,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collaps
 import { cn } from "../../lib/utils";
 import { ProviderLogo } from "../chat/ProviderLogo";
 import { panePriority, paneStatus, type PaneStatus } from "./deviceTasks";
+import { TmuxSessionDelete } from "./TmuxSessionDelete";
 import { FleetPhasePill, FleetStatusText, logoDriver } from "./FleetTopologyNodes";
 import {
   fleetWorkPhaseLabel,
@@ -85,6 +86,7 @@ function scrollToLatest(node: HTMLPreElement | null) {
 }
 
 export function TmuxSessions({
+  alias,
   rows,
   expandIdle = false,
   gpuOptions,
@@ -99,6 +101,7 @@ export function TmuxSessions({
   continueMode = "server",
   resumingKey,
 }: {
+  alias: string;
   /** Flat rows for a server section that already names the server, with idle shells folded. */
   rows: boolean;
   /** Shows idle shells at once, for a search that asked for one. */
@@ -341,6 +344,7 @@ export function TmuxSessions({
                 <header className="flex min-w-0 items-center gap-2 px-2 py-1.5">
                   <LayersIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                   <h5 className="min-w-0 flex-1 text-sm font-medium wrap-anywhere">{first.name}</h5>
+                  <TmuxSessionDelete alias={alias} session={id} name={first.name} ko={ko} />
                 </header>
                 {group.map(row)}
               </section>

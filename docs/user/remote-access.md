@@ -441,6 +441,9 @@ the connection open. Selecting the same pane again returns to its tab. Other
 clients sharing that tmux session may see the selection change. Closing the
 tab detaches this client and leaves the session running.
 
+To end a session, select the trash button beside its name and confirm. Every program in the
+session stops, and a deleted session cannot be restored.
+
 Select a background job or a retained, exited pane to read its log. To link a
 running pane to a project, choose **Link to project** and select the pane.
 Linking a pane reads only session metadata.

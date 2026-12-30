@@ -19,11 +19,19 @@ import type { ExperimentHost } from "./groupFleetExperiments";
 const state = vi.hoisted(() => ({
   openServerChat: vi.fn(async (_input: unknown) => true),
   openTerminal: vi.fn(),
+  agents: (id: string): string[] | null =>
+    id === "bare" ? [] : id === "loading" ? null : ["antigravity", "claudeAgent", "codex"],
 }));
 vi.mock("~/hooks/useOpenServerChat", async (original) => ({
   ...(await original<typeof import("~/hooks/useOpenServerChat")>()),
   useOpenServerChat: () => ({ openServerChat: state.openServerChat, opening: false }),
 }));
+vi.mock("~/state/server", async (original) =>
+  (await import("~/components/connectedAgents.testkit")).serverStateWithAgents(
+    await original<typeof import("~/state/server")>(),
+    (id) => state.agents(id),
+  ),
+);
 vi.mock("./terminalWorkspaceRequest", () => ({
   canOpenTerminalWorkspaces: () => true,
   useTerminalWorkspaceLauncher: () => ({ openTerminal: state.openTerminal }),
@@ -304,7 +312,7 @@ it("opens the selected thread or study before offering a new chat", async () => 
   expect(onOpenStudy).toHaveBeenCalledExactlyOnceWith("s1");
 
   await screen.rerender(<Harness servers={servers} />);
-  await expect.element(firstAction()).toHaveTextContent("Antigravity 대화");
+  await expect.element(firstAction()).toHaveAccessibleName("Antigravity 대화");
 });
 
 function ReadDevice({ alias }: { readonly alias: string }) {
@@ -388,6 +396,24 @@ it("shows an unchecked SSH config host by its full name, and drafts its chat on 
     driver: "antigravity",
     initialPrompt: `SSH 서버 ${label}에 접속해서 작업해 주세요.\n`,
   });
+});
+
+it("offers to connect an agent only once a server has said it has none", async () => {
+  using _locale = researchLocaleScope("ko");
+  await page.viewport(1200, 800);
+  await using screen = await render(
+    <Harness servers={topology({ id: "bare" }, { id: "loading" })} />,
+  );
+  const footer = screen.getByRole("group", { name: "선택한 서버" });
+  await screen.getByRole("button", { name: "bare 대기" }).click();
+  await expect.element(footer.getByRole("link", { name: "에이전트 연결" })).toBeVisible();
+  expect(footer.getByRole("button", { name: /대화$/ }).query()).toBeNull();
+  await captureBoard("fleet-selection-no-agent");
+
+  await screen.getByRole("button", { name: "loading 대기" }).click();
+  await expect.element(footer.getByRole("button", { name: "터미널" })).toBeVisible();
+  expect(footer.getByRole("button", { name: /대화$/ }).query()).toBeNull();
+  expect(footer.getByRole("link").query()).toBeNull();
 });
 
 it("says when a chat could not be opened", async () => {

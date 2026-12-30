@@ -6,12 +6,14 @@ import { expect, it } from "vite-plus/test";
 import {
   classifyPaneTail,
   closeTmuxPane,
+  closeTmuxSession,
   deviceTerminalArgs,
   panes,
   readRemoteTmux,
   tmuxArgs,
   tmuxAttachArgs,
   tmuxClosePaneArgs,
+  tmuxCloseSessionArgs,
 } from "./tmux.ts";
 const alias = "lab-host";
 const pane = "$60|1795491246|23458|%68";
@@ -85,6 +87,16 @@ it("closes only the exact checked pane and rejects anything else", () => {
     "job-20261216-120000-aBcd1234",
   ])
     expect(tmuxClosePaneArgs({ alias, pane: invalid })).toBeNull();
+});
+
+it("rejects a session request without a checked tmux pane", () => {
+  const script = tmuxCloseSessionArgs({ alias, pane })?.at(-1);
+  expect(script).toContain("'$60|1795491246|23458' || exit 45; tmux kill-session -t '$60'");
+  expect(script).not.toMatch(/kill-server|kill-session -a/);
+  for (const invalid of ["-F", "-oProxyCommand=x", "a\nb", "a@b", "x;foo", ""])
+    expect(tmuxCloseSessionArgs({ alias: invalid, pane })).toBeNull();
+  for (const invalid of [pane + ";exit", pane + "\n", pane + "'", "$60", "gpu", "", "job-1"])
+    expect(tmuxCloseSessionArgs({ alias, pane: invalid })).toBeNull();
 });
 
 it("keeps task creation separate from discovery and plain terminal launches", () => {
@@ -363,11 +375,11 @@ const listWithFakeTmux = (tmux: string) =>
   withFakeTmux(tmux, (ssh) => readRemoteTmux(ssh, { alias }));
 
 /** Closes `pane` on a host whose tmux reports `identity` for it, and returns the calls tmux got. */
-const closeWithFakeTmux = (identity: string) =>
+const closeWithFakeTmux = (identity: string, close = closeTmuxPane) =>
   withFakeTmux(
     `echo "$*" >>"$HOME/calls"\nif [ "$1" = display-message ]; then echo '${identity}'; fi\n`,
     async (ssh, home) => ({
-      result: await closeTmuxPane(ssh, { alias, pane }),
+      result: await close(ssh, { alias, pane }),
       calls: NodeFS.readFileSync(NodePath.join(home, "calls"), "utf8").trimEnd().split("\n"),
     }),
   );
@@ -381,6 +393,21 @@ it.skipIf(!NodeFS.existsSync("/bin/sh"))(
 
     for (const identity of ["$60|1795491246|99999|%68|0", pane + "|1", ""]) {
       const stale = await closeWithFakeTmux(identity);
+      expect(stale.result).toEqual({ kind: "error", code: "stale" });
+      expect(stale.calls).toHaveLength(1);
+    }
+  },
+);
+
+it.skipIf(!NodeFS.existsSync("/bin/sh"))(
+  "ends the same session only, never one that took over its id",
+  async () => {
+    const closed = await closeWithFakeTmux("$60|1795491246|23458", closeTmuxSession);
+    expect(closed.result).toEqual({ kind: "closed" });
+    expect(closed.calls.slice(1)).toEqual(["kill-session -t $60"]);
+
+    for (const identity of ["$60|1795491246|99999", "$60|1795499999|23458", ""]) {
+      const stale = await closeWithFakeTmux(identity, closeTmuxSession);
       expect(stale.result).toEqual({ kind: "error", code: "stale" });
       expect(stale.calls).toHaveLength(1);
     }

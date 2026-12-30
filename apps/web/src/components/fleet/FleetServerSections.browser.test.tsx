@@ -31,6 +31,12 @@ vi.mock("~/hooks/useOpenServerChat", async (original) => ({
   ...(await original<typeof import("~/hooks/useOpenServerChat")>()),
   useOpenServerChat: () => ({ openServerChat: state.openServerChat, opening: false }),
 }));
+vi.mock("~/state/server", async (original) =>
+  (await import("~/components/connectedAgents.testkit")).serverStateWithAgents(
+    await original<typeof import("~/state/server")>(),
+    () => ["antigravity", "claudeAgent", "codex"],
+  ),
+);
 vi.mock("~/state/entities", async (original) => ({
   ...(await original<typeof import("~/state/entities")>()),
   useProjects: () => state.projects,

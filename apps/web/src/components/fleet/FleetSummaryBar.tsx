@@ -5,17 +5,8 @@ import { fleetPageEnvironmentsAtom } from "~/state/fleet";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { cn } from "../../lib/utils";
 import { ClaudeAI, OpenAI } from "../Icons";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { fleetConsoleTelemetryAtom } from "./fleetConsoleTelemetry";
 import { fleetHostRows, quotaRows, type FleetQuotaRow } from "./fleetTelemetry";
-import {
-  fleetActivePhases,
-  fleetPhaseSummary,
-  fleetPhaseTotals,
-  type FleetTopologyServer,
-  type FleetWorkPhase,
-} from "./fleetTopologyModel";
-import { useFleetTopology } from "./useFleetTopology";
 
 export function summaryQuotas(
   rows: ReadonlyArray<FleetQuotaRow>,
@@ -102,71 +93,18 @@ function QuotaMeter({ quota, ko }: { readonly quota: FleetQuotaRow; readonly ko:
   );
 }
 
-const PHASE_FILL: Record<FleetWorkPhase, string> = {
-  experiment: "bg-experiment",
-  iterating: "bg-foreground/75",
-  waiting: "bg-warning",
-  reporting: "bg-muted-foreground",
-};
-
-/** The mix of work across every server. How much waits or runs is counted by the filter tabs. */
-function PhaseStrip({
-  servers,
-  ko,
-}: {
-  readonly servers: ReadonlyArray<FleetTopologyServer>;
-  readonly ko: boolean;
-}) {
-  const totals = fleetPhaseTotals(servers);
-  const label = ko ? "작업 단계" : "Work phases";
-  const summary = fleetPhaseSummary(totals, ko);
-  return (
-    <span className="inline-flex items-center gap-2">
-      <span aria-hidden className="text-muted-foreground">
-        {label}
-      </span>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <span
-              role="img"
-              aria-label={`${label}: ${summary}`}
-              tabIndex={0}
-              className="inline-flex h-4 w-20 items-center gap-0.5 rounded-sm outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            />
-          }
-        >
-          {fleetActivePhases(totals).map(({ phase, count }) => (
-            <span
-              key={phase}
-              data-phase={phase}
-              className={cn("h-1.5 min-w-1 basis-0 rounded-full", PHASE_FILL[phase])}
-              style={{ flexGrow: count }}
-            />
-          ))}
-        </TooltipTrigger>
-        <TooltipPopup>{summary}</TooltipPopup>
-      </Tooltip>
-    </span>
-  );
-}
-
 const DOT_GRID = {
   backgroundImage:
     "radial-gradient(circle, color-mix(in srgb, var(--border) 70%, transparent) 0.75px, transparent 1px)",
   backgroundSize: "9px 9px",
 };
 
-/** Agent quotas and the mix of work, in one line beside the view tabs. */
-export function FleetSummaryBar({
-  snapshot,
-  ...topology
-}: { readonly snapshot: FleetSnapshot } & Parameters<typeof useFleetTopology>[0]) {
+/** Agent quotas in one line beside the view tabs. */
+export function FleetSummaryBar({ snapshot }: { readonly snapshot: FleetSnapshot }) {
   const ko = useResearchLocale() === "ko";
   const telemetry = useAtomValue(fleetConsoleTelemetryAtom);
   const environments = useAtomValue(fleetPageEnvironmentsAtom);
   const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
-  const { servers } = useFleetTopology(topology);
 
   const scopes = fleetSshConfigScopes(environments);
   const primaryScope = primaryEnvironmentId === null ? undefined : scopes.get(primaryEnvironmentId);
@@ -186,19 +124,17 @@ export function FleetSummaryBar({
   });
   // Every window is kept here, so a busier one cannot push the weekly limit out.
   const quotas = summaryQuotas(quotaRows(hostRows, Number.POSITIVE_INFINITY), 2);
-  const working = servers.some((server) => !server.isIdle);
-  if (quotas.length === 0 && !working) return null;
+  if (quotas.length === 0) return null;
 
   return (
     <section
-      aria-label={ko ? "사용량과 작업 단계" : "Usage and work phases"}
+      aria-label={ko ? "사용량" : "Usage"}
       style={DOT_GRID}
       className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg border border-border/70 px-3 py-1 text-meta tabular-nums"
     >
       {quotas.map((quota) => (
         <QuotaMeter key={quota.key} quota={quota} ko={ko} />
       ))}
-      {working ? <PhaseStrip servers={servers} ko={ko} /> : null}
     </section>
   );
 }

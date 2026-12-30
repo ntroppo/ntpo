@@ -80,6 +80,25 @@ describe("resolveServerChatModelSelection", () => {
     });
   });
 
+  it("starts any connected agent, and prefers its working account over a failing one", () => {
+    const driver = ProviderDriverKind.make("cursor");
+    const failing = providerFixture({
+      driver,
+      instanceId: ProviderInstanceId.make("cursor"),
+      status: "error",
+    });
+    const working = providerFixture({
+      driver,
+      instanceId: ProviderInstanceId.make("cursor-work"),
+      status: "warning",
+      models: [{ slug: "auto", name: "Auto", isCustom: false, capabilities: null }],
+    });
+    expect(resolveServerChatModelSelection([failing, working], driver)).toEqual({
+      instanceId: ProviderInstanceId.make("cursor-work"),
+      model: "auto",
+    });
+  });
+
   it("uses Antigravity defaults when the server only reports another driver", () => {
     expect(resolveServerChatModelSelection([providerFixture({})], "antigravity")).toEqual({
       instanceId: ProviderInstanceId.make("antigravity"),

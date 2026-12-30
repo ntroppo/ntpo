@@ -7,6 +7,7 @@ import type {
   DesktopTmuxAttach,
   DesktopTmuxCloseRequest,
   DesktopTmuxCloseResult,
+  DesktopTmuxCloseSessionRequest,
   DesktopTmuxPane,
   DesktopTmuxRequest,
   DesktopTmuxResult,
@@ -15,7 +16,8 @@ import { guardChild } from "@ntpo/shared/errorGuards";
 
 import { SSH_KEEPALIVE_ARGS } from "@ntpo/ssh/command";
 import { jobPattern, listTasks, newTask, taskOutput } from "./deviceTasks.ts";
-const idFormat = "#{session_id}|#{session_created}|#{pid}|#{pane_id}";
+const sessionFormat = "#{session_id}|#{session_created}|#{pid}";
+const idFormat = sessionFormat + "|#{pane_id}";
 const listFormat =
   idFormat +
   "|#{session_attached}|#{window_index}|#{pane_index}|#{pane_dead}#{window_active}#{pane_active}|#{pane_current_command}|#{session_name}";
@@ -286,6 +288,18 @@ export function tmuxClosePaneArgs({ alias, pane }: DesktopTmuxCloseRequest) {
     dest;
   return sshArgs(alias, script, false);
 }
+/** Ends one session with all its panes, only while its start time and tmux server still match. */
+export function tmuxCloseSessionArgs({ alias, pane }: DesktopTmuxCloseSessionRequest) {
+  const match = keyPattern.exec(pane);
+  if (!validAlias(alias) || !match) return null;
+  const dest = `'$${match[1]}'`;
+  const script =
+    "command -v tmux >/dev/null || exit 44; " +
+    `test "$(tmux display-message -p -t ${dest} '${sessionFormat}')" = ` +
+    `'$${match[1]}|${match[2]}|${match[3]}' || exit 45; ` +
+    `tmux kill-session -t ${dest}`;
+  return sshArgs(alias, script, false);
+}
 function sshArgs(alias: string, script: string, terminal: boolean) {
   return [
     ...(terminal ? ["-t", "-o", "EscapeChar=none"] : ["-T", "-n"]),
@@ -404,6 +418,19 @@ export function closeTmuxPane(
     ssh,
     input.alias,
     tmuxClosePaneArgs(input),
+    () => ({ kind: "closed" }),
+    () => problem("stale"),
+  );
+}
+
+export function closeTmuxSession(
+  ssh: string,
+  input: DesktopTmuxCloseSessionRequest,
+): Promise<DesktopTmuxCloseResult> {
+  return runRemote<DesktopTmuxCloseResult>(
+    ssh,
+    input.alias,
+    tmuxCloseSessionArgs(input),
     () => ({ kind: "closed" }),
     () => problem("stale"),
   );

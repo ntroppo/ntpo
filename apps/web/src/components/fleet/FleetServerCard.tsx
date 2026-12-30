@@ -1,10 +1,10 @@
-import { useAtomValue } from "@effect/atom-react";
-import type { DesktopTmuxPane, EnvironmentId, ServerProvider } from "@ntpo/contracts";
+import type { DesktopTmuxPane, EnvironmentId } from "@ntpo/contracts";
 import { useState, type ReactNode } from "react";
 
 import type { QuickChatDriver } from "~/hooks/useOpenServerChat";
-import { serverEnvironment } from "~/state/server";
-import { AGENT_OPTIONS, serverChatLabel } from "../quickChatAgents";
+import { ProviderLogo } from "../chat/ProviderLogo";
+import { ConnectAgentButton } from "../ConnectAgentButton";
+import { serverChatLabel, useConnectedAgents } from "../quickChatAgents";
 import { ChevronDownIcon, EllipsisIcon, PlusIcon, TerminalIcon } from "../solar";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
@@ -37,35 +37,12 @@ const connectionNames: Record<FleetConnectionState, readonly [string, string]> =
 
 const QUICK_CHAT_STORAGE_KEY_PREFIX = "ntpo.fleet.lastQuickChatDriver.";
 
-function readLastQuickChatDriver(serverId: string): QuickChatDriver | null {
+function readLastQuickChatDriver(serverId: string): string | null {
   try {
-    const saved = window.localStorage.getItem(`${QUICK_CHAT_STORAGE_KEY_PREFIX}${serverId}`);
-    const match = AGENT_OPTIONS.find((option) => option.driver === saved);
-    if (match !== undefined) return match.driver;
+    return window.localStorage.getItem(`${QUICK_CHAT_STORAGE_KEY_PREFIX}${serverId}`);
   } catch {
-    // Ignore storage access errors and fall back to the default agent.
+    return null;
   }
-  return null;
-}
-
-function resolveDefaultQuickChatDriver(
-  saved: QuickChatDriver | null,
-  providers: ReadonlyArray<ServerProvider> | null | undefined,
-): QuickChatDriver {
-  if (!providers || providers.length === 0) return saved ?? "antigravity";
-  const isEnabled = (driver: QuickChatDriver) =>
-    providers.some((provider) => provider.driver === driver && provider.enabled);
-  const isReady = (driver: QuickChatDriver) =>
-    providers.some(
-      (provider) => provider.driver === driver && provider.enabled && provider.status === "ready",
-    );
-  if (saved !== null && isEnabled(saved)) return saved;
-  return (
-    AGENT_OPTIONS.find((option) => isReady(option.driver))?.driver ??
-    AGENT_OPTIONS.find((option) => isEnabled(option.driver))?.driver ??
-    saved ??
-    "antigravity"
-  );
 }
 
 function writeLastQuickChatDriver(serverId: string, driver: QuickChatDriver): void {
@@ -91,20 +68,19 @@ function ServerQuickChatSplitButton({
   readonly ko: boolean;
   readonly onChat: (driver: QuickChatDriver) => void;
 }) {
-  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  const agents = useConnectedAgents(environmentId);
   const [trackedServerId, setTrackedServerId] = useState(serverId);
-  const [savedDriver, setSavedDriver] = useState<QuickChatDriver | null>(() =>
+  const [savedDriver, setSavedDriver] = useState<string | null>(() =>
     readLastQuickChatDriver(serverId),
   );
   if (serverId !== trackedServerId) {
     setTrackedServerId(serverId);
     setSavedDriver(readLastQuickChatDriver(serverId));
   }
-  const selectedDriver = resolveDefaultQuickChatDriver(savedDriver, providers);
-  const selectedAgent =
-    AGENT_OPTIONS.find((option) => option.driver === selectedDriver) ?? AGENT_OPTIONS[0];
-  if (selectedAgent === undefined) return null;
-  const SelectedIcon = selectedAgent.Icon;
+  if (agents === null) return null;
+  const selectedAgent = agents.find((agent) => agent.driver === savedDriver) ?? agents[0];
+  if (selectedAgent === undefined)
+    return <ConnectAgentButton environmentId={environmentId} ko={ko} />;
   const chooseAgent = (driver: QuickChatDriver) => {
     setSavedDriver(driver);
     writeLastQuickChatDriver(serverId, driver);
@@ -143,14 +119,14 @@ function ServerQuickChatSplitButton({
             />
           }
         >
-          <SelectedIcon aria-hidden className="size-3.5 @md:hidden" />
+          <ProviderLogo driver={selectedAgent.driver} className="size-3.5 @md:hidden" />
           <span className="hidden @md:inline">{selectedAgent.name}</span>
           <ChevronDownIcon aria-hidden className="size-3.5" />
         </MenuTrigger>
         <MenuPopup align="end">
-          {AGENT_OPTIONS.map(({ driver, name, Icon }) => (
+          {agents.map(({ driver, name }) => (
             <MenuItem key={driver} onClick={() => chooseAgent(driver)}>
-              <Icon aria-hidden className="size-3.5" />
+              <ProviderLogo driver={driver} className="size-3.5" />
               {ko ? `${name} 대화` : `${name} chat`}
             </MenuItem>
           ))}

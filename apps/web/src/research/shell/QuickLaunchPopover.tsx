@@ -2,7 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@ntpo/contracts";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useState } from "react";
-import { AGENT_OPTIONS } from "~/components/quickChatAgents";
+import { ProviderLogo } from "~/components/chat/ProviderLogo";
+import { agentKeywords, useConnectedAgents } from "~/components/quickChatAgents";
 import { useDeviceTerminalTabs } from "~/components/fleet/deviceTerminalTabs";
 import {
   ChevronRightIcon,
@@ -59,20 +60,38 @@ export function QuickLaunchPopover() {
 
   const needle = query.trim().toLowerCase();
   const matches = (text: string) => needle.length === 0 || text.toLowerCase().includes(needle);
-  const matchingAgents = AGENT_OPTIONS.filter((agent) =>
-    matches(`${agent.name} ${agent.keywords} ${activeServer?.label ?? ""}`),
+  const agents = useConnectedAgents(activeServer?.environmentId ?? null);
+  const matchingAgents = (agents ?? []).filter((agent) =>
+    matches(`${agentKeywords(agent)} ${activeServer?.label ?? ""}`),
   );
+  const connectLabel = !activeServer
+    ? ko
+      ? "서버 연결"
+      : "Connect a server"
+    : agents?.length === 0
+      ? ko
+        ? "에이전트 연결"
+        : "Connect an agent"
+      : null;
+  const showConnect = connectLabel !== null && matches(connectLabel);
   const showStudy = matches(ko ? "새 연구 설계 research study" : "new study design research");
   const showSettings = matches(
     ko ? "에이전트 연결 설정 settings agents" : "agent connection settings",
   );
 
+  const connect = () => {
+    setOpen(false);
+    setQuery("");
+    if (activeServer)
+      void navigate({
+        to: "/settings/providers",
+        search: { machine: activeServer.environmentId },
+      });
+    else void navigate({ to: "/settings/connections" });
+  };
+
   const startAgentChat = (driver: QuickChatDriver) => {
-    if (!activeServer) {
-      setOpen(false);
-      void navigate({ to: "/settings/connections" });
-      return;
-    }
+    if (!activeServer) return;
     setOpen(false);
     setQuery("");
     void openServerChat({ environmentId: activeServer.environmentId, driver });
@@ -147,7 +166,8 @@ export function QuickLaunchPopover() {
               size="icon-sm"
               variant="secondary"
               aria-label={ko ? "에이전트 대화" : "Agent chat"}
-              onClick={() => startAgentChat("claudeAgent")}
+              disabled={opening || (activeServer !== null && agents === null)}
+              onClick={() => (agents?.[0] ? startAgentChat(agents[0].driver) : connect())}
             >
               <MessageSquareIcon aria-hidden className="size-4" />
             </Button>
@@ -221,7 +241,6 @@ export function QuickLaunchPopover() {
 
           <div className="space-y-0.5">
             {matchingAgents.map((agent) => {
-              const { Icon } = agent;
               return (
                 <button
                   key={agent.driver}
@@ -230,23 +249,31 @@ export function QuickLaunchPopover() {
                   onClick={() => startAgentChat(agent.driver)}
                   className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-60"
                 >
-                  <Icon aria-hidden className="size-5 shrink-0" />
+                  <ProviderLogo driver={agent.driver} className="size-5" />
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium text-foreground">{agent.name}</span>
                     <span className="block truncate text-2xs text-muted-foreground">
-                      {activeServer
-                        ? ko
-                          ? `${activeServer.label}에서 대화 시작`
-                          : `Start chat on ${activeServer.label}`
-                        : ko
-                          ? "연결된 서버를 먼저 추가해 주세요"
-                          : "Connect a server first"}
+                      {ko
+                        ? `${activeServer?.label}에서 대화 시작`
+                        : `Start chat on ${activeServer?.label}`}
                     </span>
                   </span>
                   <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                 </button>
               );
             })}
+
+            {showConnect && (
+              <button
+                type="button"
+                onClick={connect}
+                className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              >
+                <PlusIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1 text-sm text-foreground">{connectLabel}</span>
+                <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+            )}
 
             {showStudy && (
               <button
@@ -283,7 +310,7 @@ export function QuickLaunchPopover() {
               </div>
             )}
 
-            {matchingAgents.length === 0 && !showStudy && !showSettings && (
+            {matchingAgents.length === 0 && !showConnect && !showStudy && !showSettings && (
               <p className="px-2.5 py-3 text-center text-detail text-muted-foreground">
                 {ko ? "일치하는 항목이 없어요." : "No matching actions."}
               </p>

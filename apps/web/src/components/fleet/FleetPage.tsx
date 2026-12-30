@@ -93,14 +93,7 @@ export function FleetPage() {
                   </TabsTab>
                 </TabsList>
                 <div className="ml-auto flex min-w-0 items-start gap-1">
-                  <FleetSummaryBar
-                    snapshot={snapshot}
-                    graph={graph}
-                    connections={connections}
-                    currentMachineId={currentMachineId}
-                    sshHosts={ssh.data}
-                    demo={demo !== null}
-                  />
+                  <FleetSummaryBar snapshot={snapshot} />
                   <FleetConnectionMenu ko={ko} onManage={openConnections} onAddSsh={addSsh} />
                 </div>
               </div>
