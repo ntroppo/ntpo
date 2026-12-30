@@ -48,7 +48,9 @@ export function resolveServerChatModelSelection(
       : driver === "antigravity"
         ? ANTIGRAVITY_DEFAULT_MODEL
         : "gpt-5.4");
-  const model = match?.models[0]?.slug ?? defaultSlug;
+  const model =
+    (match?.models.find((candidate) => candidate.isDefault) ?? match?.models[0])?.slug ??
+    defaultSlug;
   const instanceId =
     match?.instanceId ?? ProviderInstanceId.make(driver === "claudeAgent" ? "claude" : driver);
   return { instanceId, model };

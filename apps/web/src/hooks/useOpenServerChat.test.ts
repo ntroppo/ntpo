@@ -60,6 +60,22 @@ describe("resolveServerChatModelSelection", () => {
     });
   });
 
+  it("starts with the provider's default model even when a newer one is listed first", () => {
+    const model = { isCustom: false, capabilities: null };
+    const selection = resolveServerChatModelSelection(
+      [
+        providerFixture({
+          models: [
+            { ...model, slug: "claude-opus-9-1", name: "Claude Opus 9.1" },
+            { ...model, slug: "claude-opus-5-6", name: "Claude Opus 5.6", isDefault: true },
+          ],
+        }),
+      ],
+      "claudeAgent",
+    );
+    expect(selection.model).toBe("claude-opus-5-6");
+  });
+
   it("uses the ready Antigravity instance and its advertised model on the target server", () => {
     const driver = ProviderDriverKind.make("antigravity");
     const selection = resolveServerChatModelSelection(
