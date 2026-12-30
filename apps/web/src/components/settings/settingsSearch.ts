@@ -636,12 +636,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     desktopOnly: true,
   },
   {
-    id: "mobile-app",
-    title: msg("Mobile app"),
-    to: "/settings/general",
-    searchTerms: ["phone tablet iPhone iPad iOS Android App Store Google Play TestFlight"],
-  },
-  {
     id: "privacy-policy",
     title: msg("Privacy policy"),
     to: "/settings/general",

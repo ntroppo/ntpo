@@ -13,7 +13,6 @@ import {
 import { DEFAULT_UNIFIED_SETTINGS, type ResponseStreamingMode } from "@ntpo/contracts/settings";
 import { AboutVersionTitle } from "./AboutVersionTitle";
 import { OptionalWorkspaceModulesSection } from "./BetaSettingsPanel";
-import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
 import { isElectron } from "../../env";
 import {
   useScopedSettings,
@@ -352,7 +351,6 @@ export function GeneralSettingsPanel() {
             description={gt("Current version of the application.")}
           />
         )}
-        <MobileAppSettingsRow />
         <SettingsRow
           {...setting("open-source-licenses")}
           description={gt("Notices for dependencies, assets, and optional tools used by ntpo.")}

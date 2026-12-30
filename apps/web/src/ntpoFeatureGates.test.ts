@@ -84,7 +84,6 @@ describe("NTPO feature gates", () => {
     expect(
       [...ids].filter((id) => id.startsWith("browser-") || id === "agent-browser-access"),
     ).toEqual([]);
-    expect(ids.has("mobile-app")).toBe(true);
     expect(ids.has("ntpo-bot-profile")).toBe(false);
     expect(ids.has("show-ntpo-bot-threads")).toBe(false);
     expect(ids.has("pull-request-watch-bot-remarks")).toBe(false);
