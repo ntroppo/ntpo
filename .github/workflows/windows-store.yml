@@ -93,6 +93,7 @@ jobs:
       - name: Install, open and remove it on the disposable runner
         run: ./.github/scripts/test-windows-store.ps1
       - name: Run the Windows App Certification Kit
+        if: ${{ !cancelled() }}
         # Partner Center repeats these checks, so a runner without the kit only loses the early warning.
         continue-on-error: true
         timeout-minutes: 20
