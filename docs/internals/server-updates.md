@@ -188,8 +188,10 @@ or that recovery closed on the cut turn. Message-capable questions stay answerab
 they do not block. Delivery also stops after three consecutive continuations in one
 `restartContinuationOfRunId` chain, so a turn that crashes the server cannot loop. Stable
 command and message IDs prevent duplicate submissions after an outbox retry. Codex
-resumes without adding provider prompt text unless the turn lost background work;
-other adapters receive the continuation message through their normal turn path.
+resumes without adding provider prompt text unless the turn lost background work; Claude
+rewinds `resumeSessionAt` past trailing synthetic abort and tool-refusal rows before sending
+the continuation prompt; other adapters receive the continuation message through their normal
+turn path.
 
 Codex can keep a turn running through the restart instead. With
 `codexTurnsSurviveServerStop` on, macOS and Linux run each Codex provider session's

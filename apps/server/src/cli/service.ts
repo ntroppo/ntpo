@@ -10,6 +10,7 @@ import { FetchHttpClient } from "effect/http";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
+import * as DetachedService from "../cloud/detachedService.ts";
 import { formatBootServiceBaseDirOption } from "./serviceOtherHomeError.ts";
 import { compareExactServiceVersions } from "../cloud/serviceProtocol.ts";
 import type * as ServerConfig from "../config.ts";
@@ -149,25 +150,62 @@ const serviceInstallCommand = Command.make("install", {
     ),
     Flag.withDefault(true),
   ),
+  detached: Flag.Boolean("detached").pipe(
+    Flag.withDescription(
+      "Run ntpo as a detached user-space background daemon without systemd/linger or sudo (for HPC/shared servers).",
+    ),
+    Flag.withDefault(false),
+  ),
+  tmuxBridge: Flag.Boolean("tmux-bridge").pipe(
+    Flag.withDescription(
+      "When used with --detached, host the server inside a managed detached tmux bridge session (recommended if KillUserProcesses=yes).",
+    ),
+    Flag.withDefault(false),
+  ),
 }).pipe(
   Command.withDescription("Install ntpo as a background service for this user."),
   Command.withHandler((flags) =>
-    runServiceCommand(
-      flags,
-      Effect.gen(function* () {
-        const result = yield* reconcileService({
-          allowDowngrade: flags.allowDowngrade,
-          start: flags.start,
-        });
-        if (!result.changed) {
-          yield* Console.log(
-            `ntpo service is already installed with ntpo@${packageJson.version} (${yield* resolveEntryPath}).`,
+    Effect.gen(function* () {
+      if (flags.detached || flags.tmuxBridge) {
+        const logLevel = yield* GlobalFlag.LogLevel;
+        const config = yield* resolveCliAuthConfig(flags, logLevel);
+        const entryPath = yield* resolveEntryPath;
+        const status = yield* DetachedService.installDetachedService(
+          {
+            baseDir: config.baseDir,
+            logsDir: config.logsDir,
+            cliVersion: packageJson.version,
+            entryPath,
+          },
+          { preferTmuxBridge: flags.tmuxBridge, start: flags.start },
+        );
+        yield* Console.log(
+          `Started detached ntpo service with ntpo@${packageJson.version} (mode: ${status.mode}, PID ${status.pid}).\nLogs: ${status.logPath}`,
+        );
+        if (status.killUserProcessesWarning) {
+          yield* Console.warn(
+            "[kill-user-processes] /etc/systemd/logind.conf sets KillUserProcesses=yes. Consider installing tmux and using `ntpo service install --detached --tmux-bridge` or enabling linger.",
           );
-          return;
         }
-        yield* Console.log(formatServiceChange(result));
-      }),
-    ),
+        return;
+      }
+      return yield* runServiceCommand(
+        flags,
+        Effect.gen(function* () {
+          const result = yield* reconcileService({
+            allowDowngrade: flags.allowDowngrade,
+            start: flags.start,
+          });
+          if (!result.changed) {
+            yield* Console.log(
+              `ntpo service is already installed with ntpo@${packageJson.version} (${yield* resolveEntryPath}).`,
+            );
+            return;
+          }
+          yield* Console.log(formatServiceChange(result));
+        }),
+      );
+    }),
   ),
 );
 
@@ -201,11 +239,27 @@ const serviceRestartCommand = Command.make("restart", projectLocationFlags).pipe
     "Restart the background service. Picks up a version installed by `ntpo service install --no-start` that was not restarted at the time.",
   ),
   Command.withHandler((flags) =>
-    runServiceCommand(
-      flags,
-      Effect.gen(function* () {
+    Effect.gen(function* () {
+      const logLevel = yield* GlobalFlag.LogLevel;
+      const config = yield* resolveCliAuthConfig(flags, logLevel);
+      return yield* Effect.gen(function* () {
         const service = yield* BootService.BootService;
         const status = yield* service.status;
+        if (!status.installed && status.installedBaseDir === undefined) {
+          const entryPath = yield* resolveEntryPath;
+          const detached = yield* DetachedService.restartDetachedService({
+            baseDir: config.baseDir,
+            logsDir: config.logsDir,
+            cliVersion: packageJson.version,
+            entryPath,
+          });
+          if (detached !== null) {
+            yield* Console.log(
+              `Restarted detached ntpo service on ntpo@${packageJson.version} (mode: ${detached.mode}, PID ${detached.pid}).`,
+            );
+            return;
+          }
+        }
         const outcome = yield* service.restart;
         const onVersion =
           status.installedVersion === undefined ? "" : ` on ntpo@${status.installedVersion}`;
@@ -218,8 +272,8 @@ const serviceRestartCommand = Command.make("restart", projectLocationFlags).pipe
                 ? `The ntpo service serves ${status.installedBaseDir} and was not restarted. Pass ${formatBootServiceBaseDirOption(status.installedBaseDir)} to restart it.`
                 : "ntpo service is not installed.",
         );
-      }),
-    ),
+      }).pipe(Effect.provide(layer(config)));
+    }),
   ),
 );
 
@@ -234,6 +288,13 @@ const serviceUninstallCommand = Command.make("uninstall", projectLocationFlags).
         const path = yield* Path.Path;
         const before = yield* service.status;
         const removed = yield* service.uninstall;
+        if (!removed && before.installedBaseDir === undefined) {
+          const detachedRemoved = yield* DetachedService.uninstallDetachedService(config.baseDir);
+          if (detachedRemoved) {
+            yield* Console.log("Removed the detached ntpo service.");
+            return;
+          }
+        }
         const foreign =
           before.installedBaseDir !== undefined &&
           path.resolve(before.installedBaseDir) !== path.resolve(config.baseDir);
@@ -252,13 +313,25 @@ const serviceUninstallCommand = Command.make("uninstall", projectLocationFlags).
 const serviceStatusCommand = Command.make("status", projectLocationFlags).pipe(
   Command.withDescription("Show whether the ntpo background service is installed."),
   Command.withHandler((flags) =>
-    runServiceCommand(
-      flags,
-      Effect.gen(function* () {
+    Effect.gen(function* () {
+      const logLevel = yield* GlobalFlag.LogLevel;
+      const config = yield* resolveCliAuthConfig(flags, logLevel);
+      return yield* Effect.gen(function* () {
         const service = yield* BootService.BootService;
-        yield* Console.log(formatServiceStatus(yield* service.status, packageJson.version));
-      }),
-    ),
+        const bootStatus = yield* service.status;
+        if (!bootStatus.installed && bootStatus.installedBaseDir === undefined) {
+          const detached = yield* DetachedService.getDetachedServiceStatus({
+            baseDir: config.baseDir,
+            logsDir: config.logsDir,
+          });
+          if (detached.installed) {
+            yield* Console.log(DetachedService.formatDetachedServiceStatus(detached));
+            return;
+          }
+        }
+        yield* Console.log(formatServiceStatus(bootStatus, packageJson.version));
+      }).pipe(Effect.provide(layer(config)));
+    }),
   ),
 );
 

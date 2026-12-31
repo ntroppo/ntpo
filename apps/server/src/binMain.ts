@@ -40,6 +40,9 @@ export async function runCliCommand() {
     if (process.argv[3] !== "model") throw new Error("Unknown speech worker mode.");
     const { runNativeSpeechWorker } = await import("./speech/native.ts");
     await runNativeSpeechWorker();
+  } else if (command === "__pty-host") {
+    const { runDetachedPtyHostMain } = await import("./terminal/DetachedPtyHost.ts");
+    await runDetachedPtyHostMain(process.argv.slice(3));
   } else if (command === "acp-mcp-bridge") {
     const { runAcpMcpBridgeFastPath } = await import("./mcp/AcpMcpStdioBridge.ts");
     await runAcpMcpBridgeFastPath();

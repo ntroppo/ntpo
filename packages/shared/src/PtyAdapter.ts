@@ -1,5 +1,6 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import type * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 export class PtySpawnError extends Schema.TaggedError<PtySpawnError>()("PtySpawnError", {
@@ -28,11 +29,15 @@ export interface PtyProcess {
   write(data: string): void;
   resize(cols: number, rows: number): void;
   kill(signal?: string): void;
+  /** Detach the local handle while keeping the underlying PTY alive in a detached host. */
+  detach?(): void;
   onData(callback: (data: string) => void): () => void;
   onExit(callback: (event: PtyExitEvent) => void): () => void;
 }
 
 export interface PtySpawnInput {
+  /** Stable session identifier used to reattach surviving PTYs across server restarts. */
+  sessionKey?: string;
   shell: string;
   args?: string[];
   cwd: string;
@@ -41,9 +46,23 @@ export interface PtySpawnInput {
   env: NodeJS.ProcessEnv;
 }
 
+export interface ReattachedPty {
+  readonly process: PtyProcess;
+  readonly shell: string;
+  readonly cwd: string;
+  readonly cols: number;
+  readonly rows: number;
+  readonly missedOutput: string;
+  readonly exited?: PtyExitEvent;
+}
+
 export class PtyAdapter extends Context.Service<
   PtyAdapter,
   {
     readonly spawn: (input: PtySpawnInput) => Effect.Effect<PtyProcess, PtySpawnError>;
+    readonly reattach?: (
+      sessionKey: string,
+    ) => Effect.Effect<Option.Option<ReattachedPty>, PtySpawnError>;
+    readonly shutdownHost?: () => Effect.Effect<void>;
   }
 >()("@ntpo/shared/PtyAdapter") {}

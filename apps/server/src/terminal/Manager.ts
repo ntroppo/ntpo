@@ -35,6 +35,10 @@ import {
   writeCompactedTerminalHistory,
 } from "./terminalHistoryFile.ts";
 import * as terminalHistoryReplay from "./terminalHistoryReplay.ts";
+import {
+  shutdownTerminalSessions,
+  tryReattachDetachedSession,
+} from "./terminalDetachedReattach.ts";
 export { BoundedTerminalHistory } from "./BoundedTerminalHistory.ts";
 
 import { makeTerminalLeaseOrder, type TerminalLeaseBusy } from "./terminalLeaseOrder.ts";
@@ -108,6 +112,8 @@ import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import * as ServerConfig from "../config.ts";
+import * as DesktopStopIntentReader from "../desktopStopIntent.ts";
+import * as RuntimeDrain from "../runtimeDrain.ts";
 import { mergeProviderInstanceEnvironment } from "@ntpo/provider-core/server/instanceEnvironment";
 import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
 import { makeClaudeEnvironment } from "../provider/Drivers/ClaudeHome.ts";
@@ -778,6 +784,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const historyLineLimit = options.historyLineLimit ?? DEFAULT_HISTORY_LINE_LIMIT;
   const historyByteLimit = options.historyByteLimit ?? DEFAULT_HISTORY_BYTE_LIMIT;
   const platform = yield* HostProcess.Platform;
+  const intentReaderOption = yield* Effect.serviceOption(
+    DesktopStopIntentReader.DesktopStopIntentReader,
+  );
+  const restartMarkerOption = yield* Effect.serviceOption(RuntimeDrain.RuntimeRestartMarker);
   const nice = yield* resolveNice(platform);
   const agentScope = yield* AgentScope;
   // Inherit the full environment minus createTerminalSpawnEnv's blocklist; allowlists silently drop user tooling variables.
@@ -1658,6 +1668,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     yield* authorize;
     const attempt = yield* Effect.result(
       options.ptyAdapter.spawn({
+        sessionKey: toSessionKey(session.threadId, session.terminalId),
         shell: launch.command,
         ...(launch.args.length > 0 ? { args: [...launch.args] } : {}),
         cwd: session.cwd,
@@ -2070,31 +2081,18 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   yield* Effect.addFinalizer(() =>
     timedShutdownPhase(
       "terminalSessions",
-      Effect.gen(function* () {
-        const sessions = yield* modifyManagerState(
-          (state) =>
-            [
-              [...state.sessions.values()],
-              {
-                ...state,
-                sessions: new Map(),
-              },
-            ] as const,
-        );
-
-        const cleanupSession = Effect.fn("terminal.cleanupSession")(function* (
-          session: TerminalSessionState,
-        ) {
-          cleanupProcessHandles(session);
-          if (!session.process) return;
-          yield* clearKillFiber(session.process);
-          yield* runKillEscalation(session.process, session.threadId, session.terminalId);
-        });
-
-        yield* Effect.forEach(sessions, cleanupSession, {
-          concurrency: "unbounded",
-          discard: true,
-        });
+      shutdownTerminalSessions({
+        intentReaderOption,
+        restartMarkerOption,
+        ptyAdapter: options.ptyAdapter,
+        drainSessions: modifyManagerState(
+          (state) => [[...state.sessions.values()], { ...state, sessions: new Map() }] as const,
+        ),
+        persistHistory,
+        flushPersist,
+        cleanupHandles: cleanupProcessHandles,
+        clearKillFiber,
+        runKillEscalation,
       }).pipe(Effect.ignoreCause({ log: true })),
     ),
   );
@@ -2173,6 +2171,40 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       });
 
       yield* evictInactiveSessionsIfNeeded();
+      if (
+        yield* tryReattachDetachedSession({
+          ptyAdapter: options.ptyAdapter,
+          sessionKey,
+          session,
+          cols,
+          rows,
+          persistHistory,
+          modifyState: (fn) => modifyManagerState((s) => fn(s) as readonly [never, typeof s]),
+          advanceSequence: advanceEventSequence,
+          enqueueEvent: enqueueProcessEvent,
+          drainEvents: (target, pid) => runFork(drainProcessEvents(target, pid)),
+          publishStarted: (target, sequence) =>
+            publishEvent({
+              type: "started",
+              threadId: target.threadId,
+              terminalId: target.terminalId,
+              sequence,
+              snapshot: snapshot(target),
+            }),
+          publishExited: (target, sequence, exited) =>
+            publishEvent({
+              type: "exited",
+              threadId: target.threadId,
+              terminalId: target.terminalId,
+              sequence,
+              exitCode: exited.exitCode,
+              exitSignal: exited.signal,
+            }),
+        })
+      ) {
+        return session;
+      }
+
       yield* startSession(
         session,
         {

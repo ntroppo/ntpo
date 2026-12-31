@@ -5,6 +5,25 @@ client, including the desktop renderer, attaches through the environment connect
 This lets clients reconnect or share a running session. Renderer choices stay local
 to each client and do not change terminal contracts.
 
+## Detached PTY host
+
+On POSIX hosts (Linux and macOS), [`DetachedPtyAdapter`](../../apps/server/src/terminal/DetachedPtyAdapter.ts)
+runs a single shared [`DetachedPtyHost`](../../apps/server/src/terminal/DetachedPtyHost.ts)
+daemon per `ntpo` home over a private Unix domain socket (`0o700` directory, `0o600` socket
+and `host.json` with a 32-byte per-host token). This isolates native `node-pty` failures
+from the main server and lets terminal sessions survive server restarts and updates:
+
+- When the server stops for a restart (`stopKind === "restart"`), `TerminalManager` flushes
+  persisted history and detaches from the host instead of killing running PTYs.
+- Output emitted while no server is attached is buffered in the host's bounded UTF-8 ring
+  buffer (512 KiB per session), and exited PTYs retain their exit code, signal, and buffered
+  tail for 10 minutes.
+- When the restarted server reopens `(threadId, terminalId)` in the same `cwd`, it reattaches
+  to the live PTY via [`tryReattachDetachedSession`](../../apps/server/src/terminal/terminalDetachedReattach.ts)
+  and replays buffered output through the history sanitizer before resuming live streaming.
+- Explicit quit (`stopKind === "quit"`) terminates managed PTYs and shuts down the host. Set
+  `NTPO_DETACHED_PTY=off` to fall back to in-process `node-pty` (also used on Windows).
+
 ## Output and retention
 
 [Terminal history](../../apps/server/src/terminal/Manager.ts) is incremental.

@@ -45,8 +45,9 @@ runtime.
 Run `ntpo service install` from the new runtime to switch the service to it.
 To leave the current server running until you are ready, use
 `ntpo service install --no-start`, then
-`ntpo service restart`. Restarting interrupts running agent turns, terminals,
-and remote clients. A server you started by hand needs to be stopped and started
+`ntpo service restart`. On POSIX hosts, active terminal sessions stay alive across
+restarts via the detached PTY host while non-Codex agent turns resume through restart
+continuation. A server you started by hand needs to be stopped and started
 again with the new runtime.
 
 `ntpo uninstall` removes the background service, the `ntpo` launcher, and the
@@ -133,7 +134,11 @@ ssh -t your-server 'sudo loginctl enable-linger "$(id -un)"'
 
 Then retry service setup as your normal user. Run only the `loginctl` command
 with sudo; running ntpo as root creates a separate installation. Without
-administrator access, run `ntpo serve` in a terminal and keep that session open.
+administrator access or systemd (for example on shared GPU clusters or HPC nodes),
+run `ntpo service install --detached` to start a rootless user-space background
+daemon (`ntpo service status`, `restart`, and `uninstall` manage it automatically).
+If `/etc/systemd/logind.conf` sets `KillUserProcesses=yes`, pass `--tmux-bridge`
+(with `tmux` installed) so the daemon stays alive across SSH logouts.
 
 | Status problem                          | Next step                                                                                                                      |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |

@@ -243,7 +243,7 @@ import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import { makeMemoryApplicationLayers } from "./memory/MemoryApplicationLayers.ts";
 export { MemorySourceReadBinding } from "./ServerPublicApi.ts";
 import * as SourceControlRepositoryService from "./sourceControl/SourceControlRepositoryService.ts";
-import * as NodePtyAdapter from "./terminal/NodePtyAdapter.ts";
+import * as DetachedPtyAdapter from "./terminal/DetachedPtyAdapter.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as Ws from "./ws.ts";
@@ -259,7 +259,7 @@ const layerApplicationObservability = EventLoopMonitor.layer.pipe(
   Layer.provideMerge(Observability.layer),
   Layer.provideMerge(layerResourceAttribution),
 );
-const layerPtyAdapter = NodePtyAdapter.layer;
+const layerPtyAdapter = DetachedPtyAdapter.layer;
 export const layerServerSettings = ServerSettings.layer.pipe(
   Layer.provide(ServerSecretStore.layer),
   Layer.provide(ServerEnvironment.layerIdentity),
