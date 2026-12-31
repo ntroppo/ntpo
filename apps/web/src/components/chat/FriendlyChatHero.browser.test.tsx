@@ -12,7 +12,9 @@ it.each(["claudeAgent", "codex", null] as const)(
     const logo = document.querySelector("[data-ntpo-dot-logo]");
     expect(logo).not.toBeNull();
     expect(logo?.getAttribute("aria-hidden")).toBe("true");
-    await expect.element(screen.getByRole("heading", { name: "무엇을 해볼까요?" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("heading", { name: "빠르게, 하지만 너무 빠르지 않게." }))
+      .toBeVisible();
     expect(screen.getByRole("button").elements()).toHaveLength(0);
   },
 );
@@ -21,7 +23,9 @@ it("shows the English afternoon greeting", async () => {
   using _hours = vi.spyOn(Date.prototype, "getHours").mockReturnValue(14);
   await using screen = await render(<FriendlyChatHero driver="codex" ko={false} />);
 
-  await expect.element(screen.getByRole("heading", { name: "What can we work on?" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("heading", { name: "Fast, but not too fast." }))
+    .toBeVisible();
   expect(screen.getByRole("button").elements()).toHaveLength(0);
 });
 
@@ -29,13 +33,13 @@ it("greets for the current hour when the window regains focus", async () => {
   using hours = vi.spyOn(Date.prototype, "getHours").mockReturnValue(23);
   await using screen = await render(<FriendlyChatHero driver={null} ko />);
   await expect
-    .element(screen.getByRole("heading", { name: "늦은 밤이네요. 천천히 진행해요." }))
+    .element(screen.getByRole("heading", { name: "밤에는 한 박자 느리게 가요." }))
     .toBeVisible();
 
   hours.mockReturnValue(8);
   window.dispatchEvent(new Event("focus"));
   await expect
-    .element(screen.getByRole("heading", { name: "좋은 아침이에요. 무엇부터 시작할까요?" }))
+    .element(screen.getByRole("heading", { name: "새 아침이에요. 첫 박자를 맞춰 볼까요?" }))
     .toBeVisible();
 });
 
@@ -57,7 +61,9 @@ it("shows the project selector as the only control when passed", async () => {
     </FriendlyChatHero>,
   );
 
-  await expect.element(screen.getByRole("heading", { name: "무엇을 해볼까요?" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("heading", { name: "빠르게, 하지만 너무 빠르지 않게." }))
+    .toBeVisible();
   await expect.element(screen.getByRole("button", { name: "ntpo" })).toBeVisible();
   expect(screen.getByRole("button").elements()).toHaveLength(1);
 });

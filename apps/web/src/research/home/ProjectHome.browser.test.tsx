@@ -297,7 +297,7 @@ it("greets with the ntpo logo on the start screen", async () => {
     />,
   );
   await expect
-    .element(screen.getByRole("heading", { name: "늦은 밤이네요. 천천히 진행해요." }))
+    .element(screen.getByRole("heading", { name: "밤에는 한 박자 느리게 가요." }))
     .toBeVisible();
   expect(screen.container.querySelector("[data-ntpo-dot-logo]")).not.toBeNull();
 });
