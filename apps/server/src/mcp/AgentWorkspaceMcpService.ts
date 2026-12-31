@@ -26,6 +26,7 @@ import * as Access from "./AgentWorkspaceTerminalAccess.ts";
 import * as Audit from "./AgentWorkspaceTerminalAudit.ts";
 import * as ToolAccess from "./McpToolAccess.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
+import { responseCapForDriver } from "./mcpResponseCap.ts";
 
 const Cursor = Schema.Struct({ target: Schema.String, after: Schema.String });
 const decodeCursor = Schema.decodeUnknownSync(Schema.fromJsonString(Cursor));
@@ -102,11 +103,18 @@ const make = Effect.gen(function* () {
     const permit = yield* start(scope, input, "workspace.read", input.path);
     if (!validAgentRelativePath(input.path)) return yield* failed();
     yield* checkPath(permit.root, input.path, true);
-    const result = yield* files
-      .readFilePage({ ...input, cwd: permit.root })
-      .pipe(Effect.mapError(failed));
-    if (!withinBudget(result))
-      return yield* Access.invalid("The file response exceeds its budget.");
+    const cap = responseCapForDriver(scope.thread?.providerDriver);
+    const budget = Math.max(1024, cap - 2048);
+    const readPage = (maxBytes: number) =>
+      files.readFilePage({ ...input, cwd: permit.root, maxBytes }).pipe(Effect.mapError(failed));
+    let maxBytes = Math.min(input.maxBytes ?? 8192, budget);
+    let result = yield* readPage(maxBytes);
+    // JSON escaping can outgrow the allowance. Let the file reader recompute UTF-8 offsets and version.
+    while (Buffer.byteLength(json({ status: "ok", value: result })) > cap) {
+      if (maxBytes <= 1024) return yield* Access.invalid("The file response exceeds its budget.");
+      maxBytes = Math.max(1024, Math.floor(maxBytes / 2));
+      result = yield* readPage(maxBytes);
+    }
     yield* finish(scope, input, permit, "workspace.read", input.path);
     return result;
   });

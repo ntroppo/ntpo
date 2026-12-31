@@ -7,6 +7,12 @@ import type { AgentSurfaceResult } from "@ntpo/contracts/agentSurface/envelope";
 import * as Effect from "effect/Effect";
 
 import { makeHostConditions } from "../../hostConditions.ts";
+import { McpInvocationContext } from "../../McpInvocationContext.ts";
+import {
+  responseCapForDriver,
+  responseTruncation,
+  SkipMcpResponseCap,
+} from "../../mcpResponseCap.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as ToolAdmission from "../../ToolAdmission.ts";
 import * as Profiles from "../../../ntpoclaw/PermissionProfiles.ts";
@@ -19,6 +25,7 @@ import { makeEvalRunner } from "./evalRunner.ts";
 import { makeOperations } from "./operations.ts";
 import { makeDescribe } from "./describe.ts";
 import { makeHostDescribe } from "./hostDescribe.ts";
+import { projectValue } from "./projection.ts";
 import { AgentSurfaceToolkit } from "./tools.ts";
 
 const NOT_CALLABLE: ReadonlySet<string> = new Set(["surface.call", "surface.eval"]);
@@ -37,6 +44,7 @@ export const layer = McpToolAccess.toLayer(
 
     const call = Effect.fn("AgentSurface.call")(function* (input: {
       readonly path: string;
+      readonly select?: ReadonlyArray<string> | undefined;
       readonly args?: Readonly<Record<string, unknown>> | undefined;
     }) {
       const entry = resolveAgentSurfaceEntry(input.path);
@@ -68,12 +76,31 @@ export const layer = McpToolAccess.toLayer(
             retryable: true,
           },
         } satisfies AgentSurfaceResult;
-      const result = yield* dispatchEnvelope(dispatch, name, args, entry.effect, host);
+      const target = dispatchEnvelope(dispatch, name, args, entry.effect, host);
+      const result = yield* input.select === undefined
+        ? target
+        : target.pipe(Effect.provideService(SkipMcpResponseCap, true));
       const finished = yield* operations.withOperation(entry, result);
       // The envelope names paths, so a deprecated name or path points at the current path.
-      return deprecatedReplacement(input.path) === undefined
-        ? finished
-        : { ...finished, meta: { ...finished.meta, deprecated: entry.path } };
+      const answer =
+        deprecatedReplacement(input.path) === undefined
+          ? finished
+          : { ...finished, meta: { ...finished.meta, deprecated: entry.path } };
+      if (input.select === undefined) return answer;
+      const projected =
+        answer.status === "ok"
+          ? { ...answer, value: projectValue(answer.value, input.select) }
+          : answer;
+      const { thread } = yield* McpInvocationContext;
+      if (!thread) return projected;
+      const error = responseTruncation(projected, responseCapForDriver(thread.providerDriver));
+      return error === undefined
+        ? projected
+        : ({
+            status: "error",
+            error,
+            ...(answer.meta ? { meta: answer.meta } : {}),
+          } satisfies AgentSurfaceResult);
     });
 
     const evaluate = makeEvalRunner({

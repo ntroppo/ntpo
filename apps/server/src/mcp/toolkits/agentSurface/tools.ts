@@ -198,6 +198,11 @@ const CallTool = Tool.make(agentSurfaceRegistry["surface.call"].name, {
         description: "The tool's own arguments. Defaults to {}.",
       }),
     ),
+    select: Schema.optional(
+      Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(500)))
+        .check(Schema.isMaxLength(100))
+        .annotate({ description: "Keep value paths, e.g. threads.title." }),
+    ),
   }),
   success: AgentSurfaceResult,
   failure: OrchestratorMcpFailure,

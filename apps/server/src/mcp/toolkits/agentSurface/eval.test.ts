@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
   OrchestratorMcpFailure,
+  ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
 } from "@ntpo/contracts";
@@ -231,6 +232,70 @@ const probed = Effect.gen(function* () {
     cancels: yield* Ref.get(probe.cancels),
   };
 });
+
+it.effect("picks fields from a read over 32 KiB while counting the entire step", () =>
+  Effect.gen(function* () {
+    const probe = yield* Probe;
+    const ids = Array.from({ length: 700 }, (_, i) => String(i));
+    yield* Ref.set(probe.projects, ids);
+    const program = '(pick (. (project.list) "projects") "id")';
+    const picked = yield* evaluate({ program });
+    expect(picked.status).toBe("ok");
+    expect(picked.value).toEqual(ids.map((id) => ({ id })));
+    const full = yield* evaluate({ program: "(project.list)" });
+    expect(full.status).toBe("error");
+    expect(full.error).toMatchObject({
+      reason: "response_truncated",
+      details: { maxBytes: 32_768 },
+    });
+    expect(full.evalRunId).toBeDefined();
+    expect(full.completedSteps).toMatchObject([{ path: "project.list" }]);
+    expect(Buffer.byteLength(JSON.stringify(full))).toBeLessThanOrEqual(32_768);
+    yield* Ref.set(probe.projects, ["x".repeat(90_000)]);
+    expect((yield* evaluate({ program })).error).toMatchObject({ reason: "eval_result_limit" });
+  }).pipe(Effect.provide(served)),
+);
+
+it.effect("ntpo_call selects before the driver cap and keeps unselected calls capped", () =>
+  Effect.gen(function* () {
+    const probe = yield* Probe;
+    const server = yield* McpServer.McpServer;
+    const call = (select?: ReadonlyArray<string>) =>
+      server
+        .callTool({
+          name: "ntpo_call",
+          arguments: { path: "project.list", ...(select === undefined ? {} : { select }) },
+        })
+        .pipe(Effect.map((result) => result.structuredContent));
+    const ids = Array.from({ length: 400 }, (_, i) => String(i));
+    yield* Ref.set(probe.projects, ids);
+    expect(yield* call(["projects.id"])).toEqual({
+      status: "ok",
+      value: { projects: ids.map((id) => ({ id })) },
+    });
+    for (const select of [undefined, ["projects.title"]]) {
+      const result = yield* call(select);
+      expect(result).toMatchObject({
+        status: "error",
+        error: { reason: "response_truncated", details: { maxBytes: 8192 } },
+      });
+      expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(8192);
+      if (select) expect(JSON.stringify(result)).not.toContain("/work/");
+    }
+    yield* Ref.set(probe.projects, ["x".repeat(350_000)]);
+    expect(yield* call(["projects.missing"])).toMatchObject({
+      status: "error",
+      error: { reason: "response_truncated", details: { maxBytes: 1_048_576 } },
+    });
+  }).pipe(
+    Effect.provideService(McpInvocationContext.McpInvocationContext, {
+      ...caller,
+      thread: { ...caller.thread!, providerDriver: ProviderDriverKind.make("antigravity") },
+    }),
+    Effect.provideService(McpSchema.McpServerClient, mcpClient),
+    Effect.provide(served),
+  ),
+);
 
 it.effect(
   "restores completed reads from the journal on a retry instead of calling them again",

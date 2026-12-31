@@ -8,7 +8,7 @@ import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 import { McpSchema } from "effect/ai";
 
-import { terminalFixture } from "./agentWorkspaceTerminal.testkit.ts";
+import { fixture, terminalFixture } from "./agentWorkspaceTerminal.testkit.ts";
 import { McpInvocationContext, type McpInvocationScope } from "./McpInvocationContext.ts";
 import {
   cappedResponseRegistration,
@@ -248,4 +248,43 @@ it.effect.each([
     expect((yield* readAll()) === output).toBe(true);
     expect((yield* readAll(32_768)) === output).toBe(true);
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect.each([
+  [undefined, 8192, 30_720],
+  [ProviderDriverKind.make("antigravity"), 6144, 6144],
+] as const)(
+  "pages workspace text under the response cap of driver %s",
+  ([driver, defaultSize, maxSize]) =>
+    Effect.gen(function* () {
+      const f = yield* fixture();
+      const scope: McpInvocationScope = {
+        ...f.scope,
+        client: undefined,
+        thread: {
+          threadId: ThreadId.make("fixture-thread"),
+          providerSessionId: "fixture-session",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          providerDriver: driver,
+        },
+      };
+      const path = "page.txt";
+      yield* f.fs.writeFileString(`${f.root}/${path}`, "x".repeat(40_000));
+      expect((yield* f.service.read(scope, { path })).nextOffset).toBe(defaultSize);
+      expect((yield* f.service.read(scope, { path, maxBytes: 32_768 })).nextOffset).toBe(maxSize);
+      expect((yield* f.service.read(scope, { path, maxBytes: 16 })).nextOffset).toBe(16);
+      const contents = '"\n🌍'.repeat(4800);
+      yield* f.fs.writeFileString(`${f.root}/${path}`, contents);
+      let read = "";
+      for (let offset = 0; offset < bytes(contents);) {
+        const page = yield* f.service.read(scope, { path, offset, maxBytes: 32_768 });
+        expect(bytes(JSON.stringify({ status: "ok", value: page }))).toBeLessThanOrEqual(
+          responseCapForDriver(driver),
+        );
+        read += page.contents;
+        expect(page.nextOffset).toBeGreaterThan(offset);
+        offset = page.nextOffset;
+      }
+      expect(read === contents).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

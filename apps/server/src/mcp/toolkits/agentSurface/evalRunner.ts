@@ -21,6 +21,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as Profiles from "../../../ntpoclaw/PermissionProfiles.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import { McpInvocationContext } from "../../McpInvocationContext.ts";
+import {
+  responseCapForDriver,
+  responseTruncation,
+  SkipMcpResponseCap,
+} from "../../mcpResponseCap.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import type { HandoffReader } from "../../operations/handoffReads.ts";
 import type { HostConditions } from "../../toolAvailability.ts";
@@ -170,7 +175,8 @@ export const makeEvalRunner = <R>(options: EvalRunnerOptions<R>) => {
     options.hostConditions ?? Effect.succeed({}),
   );
 
-  const run = Effect.fn("AgentSurface.eval")(function* (input: EvalInput) {
+  // The public run span covers preparation, execution and the final response.
+  const runProgram = Effect.fnUntraced(function* (input: EvalInput, completed: Array<EvalStepRef>) {
     const scope = yield* McpInvocationContext;
     const principal = principalOf(scope);
     if (principal === undefined)
@@ -237,7 +243,7 @@ export const makeEvalRunner = <R>(options: EvalRunnerOptions<R>) => {
         const opened: Opened = { ...prepared, claimId };
         const elapsed = (yield* Clock.currentTimeMillis) - started;
         return yield* restore(
-          execute(journal, opened, Math.max(0, EVAL_LIMITS.timeoutMs - elapsed)),
+          execute(journal, opened, Math.max(0, EVAL_LIMITS.timeoutMs - elapsed), completed),
         ).pipe(
           Effect.onExit((exit) =>
             exit._tag === "Success"
@@ -356,6 +362,7 @@ export const makeEvalRunner = <R>(options: EvalRunnerOptions<R>) => {
     journal: EvalJournal,
     opened: Opened,
     timeoutMs: number,
+    completed: Array<EvalStepRef>,
   ) {
     const state = {
       calls: 0,
@@ -370,7 +377,7 @@ export const makeEvalRunner = <R>(options: EvalRunnerOptions<R>) => {
             readonly keyRequired: boolean;
           }
         | undefined,
-      completed: [] as Array<EvalStepRef>,
+      completed,
       operations: [] as Array<EvalOperation>,
     };
     const { evalRunId, claimId } = opened;
@@ -595,6 +602,7 @@ export const makeEvalRunner = <R>(options: EvalRunnerOptions<R>) => {
             keyRequired: "keyRequired" in entry && entry.keyRequired === true,
           };
         const answered = yield* invoke(entry.path, sent).pipe(
+          Effect.provideService(SkipMcpResponseCap, true),
           Effect.map(textOnly),
           Effect.onInterrupt(() =>
             journal
@@ -851,6 +859,32 @@ export const makeEvalRunner = <R>(options: EvalRunnerOptions<R>) => {
       haltedAt: at,
       completedSteps: state.completed,
     } satisfies EvalResult;
+  });
+
+  const run = Effect.fn("AgentSurface.eval")(function* (input: EvalInput) {
+    const completedSteps: Array<EvalStepRef> = [];
+    const result: EvalResult = yield* runProgram(input, completedSteps);
+    const scope = yield* McpInvocationContext;
+    if (!scope.thread) return result;
+    const cap = responseCapForDriver(scope.thread.providerDriver);
+    const error = responseTruncation(result, cap);
+    if (!error) return result;
+    if ("evalRunId" in result) {
+      const halted = {
+        status: "error",
+        error,
+        evalRunId: result.evalRunId,
+        operations: result.operations,
+        haltedAt: "haltedAt" in result ? result.haltedAt : "run",
+        completedSteps,
+      } satisfies EvalResult;
+      if (bytesOf(halted) <= cap) return halted;
+      // Preserve the run id and operation handles ahead of the preview.
+      const { details: _details, ...summary } = error;
+      const compact = { ...halted, error: summary };
+      if (bytesOf(compact) <= cap) return compact;
+    }
+    return { status: "error", error } satisfies EvalResult;
   });
 
   return { run };
