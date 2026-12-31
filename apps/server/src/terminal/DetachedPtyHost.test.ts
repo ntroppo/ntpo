@@ -6,11 +6,13 @@ import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as McpProviderSessions from "@ntpo/provider-core/server/McpProviderSessions";
+import type * as PtyAdapter from "@ntpo/shared/PtyAdapter";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import { afterEach } from "vite-plus/test";
 import * as DesktopStopIntentReader from "../desktopStopIntent.ts";
@@ -21,6 +23,7 @@ import {
   startDetachedPtyHostServer,
   type DetachedPtyHostHandle,
   type HostPtyLike,
+  type HostPtySpawner,
 } from "./DetachedPtyHost.ts";
 import { DetachedOutputBuffer } from "./DetachedPtyProtocol.ts";
 import * as TerminalManager from "./Manager.ts";
@@ -331,4 +334,156 @@ it.live(
       yield* Deferred.await(killDelivered);
       assert.equal(fakePty!.killed, true);
     }),
+);
+
+const startHost = (options: { readonly spawner?: HostPtySpawner }) =>
+  Effect.gen(function* () {
+    const { dir, socketPath, recordPath } = makeTempWorkspace();
+    const host = yield* Effect.promise(() =>
+      startDetachedPtyHostServer({
+        socketPath,
+        recordPath,
+        token: NodeCrypto.randomBytes(32).toString("hex"),
+        idleShutdownMs: 0,
+        ...options,
+      }),
+    );
+    activeHandles.push(host);
+    const adapter = yield* makeDetachedPtyAdapter({ recordPath, socketPath });
+    return { dir, host, adapter };
+  });
+
+const spawnNodeScript = Effect.fnUntraced(function* (
+  adapter: PtyAdapter.PtyAdapter["Service"],
+  cwd: string,
+  script: string,
+) {
+  const proc = yield* adapter.spawn({
+    sessionKey: "thread-kill:term-1",
+    shell: process.execPath,
+    args: ["-e", script],
+    cwd,
+    cols: 80,
+    rows: 24,
+    env: { ...process.env },
+  });
+  // A failed assertion must not leave a signal-trapping process behind.
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      if (isAlive(proc.pid)) process.kill(proc.pid, "SIGKILL");
+    }),
+  );
+  const exited = yield* Deferred.make<PtyAdapter.PtyExitEvent>();
+  proc.onExit((event) => Deferred.doneUnsafe(exited, Exit.succeed(event)));
+  const output = yield* Queue.unbounded<string>();
+  proc.onData((chunk) => Queue.offerUnsafe(output, chunk));
+  let seen = "";
+  const awaitOutput = Effect.fnUntraced(function* (marker: string) {
+    while (!seen.includes(marker)) seen += yield* Queue.take(output);
+  });
+  return { proc, exited, awaitOutput };
+});
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+it.live("escalates to SIGKILL when a real process traps SIGHUP and SIGTERM", () =>
+  Effect.gen(function* () {
+    const { dir, host, adapter } = yield* startHost({});
+    const { proc, exited, awaitOutput } = yield* spawnNodeScript(
+      adapter,
+      dir,
+      "process.on('SIGHUP', () => process.stdout.write('GOT_HUP\\n')); process.on('SIGTERM', () => process.stdout.write('GOT_TERM\\n')); process.stdout.write('READY\\n'); setInterval(() => {}, 1000);",
+    );
+    yield* awaitOutput("READY");
+
+    proc.kill("SIGHUP");
+    yield* awaitOutput("GOT_HUP");
+    proc.kill("SIGTERM");
+    yield* awaitOutput("GOT_TERM");
+    assert.isTrue(isAlive(proc.pid));
+    assert.isFalse(yield* Deferred.isDone(exited));
+
+    proc.kill("SIGKILL");
+    assert.equal((yield* Deferred.await(exited)).signal, 9);
+    assert.isFalse(isAlive(proc.pid));
+    assert.equal(host.sessionCount(), 0);
+  }).pipe(Effect.scoped),
+);
+
+it.live("delivers the exit of a real process that honours SIGTERM", () =>
+  Effect.gen(function* () {
+    const { dir, host, adapter } = yield* startHost({});
+    const { proc, exited, awaitOutput } = yield* spawnNodeScript(
+      adapter,
+      dir,
+      "process.stdout.write('READY\\n'); setInterval(() => {}, 1000);",
+    );
+    yield* awaitOutput("READY");
+
+    proc.kill("SIGTERM");
+    assert.equal((yield* Deferred.await(exited)).signal, 15);
+    assert.isFalse(isAlive(proc.pid));
+    assert.equal(host.sessionCount(), 0);
+  }).pipe(Effect.scoped),
+);
+
+it.live("drops a killed session instead of retaining it when no client is attached", () =>
+  Effect.gen(function* () {
+    const pty = new FakeHostPty(7100);
+    const { dir, host, adapter } = yield* startHost({ spawner: () => pty });
+    const proc = yield* adapter.spawn({
+      sessionKey: "thread-gone:term-1",
+      shell: "/bin/sh",
+      cwd: dir,
+      cols: 80,
+      rows: 24,
+      env: {},
+    });
+    proc.kill("SIGTERM");
+    proc.detach?.();
+    // The RPC reply proves the host has handled the earlier kill and detach frames.
+    yield* adapter.reattach!("nonexistent");
+    assert.equal(pty.killSignal, "SIGTERM");
+    assert.equal(host.sessionCount(), 1);
+
+    pty.emitExit(0, 15);
+    assert.equal(host.sessionCount(), 0);
+  }),
+);
+
+it.live("a reopened terminal gets a new PTY that the old handle's escalation cannot kill", () =>
+  Effect.gen(function* () {
+    const ptys: FakeHostPty[] = [];
+    const { dir, adapter } = yield* startHost({
+      spawner: () => {
+        const pty = new FakeHostPty(8100 + ptys.length);
+        ptys.push(pty);
+        return pty;
+      },
+    });
+    const input = {
+      sessionKey: "thread-reopen:term-1",
+      shell: "/bin/sh",
+      cwd: dir,
+      cols: 80,
+      rows: 24,
+      env: {},
+    };
+    const first = yield* adapter.spawn(input);
+    first.kill("SIGTERM");
+    assert.isTrue(Option.isNone(yield* adapter.reattach!(input.sessionKey)));
+
+    const second = yield* adapter.spawn(input);
+    first.kill("SIGKILL");
+    yield* adapter.reattach!("nonexistent");
+    assert.equal(second.pid, 8101);
+    assert.isFalse(ptys[1]!.killed);
+  }),
 );

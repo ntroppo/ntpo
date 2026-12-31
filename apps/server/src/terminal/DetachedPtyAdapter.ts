@@ -120,8 +120,9 @@ class DetachedPtyProcess implements PtyAdapter.PtyProcess {
   }
 
   kill(signal?: string): void {
-    if (this.detached) return;
-    this.client.unregisterProcess(this.sessionKey, this);
+    if (this.detached || this.exitEvent) return;
+    // Kill frames address a session key, so a replaced handle would signal its successor.
+    if (!this.client.ownsSession(this.sessionKey, this)) return;
     this.client.send({
       type: "kill",
       sessionKey: this.sessionKey,
@@ -184,6 +185,10 @@ class DetachedHostConnection {
 
   registerProcess(sessionKey: string, proc: DetachedPtyProcess): void {
     this.processes.set(sessionKey, proc);
+  }
+
+  ownsSession(sessionKey: string, proc: DetachedPtyProcess): boolean {
+    return this.processes.get(sessionKey) === proc;
   }
 
   unregisterProcess(sessionKey: string, proc: DetachedPtyProcess): void {

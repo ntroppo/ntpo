@@ -70,6 +70,7 @@ interface ManagedSession {
   attachedClient: NodeNet.Socket | null;
   readonly missedBuffer: DetachedOutputBuffer;
   exitEvent: DetachedPtyExitEvent | null;
+  killRequested: boolean;
   retentionTimer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -267,6 +268,7 @@ export async function startDetachedPtyHostServer(
             attachedClient: socket,
             missedBuffer: new DetachedOutputBuffer(missedOutputMaxBytes),
             exitEvent: null,
+            killRequested: false,
             retentionTimer: null,
           };
           const dataDisp = pty.onData((chunk) => {
@@ -308,6 +310,11 @@ export async function startDetachedPtyHostServer(
               return;
             }
             session.attachedClient = null;
+            if (session.killRequested) {
+              sessions.delete(session.sessionKey);
+              scheduleIdleCheck();
+              return;
+            }
             // Retain exit code and missed tail while detached so a restarted server observes it.
             session.retentionTimer = setTimeout(() => {
               if (sessions.get(session.sessionKey) === session) {
@@ -339,7 +346,8 @@ export async function startDetachedPtyHostServer(
       }
       case "attach": {
         const session = sessions.get(message.sessionKey);
-        if (!session) {
+        // A killed session lingers until its PTY exits; reopening must start a new shell.
+        if (!session || session.killRequested) {
           safeWriteFrame(socket, {
             type: "reply",
             requestId: message.requestId,
@@ -419,9 +427,18 @@ export async function startDetachedPtyHostServer(
       }
       case "kill": {
         const session = sessions.get(message.sessionKey);
-        if (session) {
-          killManagedSession(session, message.signal);
+        if (!session) return;
+        if (session.pty === null) {
+          disposeSessionHandles(session);
+          sessions.delete(session.sessionKey);
+          scheduleIdleCheck();
+          return;
         }
+        // Keep the session until onExit so escalated signals reach the same PTY.
+        session.killRequested = true;
+        try {
+          session.pty.kill(message.signal);
+        } catch {}
         return;
       }
       case "list": {
