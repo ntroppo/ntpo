@@ -14,8 +14,6 @@ import { SIDEBAR_DRAG_DISTANCE, SidebarPointerSensor } from "../Sidebar.pointer"
 /**
  * Dragging a sidebar thread row past the left or right edge of its list hands the thread to a
  * composer as context (see chat/threadContextDrag.ts). Both sidebar views share this path.
- * Whether a row may drag out is independent of whether it may sort: Priority rows, rows on
- * servers without ordering support, and Projects view rows never sort but still drag out.
  */
 
 const LIST_ATTRIBUTE = "data-thread-context-drag-list";
@@ -56,21 +54,13 @@ function isOutsideList(list: Element | null, point: { x: number; y: number }): b
  * options: each returns true while the pointer is outside the list, which claims the position
  * from any sort gesture. `begin` names the dragged row once the gesture starts; `end` clears it.
  */
-export function useThreadContextDrag(
-  options: { readonly onContextDragChange?: (contextDrag: boolean) => void } = {},
-) {
+export function useThreadContextDrag() {
   const subjectRef = useRef<ThreadContextDragSubject | null>(null);
-  const contextDragRef = useRef(false);
   const scrollRef = useRef<{ viewport: Element; top: number } | null>(null);
-  const onContextDragChangeRef = useRef(options.onContextDragChange);
-  useLayoutEffect(() => {
-    onContextDragChangeRef.current = options.onContextDragChange;
-  }, [options.onContextDragChange]);
   const begin = (subject: ThreadContextDragSubject) => {
     subjectRef.current = subject;
     const viewport = subject.list?.closest('[data-slot="scroll-area-viewport"]');
     scrollRef.current = viewport ? { viewport, top: viewport.scrollTop } : null;
-    contextDragRef.current = false;
   };
   const restoreScroll = () => {
     const scroll = scrollRef.current;
@@ -80,10 +70,6 @@ export function useThreadContextDrag(
     const subject = subjectRef.current;
     const contextDrag =
       subject !== null && (subject.unrestricted || isOutsideList(subject.list, point));
-    if (contextDragRef.current !== contextDrag) {
-      contextDragRef.current = contextDrag;
-      onContextDragChangeRef.current?.(contextDrag);
-    }
     if (subject === null || !contextDrag) {
       endThreadContextDrag();
       return false;
@@ -107,7 +93,6 @@ export function useThreadContextDrag(
   const end = () => {
     subjectRef.current = null;
     scrollRef.current = null;
-    contextDragRef.current = false;
     endThreadContextDrag();
   };
   return { begin, move, drop, end };

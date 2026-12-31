@@ -131,6 +131,8 @@ async function mount(scope: readonly string[] = []) {
             scope={scope}
             onScope={onScope}
             onAdd={() => {}}
+            conversations={new Map()}
+            renderConversations={() => null}
           />
         </SidebarProvider>
         <ConfirmDialogHost />

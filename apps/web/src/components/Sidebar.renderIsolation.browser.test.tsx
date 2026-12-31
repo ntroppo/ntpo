@@ -16,13 +16,13 @@ import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./sidebar/threadJumpHints";
-import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
+import { SidebarConversationRow } from "./sidebar/SidebarConversationRow";
 import { SidebarProvider } from "./ui/sidebar";
 
 vi.mock("../state/entities", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
-vi.mock("./sidebar/SidebarThreadRow", { spy: true });
+vi.mock("./sidebar/SidebarConversationRow", { spy: true });
 vi.mock(import("../state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
   const { compileResolvedKeybindingsConfig } = await import("@ntpo/shared/keybindings");
@@ -112,7 +112,7 @@ describe("sidebar render isolation", () => {
       expect(appAtomRegistry.get(environmentCatalog.networkStatusValueAtom)).not.toBe("unknown");
     });
     await act(() => undefined);
-    const rowRenders = () => vi.mocked(SortableThreadRow).mock.calls.length;
+    const rowRenders = () => vi.mocked(SidebarConversationRow).mock.calls.length;
     expect(rowRenders()).toBeGreaterThanOrEqual(threads.length);
 
     using _timers = fakeTimers();
@@ -130,7 +130,7 @@ describe("sidebar render isolation", () => {
 
     const jumpLabelsSince = (start: number) =>
       vi
-        .mocked(SortableThreadRow)
+        .mocked(SidebarConversationRow)
         .mock.calls.slice(start)
         .map(([props]) => props.jumpLabel)
         .filter((label) => label !== null);

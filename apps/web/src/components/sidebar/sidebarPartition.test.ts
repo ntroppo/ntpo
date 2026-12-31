@@ -8,26 +8,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadFixture } from "../../test-fixtures";
 import type { Thread } from "../../types";
-import { withBotSearchCandidates } from "./botVisibility";
 import { partitionSidebarThreads } from "./sidebarPartition";
-import { resolveNestedRowVariant } from "./settledLaunchShelf";
-
-describe("nested thread row variants", () => {
-  it("keeps settled children as cards under card parents", () => {
-    expect(resolveNestedRowVariant("settled", "card")).toBe("card");
-    expect(resolveNestedRowVariant("settled", "slim")).toBe("slim");
-    expect(resolveNestedRowVariant("settled")).toBe("slim");
-  });
-
-  it("preserves the existing variants for other sections", () => {
-    for (const section of ["priority", "pinned", "active"] as const) {
-      expect(resolveNestedRowVariant(section, "slim")).toBe("card");
-    }
-    for (const section of ["snoozed", "working"] as const) {
-      expect(resolveNestedRowVariant(section, "card")).toBe("slim");
-    }
-  });
-});
 
 const local = EnvironmentId.make("environment-local");
 
@@ -60,17 +41,11 @@ function row(
 
 const keyOf = (id: string) => scopedThreadKey(scopeThreadRef(local, ThreadId.make(id)));
 
-function partition(
-  threads: readonly Thread[],
-  hiddenBotThreadKeys: ReadonlySet<string>,
-  connectedEnvironmentIds: readonly EnvironmentId[] = [local],
-) {
+function partition(threads: readonly Thread[], hiddenBotThreadKeys: ReadonlySet<string>) {
   return partitionSidebarThreads({
     threads,
     scopedProjectKeys: null,
     serverConfigs: new Map(),
-    connectedEnvironmentIds,
-    optimisticDrop: null,
     workingShelfEnabled: false,
     clockKey: "",
     globalAgentRef: null,
@@ -78,9 +53,8 @@ function partition(
     attentionByOwnerKey: new Map(),
     openSubagentOwnerKey: undefined,
     localLastVisitedAtByKey: {},
-    priorityHolds: new Map(),
+    attentionHolds: new Map(),
     acknowledgedWakes: new Set(),
-    priorityReleases: new Set(),
     hiddenBotThreadKeys,
   });
 }
@@ -116,7 +90,7 @@ describe("partitionSidebarThreads with NTPO Bot threads", () => {
     expect(rowIds(result)).toEqual(["bot-coding"]);
   });
 
-  it("regression GB-W-01: hides a member bot and a listed chore until bot threads are shown, and search finds them", () => {
+  it("regression GB-W-01: hides a member bot and a listed chore until bot threads are shown", () => {
     const member = row("channel-member-bot:member");
     const chore = row("channel-child-work:chore", {
       by: session.id,
@@ -145,17 +119,8 @@ describe("partitionSidebarThreads with NTPO Bot threads", () => {
     const shown = partition(all, new Set());
     expect(rowIds(shown)).toEqual(expect.arrayContaining(["channel-member-bot:member"]));
     expect(shown.launchFold.parentKeyByKey.get(keyOf(chore.id))).toBe(keyOf(session.id));
-    const searchable = withBotSearchCandidates(
-      hiddenResult.visibleThreads,
-      all,
-      observation,
-      null,
-    ).map((thread) => String(thread.id));
-    expect(searchable).toEqual(
-      expect.arrayContaining(["channel-member-bot:member", "channel-child-work:chore"]),
-    );
   });
-  it("hides a chore on another machine only there, by its own record, shows it when asked, and search finds it", () => {
+  it("hides a chore on another machine only there, by its own record and shows it when asked", () => {
     const box = EnvironmentId.make("environment-box");
     const worker = ThreadId.make("channel-worker:task-a");
     const remoteBase = makeThreadFixture({
@@ -186,16 +151,12 @@ describe("partitionSidebarThreads with NTPO Bot threads", () => {
     const observation = ntpoBotObservationThreadKeys({ threads: all, listedWork: [] });
     expect(observation.has(remoteKey)).toBe(true);
     expect(observation.has(keyOf("restart-3774"))).toBe(false);
-    const connected = [local, box];
-    const hiddenResult = partition(all, observation, connected);
+    const hiddenResult = partition(all, observation);
     expect(
       hiddenResult.visibleThreads.map((thread) => thread.environmentId + ":" + thread.id),
     ).toEqual(expect.not.arrayContaining([box + ":restart-3774"]));
     expect(hiddenResult.visibleThreads.some((thread) => thread === twin)).toBe(true);
-    expect(partition(all, new Set(), connected).visibleThreads).toContain(remoteChore);
-    expect(withBotSearchCandidates(hiddenResult.visibleThreads, all, observation, null)).toContain(
-      remoteChore,
-    );
+    expect(partition(all, new Set()).visibleThreads).toContain(remoteChore);
   });
 });
 

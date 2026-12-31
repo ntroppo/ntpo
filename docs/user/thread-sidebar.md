@@ -67,19 +67,27 @@ and worktree while you stay in the new thread composer. This requires a Git proj
 
 ## Pin and reorder threads
 
-Pin a thread from its menu to keep it above your active work.
-In Projects view, drag a thread onto the composer to mention it; threads cannot be
-reordered within the project list.
+Pin a thread from its menu to keep it above the other threads in its project. On web and
+desktop, drag a thread onto the composer to mention it.
 
 On web and desktop, [Bots](./ntpo-bot.md#bots) and your projects share the sidebar.
 Expand a computer to see its bots. The bot list scrolls separately, so opening a bot leaves
 your projects and threads available. Use a task’s menu to pin it, mark it done, or mark it read.
 
-In Activity, select a project under **Projects & studies** to filter its conversations.
-Select it again to show all conversations. The study below a project opens its latest report.
-The plus beside a project opens a new question on Home with that project selected and keeps
-any unsent question. **Refresh studies** checks the latest status without starting work.
-In Projects view, **Studies** appears above the existing project tree.
+### Find threads under their project
+
+On web and desktop, select a project in the sidebar to list its threads right below it, and
+select it again to fold them. The project of the thread you open unfolds by itself. Threads
+waiting for you come first, then pinned, unfinished and snoozed ones; finished threads are dimmed
+at the end. Three finished threads show at first, and **Show more finished** lists older ones.
+
+A folded project still shows a spinner while a thread there works, a blue dot for an unread
+reply, and **Your turn** with a number for threads waiting on your approval or answer.
+
+To see one project only, use the folder button above the list or right-click the project and
+choose to filter to it. The plus beside a project opens a new question on Home with that project
+selected and keeps any unsent question. An open project also lists its studies, which open their
+latest report. **Refresh studies** checks the latest status without starting work.
 
 The thread list leaves out what the bots run for themselves: each bot's conversation, a task's
 worker, and threads a bot starts outside a worktree, such as stopping a server, on this machine
@@ -116,43 +124,19 @@ scroll position instead of following the thread to its new place in the list.
 
 Pinning does not prevent automatic settlement. Settling a thread removes its pin.
 
-On web and desktop, drag a thread between sections to change its state. Drag a thread up into
-the pinned section to pin it at the spot you drop it; drag a pinned thread down into the active
-list to unpin it. Dragging a thread onto the **Settled** header settles it, and dragging a settled
-thread into the active list un-settles it. A snoozed thread can be dragged out of the snoozed
-shelf, which wakes it, but threads cannot be dragged into the shelf because snoozing needs a wake
-time. Dragging a pinned thread out of the pinned section does not ask for unpin confirmation.
-Threads in **Priority** cannot be dragged or used as drop targets.
-Pinned and active boundary labels appear only while dragging, without moving the rows. The
-other rows slide aside to show where the thread will land. When you cross into another section,
-the dragged thread shows the action the drop performs, with its icon: **Pin**, **Unpin**,
-**Settle**, **Un-settle**, or **Wake**. Its status and hover actions hide during the drag. A pinned
-thread keeps its pin only while it stays in the pinned section; once it leaves, the badge takes
-over. Reordering within the same section shows no badge. When there are no pins, drag to the top
-edge to pin a thread. Section labels stay readable for the whole drag, and the section the
-thread is over takes the accent color. Section labels also
-identify empty sections and a collapsed settled shelf.
-
-Drag within the pinned or active section to change its order. Other rows slide aside to show the
-spot where the thread will land. Drops into either section keep the position you choose. On
-mobile, open a thread's menu and choose **Arrange threads**. Drag a handle within or between
+On mobile, open a thread's menu and choose **Arrange threads**. Drag a handle within or between
 **Pinned** and **Active** to reorder, pin, or unpin. Drop onto the **Settled** divider to
 settle a thread. The dragged card shows the action before you release it. Expand **Snoozed**
 or **Settled** to drag a parked thread back into either live section. Each drop saves; close the sheet to return to the thread list.
 **Move up** and **Move down** are also available in the thread menu. The server
 saves the order, so it survives a refresh and appears on your other connected devices.
 
-On web and desktop, the list also animates section changes made with thread actions such as
-**Pin**, **Settle**, and **Snooze**. These transitions respect your system's reduced-motion
-preference. While dragging, rows follow the insertion gap without replaying a second transition
-after the drop.
-
 New threads appear above the active threads you have arranged. Settling clears a thread's active
 position, so using **Un-settle** returns it to the top. Pinning and snoozing preserve its active
-position until you move it again. Thread activity does not change the order. The settled shelf
-continues to use settlement time.
+position until you move it again. Thread activity does not change the order. Settled threads
+stay in the order they were settled.
 
-If dragging is unavailable for one environment, update the ntpo server running in that
+If reordering is unavailable for one environment, update the ntpo server running in that
 environment. Pinned and active reordering require server support. Threads from older servers keep
 their default order until the server is updated.
 
@@ -169,37 +153,19 @@ rename a thread, regenerate its title, or link and unlink a pull request. These 
 appear on web, desktop, and mobile without requiring the originating browser to remain
 open.
 
-### Follow Priority in Activity
+### See what needs you
 
-On web and desktop, the sidebar opens in **Activity**, with **Priority** at the top. Choose
-the bell to switch between Activity and **Projects**; the sidebar remembers your choice on that
-device. Priority holds threads
-with work in progress, pending approvals or answers, unread completions, or an unacknowledged
-return from snooze. A delegated task needing approval or an answer brings its parent here too,
-and the parent row shows **Approval** or **Input**.
-Pinned and settled threads can appear in Priority; when they no longer need attention, they
-return to their previous section.
-Within each group (requests, work in progress, unread), the thread you last sent a message to
-comes first, so an older thread you just prompted moves above newer ones.
+A thread needs attention while it works, waits for an approval or an answer, or holds a reply or
+an ended snooze you have not seen. The activity bell counts these threads. On web and desktop the
+thread stays under its project, and a delegated task needing approval or an answer marks its
+parent thread **Your turn**. **Mark all as read** above the project list acknowledges unread
+replies and ended snoozes on connections you can change.
 
-A thread you read stays in Priority while you keep Activity open, so rows do not move while you
-work through them. Switch away from Activity and back to move read threads out. Settling a thread
-clears an unacknowledged wake and moves the row right away. Unsettling moves it right away too.
-An archived thread stays in the list while a delegated task still needs an approval or an answer,
-and the parent row shows that request.
-
-Choose **Mark all as read** from Priority's menu to acknowledge unread completions and
-unacknowledged wakes on connections you can change. Those rows leave Priority. Work in progress
-and pending requests stay. The activity bell shows the same count as Priority.
-
-When Priority holds threads you already read, or unread completions and wakes on connections you
-can change, **Clear read threads** appears beside its menu. It marks those unread threads read and
-moves all of them out of Priority at once. Work in progress, pending requests, and unread threads
-on connections you cannot change stay. Nothing is archived or deleted.
-
-On mobile, **Priority** leads the thread list on the home screen and in the iPad sidebar, and holds
-the same threads. A thread you read stays there while the list is open; choose **Clear read
-threads** or **Mark all as read** from the menu beside **Priority** to move read threads out.
+On mobile, **Priority** leads the thread list on the home screen and in the iPad sidebar and holds
+the threads that need attention. A thread you read stays there while the list is open; choose
+**Clear read threads** or **Mark all as read** from the menu beside **Priority** to move read
+threads out. Work in progress, pending requests, and unread threads on connections you cannot
+change stay. Nothing is archived or deleted.
 
 ### Answer waiting decisions
 
@@ -207,8 +173,7 @@ The **Decisions** rail icon appears when a request needs your answer or the inbo
 Open **Decisions** at the top of the thread sidebar, or search for it in the command palette,
 to answer agent questions, approve or reject tool requests, and choose an option for decisions
 agents asked for, from every connected environment. Requests from subagent threads and launched
-threads are included, with the agent that started them; archived threads are not. Threads keep
-their place in Priority.
+threads are included, with the agent that started them; archived threads are not.
 
 A question or decision from a thread another agent started goes to that agent first. While it is
 working on it, Decisions lists the request as being handled and does not count it as waiting on
@@ -342,10 +307,10 @@ stay reachable from the command palette or Settings.
 
 ### Working threads
 
-Threads that are working or waiting on work they will resume from sit in **Priority**, with a
-spinner on their row. With **Working section** on, in **Settings → Beta** on web and desktop or
-**Settings → Threads** on mobile, the active list is ordered by when each thread last came back to
-you, so you cannot drag or move threads within it. Your saved order returns when you turn it off.
+Threads that are working or waiting on work they will resume from show a spinner on their row.
+On mobile, with **Working section** on in **Settings → Threads**, the active list is ordered by
+when each thread last came back to you, so you cannot move threads within it. Your saved order
+returns when you turn it off.
 
 ## Settle finished work
 
@@ -367,8 +332,8 @@ closes when the command succeeds and stays open when it fails.
 A task an agent delegated skips it while any other thread uses the same checkout.
 
 On web and desktop, press a thread's **Settle** button and drag up or down to
-settle every thread in that section between it and the one you release on.
-The **Un-settle** and **Wake** buttons work the same way in their sections.
+settle every unfinished thread between it and the one you release on.
+The **Un-settle** and **Wake** buttons work the same way on finished and snoozed threads.
 Press `Escape` while dragging to cancel.
 
 By default, environments settle inactive threads after seven days and settle
@@ -388,7 +353,7 @@ resumed after it closed. Your own messages count as resuming, and so does a
 message an agent sends with `ntpo_thread_send` or `ntpo thread send`. A turn that finished
 background work or a pull request watch starts on its own does not.
 
-To keep one thread out of the settled shelf no matter how long it sits idle, open its menu,
+To keep one thread from settling no matter how long it sits idle, open its menu,
 choose **Auto-settle behavior**, and pick **Never**. The current option is checked. Pick
 **Follow settings** to return to the rules below. While those rules are off, a thread on
 **Follow settings** does not settle automatically either. Manual settle, snooze, and archive
@@ -465,8 +430,7 @@ it, or choose **Promote to thread** from its menu to make it a regular thread. W
 is open, it shows beneath the thread that started it until you navigate away.
 
 A subagent delegated to another machine folds under the thread that delegated it, like a
-launched thread (see below), but only its approvals and questions raise that thread. It enters
-**Priority** on its own only while it waits for you. When this app is not connected to the
+launched thread (see below), but only its approvals and questions mark that thread. When this app is not connected to the
 delegating machine, it keeps an ordinary row in the list. In the delegating thread, its row
 opens it once this app is connected to the machine it runs on.
 
@@ -492,9 +456,9 @@ Approvals always wait for you.
 On web and desktop, threads an agent launched (with thread launch, create threads, or an SSH
 launch) fold under the thread that launched them, as one line such as **8 threads · 5 running**.
 Choose it to list them as ordinary rows; the sidebar remembers that per thread, and opening a
-launched thread expands its group. While the group is folded, a launched thread that is working
-keeps its launcher in **Priority**, and one waiting for an approval or an answer shows on the
-launcher row. The group counts once in Priority and on the activity bell. A launched thread you
+launched thread expands its group. While the group is folded, its launcher shows a
+launched thread that is working or waiting for an approval or an answer. The group counts once
+on the activity bell. A launched thread you
 pinned, one whose launcher is archived, deleted, or on a machine this app is not connected to,
 one still working under a snoozed launcher, and finished work you have not settled under a settled
 launcher keep their own rows. Search lists launched threads

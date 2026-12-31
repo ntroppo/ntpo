@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadFixture } from "../../test-fixtures";
 import type { Thread } from "../../types";
-import { withBotSearchCandidates, withoutBotThreads } from "./botVisibility";
+import { withoutBotThreads } from "./botVisibility";
 
 const local = EnvironmentId.make("environment-local");
 const remote = EnvironmentId.make("environment-remote");
@@ -45,14 +45,5 @@ describe("NTPO Bot threads in the sidebar", () => {
       "environment-remote/observer",
     ]);
     expect(withoutBotThreads(threads, new Set())).toBe(threads);
-  });
-
-  it("lets search find hidden bot threads, subagents included, once and in scope", () => {
-    const scope = new Set([`${local}:${project}`]);
-    expect(ids(withBotSearchCandidates([user, session], threads, observation, scope))).toEqual([
-      "environment-local/user-thread",
-      "environment-local/ntpo-bot-session:conversation",
-      "environment-local/observer",
-    ]);
   });
 });

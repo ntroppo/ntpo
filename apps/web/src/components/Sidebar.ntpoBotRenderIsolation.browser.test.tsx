@@ -15,13 +15,13 @@ import { useProjects, useQuietThreadShells } from "../state/entities";
 import { environmentPresentations } from "../state/presentation";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
-import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
+import { SidebarConversationRow } from "./sidebar/SidebarConversationRow";
 import { SidebarProvider } from "./ui/sidebar";
 
 vi.mock("../state/entities", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
-vi.mock("./sidebar/SidebarThreadRow", { spy: true });
+vi.mock("./sidebar/SidebarConversationRow", { spy: true });
 // The machines' presentations as the test sets them, like connection updates arriving.
 vi.mock(import("../state/presentation"), async (original) => {
   const { Atom } = await import("effect/reactivity");
@@ -125,7 +125,7 @@ it("does not re-render thread rows when another machine's connection moves a ste
   });
   const presentations = environmentPresentations.presentationsAtom as never;
   await act(() => appAtomRegistry.set(presentations, connectingRemote()));
-  const rowRenders = () => vi.mocked(SortableThreadRow).mock.calls.length;
+  const rowRenders = () => vi.mocked(SidebarConversationRow).mock.calls.length;
   expect(rowRenders()).toBeGreaterThanOrEqual(threads.length);
 
   const before = rowRenders();

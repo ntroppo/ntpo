@@ -10,7 +10,7 @@ function mountList(container: HTMLElement, names: readonly string[]) {
   const rows = new Map<string, HTMLLIElement>();
   const add = (name: string) => {
     const row = document.createElement("li");
-    row.dataset.threadItem = name;
+    row.dataset.sidebarRow = name;
     row.style.height = "40px";
     const button = document.createElement("button");
     button.textContent = name;
@@ -21,7 +21,12 @@ function mountList(container: HTMLElement, names: readonly string[]) {
   };
   for (const name of names) add(name);
   container.append(list);
-  const guard = createSidebarShiftGuard(list);
+  const shiftGuard = createSidebarShiftGuard(list);
+  let commits = 0;
+  const guard = {
+    update: () => shiftGuard.update(String((commits += 1))),
+    dispose: shiftGuard.dispose,
+  };
   return {
     element: list,
     pressed,
@@ -221,5 +226,24 @@ describe("sidebar shift guard", () => {
     clock.advance(500);
     await userEvent.click(list.button("B"));
     expect(list.pressed).toEqual(["B"]);
+  });
+
+  it("drops a press on a row nested in another group that slid without a new row order", async () => {
+    await using screen = await render(null);
+    using list = mountList(screen.container, ["A", "B"]);
+    using _clock = manualClock();
+    const group = document.createElement("div");
+    list.element.prepend(group);
+    const notice = document.createElement("div");
+    notice.style.height = "0px";
+    group.append(notice, list.button("A").closest("li")!);
+
+    // Something other than a listed row grew above it, so only the list's size tells.
+    notice.style.height = "40px";
+    await vi.waitFor(async () => {
+      list.pressed.length = 0;
+      await userEvent.click(list.button("A"));
+      expect(list.pressed).toEqual([]);
+    });
   });
 });

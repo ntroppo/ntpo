@@ -1,8 +1,5 @@
 import { scopeThreadRef, scopedThreadKey } from "@ntpo/client-runtime/environment";
-import { type EnvironmentId, isSideChatThread, type ThreadId } from "@ntpo/contracts";
-
-import type { SidebarThreadSummary } from "../../types";
-import { isInSidebarProjectScope, type SidebarProjectScopeInput } from "./projectScope";
+import { type EnvironmentId, type ThreadId } from "@ntpo/contracts";
 
 type Keyed = { readonly environmentId: EnvironmentId; readonly id: ThreadId };
 
@@ -14,32 +11,4 @@ export function withoutBotThreads<T extends Keyed>(
   hidden: ReadonlySet<string>,
 ): readonly T[] {
   return hidden.size === 0 ? threads : threads.filter((thread) => !hidden.has(keyOf(thread)));
-}
-
-/**
- * Search still reaches ntpo bot's observation threads, subagents included, in the same project
- * scope as the list. Other subagents stay out of search as before.
- */
-export function withBotSearchCandidates<
-  T extends Keyed &
-    SidebarProjectScopeInput &
-    Pick<SidebarThreadSummary, "archivedAt" | "sideChatOf"> & { readonly deletedAt?: unknown },
->(
-  listed: readonly T[],
-  threads: readonly T[],
-  observation: ReadonlySet<string>,
-  scopedProjectKeys: ReadonlySet<string> | null,
-): readonly T[] {
-  if (observation.size === 0) return listed;
-  const listedKeys = new Set(listed.map(keyOf));
-  const extra = threads.filter(
-    (thread) =>
-      observation.has(keyOf(thread)) &&
-      !listedKeys.has(keyOf(thread)) &&
-      thread.deletedAt == null &&
-      thread.archivedAt === null &&
-      !isSideChatThread(thread) &&
-      isInSidebarProjectScope(thread, scopedProjectKeys),
-  );
-  return extra.length === 0 ? listed : [...listed, ...extra];
 }

@@ -17,7 +17,11 @@ import { researchLocaleScope } from "~/research/harness.testkit";
 import { ResearchHome } from "~/research/home/ResearchHome";
 import { SidebarProvider } from "../ui/sidebar";
 import { SidebarResearchProjects } from "./SidebarResearchProjects";
+import { conversationsOpenKey } from "./projectConversations";
+import { useUiStateStore } from "~/uiStateStore";
 import "~/index.css";
+
+const noConversations = { conversations: new Map(), renderConversations: () => null };
 
 const state = vi.hoisted(() => ({
   noProjects: false,
@@ -75,7 +79,13 @@ vi.mock("~/hooks/useScratchProject", () => ({
   useScratchProject: () => ({ scratchEnvironmentId: () => "local" }),
 }));
 const groups = projects.map((project) => ({ projectKey: project.id, memberProjects: [project] }));
+const setOpen = (open: boolean) =>
+  useUiStateStore.getState().setProjectExpanded(
+    projects.map((p) => conversationsOpenKey(`${p.environmentId}:${p.id}`)),
+    open,
+  );
 function setup() {
+  setOpen(true);
   state.alert.mockClear();
   state.enabled.mockReset().mockReturnValue(false);
   state.read.mockReset().mockImplementation(async ({ projectId }: { projectId: string }) => {
@@ -113,7 +123,7 @@ function setup() {
     };
   });
 }
-it("shows project studies, filters conversations and opens the report on its own machine", async () => {
+it("shows project studies without filtering the list and opens the report on its own machine", async () => {
   using _locale = researchLocaleScope("ko");
   setup();
   const scope = vi.fn();
@@ -121,7 +131,13 @@ it("shows project studies, filters conversations and opens the report on its own
     component: () => (
       <SidebarProvider>
         <aside className="w-80 bg-sidebar text-sidebar-foreground">
-          <SidebarResearchProjects groups={groups} scope={[]} onScope={scope} onAdd={() => {}} />
+          <SidebarResearchProjects
+            {...noConversations}
+            groups={groups}
+            scope={[]}
+            onScope={scope}
+            onAdd={() => {}}
+          />
         </aside>
       </SidebarProvider>
     ),
@@ -140,8 +156,14 @@ it("shows project studies, filters conversations and opens the report on its own
   await expect.element(page.getByText("결과 검토 · 분류 정확도 · 연구실 PC")).toBeVisible();
   await expect.element(screen.getByRole("button", { name: /알림 횟수.*계획 승인/ })).toBeVisible();
   await expect.element(screen.getByText("gpu-02")).toBeVisible();
-  await screen.getByRole("button", { name: /응답 시간.*gpu-02/ }).click();
-  expect(scope).toHaveBeenCalledWith(["p1"]);
+  const project = screen.getByRole("button", { name: /응답 시간.*gpu-02/ });
+  await project.click();
+  await expect.element(project).toHaveAttribute("aria-expanded", "false");
+  await expect
+    .element(screen.getByText("캐시를 사용하면", { exact: false }))
+    .not.toBeInTheDocument();
+  await project.click();
+  expect(scope).not.toHaveBeenCalled();
   const task = screen.getByRole("button", { name: /캐시를 사용하면/ });
   await task.click();
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/gpu/tp1"));
@@ -162,7 +184,13 @@ it("keeps a scratch question local when switching to a project on another machin
   setup();
   await using screen = await render(
     <SidebarProvider>
-      <SidebarResearchProjects groups={groups} scope={[]} onScope={() => {}} onAdd={() => {}} />
+      <SidebarResearchProjects
+        {...noConversations}
+        groups={groups}
+        scope={[]}
+        onScope={() => {}}
+        onAdd={() => {}}
+      />
       <ResearchHome onDefaultChat={() => {}} />
     </SidebarProvider>,
   );
@@ -190,7 +218,13 @@ it("keeps research on when a new study starts from the sidebar twice", async () 
   setup();
   await using screen = await render(
     <SidebarProvider>
-      <SidebarResearchProjects groups={groups} scope={[]} onScope={() => {}} onAdd={() => {}} />
+      <SidebarResearchProjects
+        {...noConversations}
+        groups={groups}
+        scope={[]}
+        onScope={() => {}}
+        onAdd={() => {}}
+      />
       <ResearchHome onDefaultChat={() => {}} />
     </SidebarProvider>,
   );
@@ -207,13 +241,84 @@ it("keeps research on when a new study starts from the sidebar twice", async () 
   }
 });
 
+it("says on a folded project what its conversations and tasks ask for", async () => {
+  using _locale = researchLocaleScope("ko");
+  setup();
+  setOpen(false);
+  const asking = { rows: [], shownSettled: 0, yours: 1, working: true, unread: true };
+  const conversations = new Map([["local:p0", asking]]);
+  await using screen = await render(
+    <SidebarProvider>
+      <SidebarResearchProjects
+        groups={groups}
+        scope={[]}
+        onScope={() => {}}
+        onAdd={() => {}}
+        conversations={conversations}
+        renderConversations={(project) => <p>{project.title} 대화 목록</p>}
+      />
+    </SidebarProvider>,
+  );
+  // One conversation and one result review wait on the user.
+  const row = screen.getByRole("button", { name: /분류 정확도.*Working.*Your turn 2/ });
+  await expect.element(row).toHaveAttribute("aria-expanded", "false");
+  await expect.element(screen.getByText("분류 정확도 대화 목록")).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: /응답 시간.*Working/ })).toBeVisible();
+  await row.click();
+  await expect.element(screen.getByText("분류 정확도 대화 목록")).toBeVisible();
+  await expect.element(screen.getByText(/Your turn 2/)).not.toBeInTheDocument();
+});
+
+it("lists only the filtered projects, and an archived one only for unfinished conversations", async () => {
+  using _locale = researchLocaleScope("ko");
+  setup();
+  const archived: { title: string; archivedAt?: string } = projects[3]!;
+  archived.archivedAt = "2026-01-02T00:00:00.000Z";
+  using _archived = { [Symbol.dispose]: () => void delete archived.archivedAt };
+  const held = (rows: number, shownSettled: number) => ({
+    rows: Array.from({ length: rows }) as never[],
+    shownSettled,
+    yours: 0,
+    working: false,
+    unread: false,
+  });
+  const list = (scope: readonly string[], conversations: ReturnType<typeof held>) => (
+    <SidebarProvider>
+      <SidebarResearchProjects
+        groups={groups}
+        scope={scope}
+        onScope={() => {}}
+        onAdd={() => {}}
+        conversations={new Map([["local:p3", conversations]])}
+        renderConversations={() => null}
+      />
+    </SidebarProvider>
+  );
+  await using screen = await render(list([], held(2, 1)));
+  const old = screen.getByRole("button", { name: /^의미 검색.*연구실 PC/ });
+  await expect.element(old).toBeVisible();
+  await screen.rerender(list([], held(1, 1)));
+  await expect.element(old).not.toBeInTheDocument();
+  await screen.rerender(list(["p1"], held(1, 1)));
+  await expect.element(screen.getByRole("button", { name: /^응답 시간/ }).first()).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /^분류 정확도/ }))
+    .not.toBeInTheDocument();
+});
+
 it("opens project and study context menus without activating the row", async () => {
   using _locale = researchLocaleScope("ko");
   setup();
   const scope = vi.fn();
   await using screen = await render(
     <SidebarProvider>
-      <SidebarResearchProjects groups={groups} scope={[]} onScope={scope} onAdd={() => {}} />
+      <SidebarResearchProjects
+        {...noConversations}
+        groups={groups}
+        scope={[]}
+        onScope={scope}
+        onAdd={() => {}}
+      />
     </SidebarProvider>,
   );
   const row = screen.getByRole("button", { name: /응답 시간.*gpu-02/ });
@@ -247,7 +352,13 @@ it("links local scratch reports and chats without moving their originals", async
     const renderList = () =>
       render(
         <SidebarProvider>
-          <SidebarResearchProjects groups={groups} scope={[]} onScope={() => {}} onAdd={() => {}} />
+          <SidebarResearchProjects
+            {...noConversations}
+            groups={groups}
+            scope={[]}
+            onScope={() => {}}
+            onAdd={() => {}}
+          />
         </SidebarProvider>,
       );
     const manage = async () => {
@@ -313,7 +424,13 @@ function watchStudies() {
     local,
     element: (
       <SidebarProvider>
-        <SidebarResearchProjects groups={groups} scope={[]} onScope={() => {}} onAdd={() => {}} />
+        <SidebarResearchProjects
+          {...noConversations}
+          groups={groups}
+          scope={[]}
+          onScope={() => {}}
+          onAdd={() => {}}
+        />
       </SidebarProvider>
     ),
   };
@@ -451,7 +568,13 @@ it("offers the first project instead of a zero when there are none", async () =>
     await using screen = await render(
       <SidebarProvider>
         <aside className="w-80 bg-sidebar text-sidebar-foreground">
-          <SidebarResearchProjects groups={[]} scope={[]} onScope={() => {}} onAdd={add} />
+          <SidebarResearchProjects
+            {...noConversations}
+            groups={[]}
+            scope={[]}
+            onScope={() => {}}
+            onAdd={add}
+          />
         </aside>
       </SidebarProvider>,
     );

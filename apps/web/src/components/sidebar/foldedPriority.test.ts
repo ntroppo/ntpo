@@ -5,21 +5,15 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../../test-fixtures";
 import type { Thread } from "../../types";
-import { countVisibleSidebarPriorityThreads, resolveSidebarPriorityRank } from "../Sidebar.logic";
+import { countVisibleSidebarPriorityThreads } from "../Sidebar.logic";
 import { foldedPriorityMember, wakesBeforeFold } from "./foldedPriority";
 import {
   foldLaunchedThreads,
   foldedUnseenUnder,
   liftedPriorityRank,
 } from "@ntpo/client-runtime/state/launch-fold";
-import {
-  markPriorityRead,
-  selectPriorityClear,
-  withFoldedUnseen,
-} from "@ntpo/client-runtime/state/thread-list-priority";
 
 const local = EnvironmentId.make("environment-local");
-const readOnly = EnvironmentId.make("environment-read-only");
 const NOW = "2026-03-09T12:00:00.000Z";
 const before = "2026-03-09T10:04:00.000Z";
 const after = "2026-03-09T10:06:00.000Z";
@@ -73,7 +67,6 @@ const runtimeOf = (id: string, status: "running" | "idle") =>
     latestRunId: RunId.make(`run-${id}`),
     status,
   }).runtime;
-const working = (id: string) => runtimeOf(id, "running");
 const capabilitiesOf = () => ({ threadSnooze: true, threadSettlement: true });
 
 function fold(
@@ -135,7 +128,6 @@ describe("unread threads folded under a launcher", () => {
       now: NOW,
       holds: new Map([[keyOf(settled), null]]),
       acknowledged,
-      skipKey: null,
     });
     expect(acknowledged.has(keyOf(settled))).toBe(true);
     expect(rankOf(fold([launcher, settled], { wakes }), launcher)).toBeNull();
@@ -146,7 +138,6 @@ describe("unread threads folded under a launcher", () => {
       now: NOW,
       holds: new Map(),
       acknowledged,
-      skipKey: null,
     });
     expect(acknowledged.has(keyOf(woke))).toBe(false);
     expect(rankOf(fold([launcher, woke], { wakes: reopened }), launcher)).toBe(2);
@@ -196,70 +187,5 @@ describe("unread threads folded under a launcher", () => {
     );
     expect(count(unseen)).toBe(1);
     expect(count(new Set())).toBe(0);
-  });
-});
-
-describe("reading Priority with unread threads folded under its rows", () => {
-  const launcher = row("launcher");
-  const child = row("child", { launchedBy: "launcher", lastVisitedAt: before });
-  const busy = row("busy", { runtime: working("busy") });
-  const busyChild = row("busy-child", { launchedBy: "busy", lastVisitedAt: before });
-  const elsewhere = row("elsewhere", { environmentId: readOnly, lastVisitedAt: before });
-  const elsewhereChild = row("elsewhere-child", {
-    launchedBy: "elsewhere",
-    launcherEnvironment: readOnly,
-    lastVisitedAt: before,
-  });
-  const hidden = row("hidden-child", {
-    environmentId: readOnly,
-    launchedBy: "launcher",
-    launcherEnvironment: local,
-    lastVisitedAt: before,
-  });
-  const threads = [launcher, child, hidden, busy, busyChild, elsewhere, elsewhereChild];
-  const result = fold(threads);
-  const rows = result.roots;
-  const canOperate = (thread: Thread) => thread.environmentId === local;
-  const liftedOnly = (thread: Thread) =>
-    resolveSidebarPriorityRank({
-      thread,
-      localLastVisitedAt: undefined,
-      wokeAt: null,
-      hasChildAttention: false,
-    }) === null;
-  const clear = () =>
-    withFoldedUnseen(
-      selectPriorityClear({
-        threads: rows,
-        localLastVisitedAtByKey: {},
-        wokeAtByKey: new Map(),
-        attentionByOwnerKey: new Map(),
-        canOperate,
-      }),
-      { rows, unseenUnder: (key) => foldedUnseenUnder(result, key), canOperate, liftedOnly },
-    );
-
-  it("visits operable unread children and releases only rows held by them", () => {
-    expect(rows.map((thread) => thread.id)).toEqual(["launcher", "busy", "elsewhere"]);
-    const plan = clear();
-    expect(plan.markRead.map((thread) => thread.id)).toEqual([
-      "child",
-      "busy-child",
-      "elsewhere-child",
-    ]);
-    // The busy row stays for its own work and the read-only row for its own unread; the
-    // launcher was there only for its children, so it leaves.
-    expect(plan.releaseKeys).toEqual([keyOf(launcher)]);
-  });
-
-  it("returns the launcher when visiting one of its children fails", async () => {
-    const released = new Set<string>();
-    await markPriorityRead({
-      plan: clear(),
-      release: (keys) => keys.forEach((key) => released.add(key)),
-      restore: (key) => released.delete(key),
-      visit: async (thread) => (thread.id === "child" ? "failed" : "visited"),
-    });
-    expect([...released]).toEqual([]);
   });
 });

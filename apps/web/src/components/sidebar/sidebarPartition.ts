@@ -1,8 +1,7 @@
-import { resolveSidebarReorderableThreadKeys } from "./reorderEligibility";
 import type { EnvironmentServerConfig } from "@ntpo/client-runtime/connection";
 import { scopeThreadRef, scopedThreadKey } from "@ntpo/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@ntpo/client-runtime/state/models";
-import { createInboxReturnTracker, isThreadWorking } from "@ntpo/client-runtime/state/thread-inbox";
+import { createInboxReturnTracker } from "@ntpo/client-runtime/state/thread-inbox";
 import { effectiveSnoozed, threadWokeAt } from "@ntpo/client-runtime/state/thread-settled";
 import { sortSettledThreads } from "@ntpo/client-runtime/state/thread-sort";
 import type { EnvironmentId } from "@ntpo/contracts";
@@ -10,12 +9,9 @@ import type { EnvironmentId } from "@ntpo/contracts";
 import { excludeGlobalAgentThreads } from "../../globalAgentRoute";
 import type { useGlobalAgentStore } from "../../globalAgentStore";
 import {
-  applySidebarThreadDrop,
   belongsInSidebarWorkingShelf,
   filterSidebarV2VisibleThreads,
   firstValidTimestampMs,
-  holdSidebarPriorityRank,
-  orderItemsByPreferredIds,
   resolveSidebarPriorityRank,
   resolveSidebarThreadSection,
   resolveSidebarWokeAtForRow,
@@ -26,7 +22,6 @@ import {
   sortWorkingThreadsBySend,
   type SidebarChildAttention,
   type SidebarPriorityHolds,
-  type SidebarSection,
 } from "../Sidebar.logic";
 import { foldedPriorityMember, wakesBeforeFold } from "./foldedPriority";
 import { withoutBotThreads } from "./botVisibility";
@@ -37,23 +32,11 @@ import {
 } from "@ntpo/client-runtime/state/launch-fold";
 
 export const inboxReturns = createInboxReturnTracker();
-export type SidebarOptimisticDrop = {
-  readonly key: string;
-  readonly sourceSection: SidebarSection;
-  readonly section: "pinned" | "active" | "settled";
-  readonly occurredAt: string;
-  readonly clearsSnooze: boolean;
-  readonly order: readonly string[] | null;
-  readonly keysAtDrop: ReadonlyMap<string, string | null>;
-  readonly assignedKeys: ReadonlyMap<string, string>;
-};
 
 export interface SidebarThreadPartitionInput {
   readonly threads: readonly EnvironmentThreadShell[];
   readonly scopedProjectKeys: ReadonlySet<string> | null;
-  readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>;
-  readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly workingShelfEnabled: boolean;
   // Clock and inbox expiry revisions repartition second-precise wake and work states.
   readonly clockKey: string;
@@ -62,9 +45,9 @@ export interface SidebarThreadPartitionInput {
   readonly attentionByOwnerKey: ReadonlyMap<string, SidebarChildAttention>;
   readonly openSubagentOwnerKey: string | undefined;
   readonly localLastVisitedAtByKey: Readonly<Record<string, string | undefined>>;
-  readonly priorityHolds: SidebarPriorityHolds;
+  /** Settled state of the rows that last asked for attention, so settling one ends its wake. */
+  readonly attentionHolds: SidebarPriorityHolds;
   readonly acknowledgedWakes: ReadonlySet<string>;
-  readonly priorityReleases: ReadonlySet<string>;
   /** ntpo bot's observation threads the list leaves out. */
   readonly hiddenBotThreadKeys: ReadonlySet<string>;
 }
@@ -74,15 +57,13 @@ export function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     threads,
     scopedProjectKeys,
     serverConfigs,
-    optimisticDrop,
     globalAgentRef,
     ntpoBotRef,
     attentionByOwnerKey,
     openSubagentOwnerKey,
     localLastVisitedAtByKey,
-    priorityHolds,
+    attentionHolds,
     acknowledgedWakes,
-    priorityReleases,
     workingShelfEnabled,
     hiddenBotThreadKeys,
   } = input;
@@ -101,9 +82,8 @@ export function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   const wakes = wakesBeforeFold({
     threads: visible,
     now: preciseNow,
-    holds: priorityHolds,
+    holds: attentionHolds,
     acknowledged,
-    skipKey: optimisticDrop?.key ?? null,
   });
   const capabilitiesOf = (id: EnvironmentId) => serverConfigs.get(id)?.environment.capabilities;
   const launchFold = foldLaunchedThreads({
@@ -121,120 +101,68 @@ export function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   const foldedSectionByKey = foldedSections(launchFold.folded, capabilitiesOf, preciseNow);
   const inboxObservation = inboxReturns.observe(workingShelfEnabled ? threads : null);
   const wokeAtByThreadKey = new Map<string, string | null>();
-  const priority: EnvironmentThreadShell[] = [];
-  const priorityRanks = new Map<string, number>();
+  const attention: EnvironmentThreadShell[] = [];
+  const attentionRanks = new Map<string, number>();
   const pinned: EnvironmentThreadShell[] = [];
   const active: EnvironmentThreadShell[] = [];
   const working: EnvironmentThreadShell[] = [];
-  const inbox = (thread: EnvironmentThreadShell, manuallyMoved = false) =>
+  const inbox = (thread: EnvironmentThreadShell) =>
     belongsInSidebarWorkingShelf(thread, {
       enabled: workingShelfEnabled,
-      isWorking: manuallyMoved ? isThreadWorking : inboxObservation.isWorking,
+      isWorking: inboxObservation.isWorking,
     })
       ? working
       : active;
   const snoozed: EnvironmentThreadShell[] = [];
   const settled: EnvironmentThreadShell[] = [];
-  const { draggableThreadKeys: draggable, activeReorderableThreadKeys: activeReorderable } =
-    resolveSidebarReorderableThreadKeys({
-      threads: launchFold.roots,
-      serverConfigs,
-      connectedEnvironmentIds: input.connectedEnvironmentIds,
-    });
   for (const thread of launchFold.roots) {
     const capabilities = serverConfigs.get(thread.environmentId)?.environment.capabilities;
-    const supportsSettlement = capabilities?.threadSettlement === true;
-    const supportsSnooze = capabilities?.threadSnooze === true;
     const threadKey = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
-    if (optimisticDrop?.key === threadKey) {
-      const projected = applySidebarThreadDrop(
+    const wokeAt = resolveSidebarWokeAtForRow({
+      key: threadKey,
+      rawWokeAt: threadWokeAt(thread, { now: preciseNow }),
+      settledOverride: thread.settledOverride,
+      heldSettledOverride: attentionHolds.has(threadKey)
+        ? attentionHolds.get(threadKey)
+        : undefined,
+      acknowledged,
+    });
+    wokeAtByThreadKey.set(threadKey, wokeAt);
+    const rank = liftedPriorityRank(
+      resolveSidebarPriorityRank({
         thread,
-        optimisticDrop.section,
-        optimisticDrop.occurredAt,
-        optimisticDrop.assignedKeys.get(threadKey),
-      );
-      (optimisticDrop.section === "pinned"
-        ? pinned
-        : optimisticDrop.section === "settled"
-          ? settled
-          : inbox(projected, true)
-      ).push(
-        optimisticDrop.clearsSnooze
-          ? projected
-          : { ...projected, snoozedAt: thread.snoozedAt, snoozedUntil: thread.snoozedUntil },
-      );
-    } else {
-      const rawWokeAt = threadWokeAt(thread, { now: preciseNow });
-      const wokeAt = resolveSidebarWokeAtForRow({
-        key: threadKey,
-        rawWokeAt,
-        settledOverride: thread.settledOverride,
-        heldSettledOverride: priorityHolds.has(threadKey)
-          ? priorityHolds.get(threadKey)
-          : undefined,
-        acknowledged,
-      });
-      wokeAtByThreadKey.set(threadKey, wokeAt);
-      const rank = holdSidebarPriorityRank({
-        rank: liftedPriorityRank(
-          resolveSidebarPriorityRank({
-            thread,
-            localLastVisitedAt: localLastVisitedAtByKey[threadKey],
-            wokeAt,
-            hasChildAttention: attentionByOwnerKey.has(threadKey),
-          }),
-          launchFold.liftByKey.get(threadKey),
-        ),
-        key: threadKey,
-        settledOverride: thread.settledOverride,
-        holds: priorityHolds,
-        released: priorityReleases.has(threadKey),
-      });
-      const section = resolveSidebarThreadSection({
-        snoozed: supportsSnooze && effectiveSnoozed(thread, { now: preciseNow }),
-        settled: supportsSettlement && thread.settledOverride === "settled",
-        pinned: thread.pinnedAt != null,
-        priority: rank !== null,
-      });
-      if (rank !== null) priorityRanks.set(threadKey, rank);
-      if (section === "priority") draggable.delete(threadKey);
-      (section === "priority"
-        ? priority
-        : section === "snoozed"
-          ? snoozed
-          : section === "settled"
-            ? settled
-            : section === "pinned"
-              ? pinned
-              : inbox(thread)
-      ).push(thread);
+        localLastVisitedAt: localLastVisitedAtByKey[threadKey],
+        wokeAt,
+        hasChildAttention: attentionByOwnerKey.has(threadKey),
+      }),
+      launchFold.liftByKey.get(threadKey),
+    );
+    if (rank !== null) {
+      attentionRanks.set(threadKey, rank);
+      attention.push(thread);
     }
+    // Attention shows on the row and its project, so it never moves the row to another section.
+    const section = resolveSidebarThreadSection({
+      snoozed: capabilities?.threadSnooze === true && effectiveSnoozed(thread, { now: preciseNow }),
+      settled: capabilities?.threadSettlement === true && thread.settledOverride === "settled",
+      pinned: thread.pinnedAt != null,
+      priority: false,
+    });
+    (section === "snoozed"
+      ? snoozed
+      : section === "settled"
+        ? settled
+        : section === "pinned"
+          ? pinned
+          : inbox(thread)
+    ).push(thread);
   }
-  // Capability gates dragging only; mixed server versions must preserve the same pinned order across clients.
-  const sortedPinned = sortPinnedThreadsForSidebar(pinned);
-  const sortedActive = workingShelfEnabled
-    ? sortInboxThreadsByReturn(active, inboxObservation.returnedAt)
-    : sortThreadsForSidebar(active);
   return {
-    pinnedThreads:
-      optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
-        ? sortedPinned
-        : orderItemsByPreferredIds({
-            items: sortedPinned,
-            preferredIds: optimisticDrop.order,
-            getId: (thread) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
-          }),
-    draggableThreadKeys: draggable,
-    activeReorderableThreadKeys: activeReorderable,
-    activeThreads:
-      optimisticDrop?.section !== "active" || optimisticDrop.order === null
-        ? sortedActive
-        : orderItemsByPreferredIds({
-            items: sortedActive,
-            preferredIds: optimisticDrop.order,
-            getId: (thread) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
-          }),
-    priorityThreads: sortPriorityThreadsForSidebar(priority, priorityRanks),
+    pinnedThreads: sortPinnedThreadsForSidebar(pinned),
+    activeThreads: workingShelfEnabled
+      ? sortInboxThreadsByReturn(active, inboxObservation.returnedAt)
+      : sortThreadsForSidebar(active),
+    attentionThreads: sortPriorityThreadsForSidebar(attention, attentionRanks),
     workingThreads: sortWorkingThreadsBySend(working),
     // Soonest wake first: "what comes back next" is the shelf's question.
     snoozedThreads: snoozed.toSorted(

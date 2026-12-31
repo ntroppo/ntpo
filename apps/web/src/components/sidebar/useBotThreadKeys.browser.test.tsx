@@ -79,9 +79,7 @@ function SidebarRows() {
   const { launchFold } = partitionSidebarThreads({
     threads: THREADS,
     scopedProjectKeys: null,
-    connectedEnvironmentIds: [],
     serverConfigs: new Map(),
-    optimisticDrop: null,
     workingShelfEnabled: false,
     clockKey: "",
     globalAgentRef: null,
@@ -89,9 +87,8 @@ function SidebarRows() {
     attentionByOwnerKey: new Map(),
     openSubagentOwnerKey: undefined,
     localLastVisitedAtByKey: {},
-    priorityHolds: new Map(),
+    attentionHolds: new Map(),
     acknowledgedWakes: new Set(),
-    priorityReleases: new Set(),
     hiddenBotThreadKeys: hidden,
   });
   const folded = launchFold.parentKeyByKey.get(keyOf("bot-coding"));

@@ -44,19 +44,30 @@ import {
   Columns2Icon,
   FileTextIcon,
   LinkIcon,
-  FolderIcon,
+  ListChecksIcon,
   ServerIcon,
   FolderPlusIcon,
   PlusIcon,
   RefreshCwIcon,
 } from "../solar";
-import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { useSidebar } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { useUiStateStore } from "~/uiStateStore";
+import {
+  conversationsOpenKey,
+  listsProject,
+  type ProjectConversations,
+} from "./projectConversations";
+import { SidebarProjectSummary } from "./SidebarProjectSummary";
 import { SidebarTool } from "./SidebarTool";
 import { useRemoveResearchProject } from "./useRemoveResearchProject";
 import { projectFolderHints } from "~/research/home/projectFolderHint";
+
+type ConversationSummary = Pick<
+  ProjectConversations<unknown>,
+  "rows" | "shownSettled" | "yours" | "working" | "unread"
+>;
 
 const viewKey = (id: string) => "sidebar:review:" + id;
 type Props =
@@ -68,11 +79,14 @@ type Props =
       onScope: (keys: readonly string[]) => void;
       onAdd: () => void;
       onProjectSettings?: ((project: EnvironmentProject) => void) | undefined;
-      /** Picks which projects the lists below show. */
+      /** Picks which projects the list shows. */
       filter?: ReactNode;
+      /** What each project's conversations ask of the reader, by `environmentId:projectId`. */
+      conversations: ReadonlyMap<string, ConversationSummary>;
+      renderConversations: (project: EnvironmentProject) => ReactNode;
+      onMarkAllRead?: (() => void) | undefined;
     };
 
-// Project filtering and the report open in the current tab are independent.
 function useCurrentReport(threads: readonly EnvironmentThreadShell[]) {
   const { shownTarget } = useShownThreadRouteTarget();
   const draft = useComposerDraftStore((store) =>
@@ -93,6 +107,9 @@ function useCurrentReport(threads: readonly EnvironmentThreadShell[]) {
       : undefined);
   return useReportKey(ref, projectId);
 }
+
+/** The project row that conversation rows name as their parent for arrow keys. */
+export const projectRowKey = (key: string) => `project:${key}`;
 
 export function SidebarResearchProjects(props: Props) {
   const ko = useResearchLocale() === "ko";
@@ -157,11 +174,17 @@ export function SidebarResearchProjects(props: Props) {
           group.memberProjects.map((p) => [homeProjectKey(p), group.projectKey] as const),
         ),
   );
-  const visible = projects.filter(
-    (p) =>
-      p.archivedAt == null &&
-      (!(props.studiesOnly || p.isScratch) || studies.has(homeProjectKey(p))),
-  );
+  const visible = projects.filter((p) => {
+    const key = homeProjectKey(p);
+    if (props.studiesOnly) return p.archivedAt == null && studies.has(key);
+    if (props.scope.length > 0 && !props.scope.includes(scopes.get(key) ?? "")) return false;
+    return (
+      listsProject(p, props.conversations.get(key)) || (p.archivedAt == null && studies.has(key))
+    );
+  });
+  const openByKey = useUiStateStore((store) => store.projectExpandedById);
+  const setProjectOpen = useUiStateStore((store) => store.setProjectExpanded);
+  const isOpen = (key: string) => openByKey[conversationsOpenKey(key)] === true;
   const folderHints = projectFolderHints(
     visible
       .filter((p) => !p.isScratch)
@@ -207,7 +230,8 @@ export function SidebarResearchProjects(props: Props) {
       if (result.ok) refresh();
       return result.ok;
     });
-  const multipleHosts = visible.some((p) => p.environmentId !== visible[0]?.environmentId);
+  // From every project, so filtering down to one never hides which machine it is on.
+  const multipleHosts = projects.some((p) => p.environmentId !== projects[0]?.environmentId);
   const run = async (action: () => Promise<boolean>) => {
     if (busy) return;
     setBusy(true);
@@ -248,10 +272,7 @@ export function SidebarResearchProjects(props: Props) {
       return text.studyRunStatus[state];
     return text.studyStatus[state];
   };
-  const listed = unified
-    ? standalone.length +
-      visible.reduce((n, p) => n + Math.max(1, studies.get(homeProjectKey(p))?.length ?? 0), 0)
-    : visible.length;
+  const listed = visible.length + (unified ? standalone.length : 0);
   return (
     <section aria-label={title} className="mx-2 min-w-0 py-1">
       <div className="group/tools flex items-center gap-0.5">
@@ -276,6 +297,14 @@ export function SidebarResearchProjects(props: Props) {
               }}
             >
               <RefreshCwIcon />
+            </SidebarTool>
+          )}
+          {!props.studiesOnly && props.onMarkAllRead && (
+            <SidebarTool
+              label={ko ? "모두 읽음으로 표시" : "Mark all as read"}
+              onClick={props.onMarkAllRead}
+            >
+              <ListChecksIcon />
             </SidebarTool>
           )}
           {!unified && !props.studiesOnly && projects.length > 0 && (
@@ -346,47 +375,24 @@ export function SidebarResearchProjects(props: Props) {
               : "Without project"
             : project.title;
           const host = labels.get(project.environmentId) ?? project.environmentId;
+          const held = props.studiesOnly ? undefined : props.conversations.get(key);
+          const expanded = props.studiesOnly || isOpen(key);
+          const setOpen = (next: boolean) => setProjectOpen(conversationsOpenKey(key), next);
+          const tasks = rows.map((row) => studyTask(row, host));
           const summary = (
-            <>
-              {project.isScratch ? (
-                <FolderIcon
-                  aria-hidden
-                  className={cn(
-                    "size-4",
-                    active ? "text-experiment-foreground" : "text-sidebar-muted-foreground",
-                  )}
-                />
-              ) : (
-                <ProjectFavicon
-                  project={project}
-                  className={cn(
-                    "size-4",
-                    active ? "text-experiment-foreground" : "text-sidebar-muted-foreground",
-                  )}
-                />
-              )}
-              <span className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
-                <span className="min-w-0 flex-1 truncate text-sm font-medium leading-5 text-sidebar-foreground">
-                  {name}
-                  {folder && (
-                    <span className="ml-1.5 text-xs font-normal text-sidebar-muted-foreground">
-                      {folder}
-                    </span>
-                  )}
-                </span>
-                {active && <span className="sr-only">{ko ? "선택됨" : "Selected"}</span>}
-                <span
-                  className={
-                    multipleHosts
-                      ? "flex max-w-[40%] min-w-0 items-center gap-1 text-xs font-normal text-sidebar-muted-foreground"
-                      : "sr-only"
-                  }
-                >
-                  <ServerIcon aria-hidden className="size-3.5" />
-                  <span className="truncate">{host}</span>
-                </span>
-              </span>
-            </>
+            <SidebarProjectSummary
+              project={project}
+              name={name}
+              folder={folder}
+              host={host}
+              showHost={multipleHosts}
+              filtered={active}
+              ko={ko}
+              open={props.studiesOnly ? undefined : expanded}
+              yours={(held?.yours ?? 0) + tasks.filter((task) => task.group === "action").length}
+              working={!!held?.working || tasks.some((task) => task.group === "live")}
+              unread={!!held?.unread}
+            />
           );
           return (
             <div key={key}>
@@ -414,7 +420,10 @@ export function SidebarResearchProjects(props: Props) {
                   !!options?.length && {
                     icon: "folder",
                     label: ko ? "프로젝트에 정리" : "Organize in project",
-                    run: () => edit(key),
+                    run: () => {
+                      setOpen(true);
+                      edit(key);
+                    },
                   },
                   copyAction(ko ? "프로젝트 이름 복사" : "Copy project name", name),
                   !project.isScratch &&
@@ -450,18 +459,17 @@ export function SidebarResearchProjects(props: Props) {
                   },
                 ])}
               >
-                {!props.studiesOnly && scope !== undefined ? (
+                {!props.studiesOnly ? (
                   <Tooltip>
                     <TooltipTrigger
                       render={
                         <Button
                           size="sm"
-                          variant={active ? "secondary" : "ghost"}
+                          variant="ghost"
                           className="min-w-0 flex-1 justify-start"
-                          aria-pressed={active}
-                          onClick={() =>
-                            props.onScope(active && props.scope.length === 1 ? [] : [scope])
-                          }
+                          data-sidebar-row={projectRowKey(key)}
+                          aria-expanded={expanded}
+                          onClick={() => setOpen(!expanded)}
                         >
                           {summary}
                         </Button>
@@ -501,7 +509,7 @@ export function SidebarResearchProjects(props: Props) {
                   </div>
                 )}
               </div>
-              {!!options?.length && (
+              {expanded && !!options?.length && (
                 <ProjectShortcuts
                   project={project}
                   sources={options}
@@ -512,7 +520,7 @@ export function SidebarResearchProjects(props: Props) {
                   run={run}
                 />
               )}
-              {rows.map((row) => {
+              {(expanded ? rows : []).map((row) => {
                 const task = studyTask(row, host);
                 const id = row.state.study?.studyId;
                 const review = paired.get(row);
@@ -532,6 +540,8 @@ export function SidebarResearchProjects(props: Props) {
                       render={
                         <button
                           type="button"
+                          data-sidebar-row={props.studiesOnly ? undefined : `study:${key}:${id}`}
+                          data-sidebar-parent={props.studiesOnly ? undefined : projectRowKey(key)}
                           aria-current={selected ? "page" : undefined}
                           className={cn(
                             "flex h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md pr-2.5 pl-8 text-left text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default",
@@ -607,6 +617,7 @@ export function SidebarResearchProjects(props: Props) {
                   </Tooltip>
                 );
               })}
+              {!props.studiesOnly && expanded && props.renderConversations(project)}
             </div>
           );
         })}

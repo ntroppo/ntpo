@@ -23,13 +23,10 @@ export function wakesBeforeFold<T extends PriorityMember & Keyed>(input: {
   readonly now: string;
   readonly holds: SidebarPriorityHolds;
   readonly acknowledged: Set<string>;
-  /** A row mid-drop keeps its wake untouched, as the row loop does. */
-  readonly skipKey: string | null;
 }): ReadonlyMap<string, string | null> {
   const wakes = new Map<string, string | null>();
   for (const thread of input.threads) {
     const key = keyOf(thread);
-    if (key === input.skipKey) continue;
     wakes.set(
       key,
       resolveSidebarWokeAtForRow({

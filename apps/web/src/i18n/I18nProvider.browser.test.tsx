@@ -111,19 +111,21 @@ it("stays in English without an error when a language's catalog fails to load", 
   await expect.element(screen.getByRole("heading", { name: "Settings" })).toBeVisible();
 });
 
-it("resolves the settled sidebar shelf in Korean and English", async () => {
-  function ShelfLabel() {
+it("resolves the finished conversations line in Korean and English", async () => {
+  function MoreLabel() {
     const gt = useGT();
-    return <h2>{gt("Settled")}</h2>;
+    return <h2>{gt("Show {count} more finished", { count: 5 })}</h2>;
   }
   setup("ko");
   await using screen = await render(
     <I18nProvider>
-      <ShelfLabel />
+      <MoreLabel />
     </I18nProvider>,
   );
   await whenLocaleReady();
-  await expect.element(screen.getByRole("heading", { name: "완료됨" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("heading", { name: "완료한 대화 5개 더 보기" }))
+    .toBeVisible();
   await chooseLanguage("en");
-  await expect.element(screen.getByRole("heading", { name: "Settled" })).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Show 5 more finished" })).toBeVisible();
 });

@@ -1,13 +1,7 @@
 import {
-  assignEnvironmentHueSlots,
-  environmentHueSlot,
-} from "@ntpo/client-runtime/state/environment-hue";
-import { arrangeSidebarReorder } from "./sidebar/frozenReorder";
-import {
   hasUnseenCompletion,
   hasUnseenRunFailure,
   resolveThreadListRowStatus as resolveSidebarRowStatus,
-  holdThreadPriorityRank as holdSidebarPriorityRank,
   isThreadWoke as isSidebarThreadWoke,
   resolveThreadLastVisitedAt,
   resolveThreadListSection as resolveSidebarThreadSection,
@@ -20,7 +14,6 @@ import {
 } from "@ntpo/client-runtime/state/thread-list-priority";
 export {
   hasUnseenCompletion,
-  holdSidebarPriorityRank,
   isSidebarThreadWoke,
   resolveThreadLastVisitedAt,
   resolveSidebarThreadSection,
@@ -41,7 +34,6 @@ import {
   isAtomCommandInterrupted,
   type AtomCommandResult,
 } from "@ntpo/client-runtime/state/runtime";
-import { defaultAnimateLayoutChanges, type AnimateLayoutChanges } from "@dnd-kit/sortable";
 import type { ContextMenuItem, EnvironmentId, ThreadId } from "@ntpo/contracts";
 import { isSideChatThread } from "@ntpo/contracts";
 import { DEFAULT_CLIENT_SETTINGS, type SidebarProjectSortOrder } from "@ntpo/contracts/settings";
@@ -70,39 +62,6 @@ export function sidebarFolderName(path: string | null | undefined): string | nul
   const segments = path.split(/[\\/]+/).filter(Boolean);
   const last = segments.at(-1);
   return last === undefined || (segments.length === 1 && /^[a-z]:$/i.test(last)) ? null : last;
-}
-
-export function sidebarShortDeviceName(label: string | null | undefined): string | null {
-  const trimmed = label?.trim();
-  if (!trimmed) return null;
-  const token = trimmed.split(/[\s.\-_]/, 1)[0]?.replace(/['’]/g, "");
-  return token || trimmed;
-}
-
-const SIDEBAR_HOST_HUE_CLASSES = [
-  "text-orange-500",
-  "text-emerald-500",
-  "text-violet-500",
-  "text-pink-500",
-  "text-amber-500",
-  "text-teal-500",
-  "text-lime-600",
-  "text-rose-500",
-] as const;
-
-export function sidebarHostHueClassName(environmentId: string): string {
-  return SIDEBAR_HOST_HUE_CLASSES[environmentHueSlot(environmentId)]!;
-}
-
-export function assignSidebarHostHues(
-  environmentIds: ReadonlyArray<string>,
-): ReadonlyMap<string, string> {
-  return new Map(
-    [...assignEnvironmentHueSlots(environmentIds)].map(([id, slot]) => [
-      id,
-      SIDEBAR_HOST_HUE_CLASSES[slot]!,
-    ]),
-  );
 }
 
 export function shouldNavigateAfterThreadPark(input: {
@@ -228,10 +187,6 @@ export function useRetainedValue<T>(key: string | null, value: T | null): T | nu
   return key !== null && retained?.key === key ? retained.value : null;
 }
 
-// Sortable owns drag transforms; replaying committed order would animate drops twice.
-export const animateSidebarLayoutChanges: AnimateLayoutChanges = (args) =>
-  args.isSorting ? defaultAnimateLayoutChanges(args) : false;
-
 // Snoozed rows cannot accept drops without a wake time. Working rows only drag out as chat context.
 
 export function belongsInSidebarWorkingShelf<T>(
@@ -239,173 +194,6 @@ export function belongsInSidebarWorkingShelf<T>(
   input: { readonly enabled: boolean; readonly isWorking: (thread: T) => boolean },
 ): boolean {
   return input.enabled && input.isWorking(thread);
-}
-
-const SIDEBAR_MARKER_PREFIX = "sidebar-marker-";
-
-export type SidebarListMarker =
-  | "pinned-header"
-  | "active-placeholder"
-  | "settled-placeholder"
-  | "pinned-divider"
-  | "priority-header"
-  | "working-header"
-  | "snoozed-header"
-  | "settled-header";
-
-export function sidebarMarkerId(marker: SidebarListMarker): string {
-  return `${SIDEBAR_MARKER_PREFIX}${marker}`;
-}
-
-export type SidebarListItem =
-  | { readonly kind: "thread"; readonly key: string; readonly section: SidebarSection }
-  | { readonly kind: "marker"; readonly marker: SidebarListMarker };
-
-export function sidebarListItemId(item: SidebarListItem): string {
-  return item.kind === "thread" ? item.key : sidebarMarkerId(item.marker);
-}
-
-/** A status or lifecycle change must end a drag before it applies a stale action. */
-export function shouldCancelSidebarThreadDrag(
-  items: readonly SidebarListItem[],
-  drag: { readonly activeKey: string; readonly activeSection: SidebarSection },
-): boolean {
-  return !items.some(
-    (item) =>
-      item.kind === "thread" && item.key === drag.activeKey && item.section === drag.activeSection,
-  );
-}
-
-/** Section markers delimit Priority, Pinned, the inbox, and lifecycle shelves. */
-function sectionAtSidebarSlot(items: readonly SidebarListItem[], index: number): SidebarSection {
-  let section: SidebarSection = "pinned";
-  for (let i = 0; i < index && i < items.length; i += 1) {
-    const item = items[i]!;
-    if (item.kind !== "marker") continue;
-    if (item.marker === "priority-header") section = "priority";
-    else if (item.marker === "pinned-header") section = "pinned";
-    else if (item.marker === "pinned-divider") section = "active";
-    else if (item.marker === "working-header") section = "working";
-    else if (item.marker === "snoozed-header") section = "snoozed";
-    else if (item.marker === "settled-header") section = "settled";
-  }
-  return section;
-}
-
-/** Resolve the destination section and manual order from an arrayMove across
- * the separators. Priority and snoozed rows are never destinations. */
-export type SidebarDropTarget = {
-  readonly section: "pinned" | "active" | "settled";
-  readonly pinnedOrder: readonly string[];
-  readonly activeOrder: readonly string[];
-};
-
-export function resolveSidebarDropTarget(
-  items: readonly SidebarListItem[],
-  activeKey: string,
-  overId: string,
-): SidebarDropTarget | null {
-  const activeIndex = items.findIndex((item) => sidebarListItemId(item) === activeKey);
-  const overIndex = items.findIndex((item) => sidebarListItemId(item) === overId);
-  if (activeIndex === -1 || overIndex === -1 || items[activeIndex]?.kind !== "thread") return null;
-  const source = items[activeIndex]!;
-  const over = items[overIndex]!;
-  if (
-    (source.kind === "thread" && source.section === "priority") ||
-    (over.kind === "thread" && over.section === "priority") ||
-    (over.kind === "marker" && over.marker === "priority-header") ||
-    (over.kind === "marker" && over.marker === "working-header") ||
-    (over.kind === "thread" && over.section === "working")
-  )
-    return null;
-  const moved = items.filter((_, index) => index !== activeIndex);
-  // Pinned's top boundary belongs to Pinned even when Priority precedes it.
-  const destinationIndex =
-    over.kind === "marker" && over.marker === "pinned-header" ? overIndex + 1 : overIndex;
-  moved.splice(destinationIndex, 0, items[activeIndex]!);
-  const section = sectionAtSidebarSlot(moved, destinationIndex);
-  if (section === "priority" || section === "working" || section === "snoozed") return null;
-  const pinnedOrder: string[] = [];
-  const activeOrder: string[] = [];
-  let currentSection: SidebarSection = "pinned";
-  for (const item of moved) {
-    if (item.kind === "marker") {
-      if (item.marker === "priority-header") currentSection = "priority";
-      else if (item.marker === "pinned-header") currentSection = "pinned";
-      else if (item.marker === "pinned-divider") currentSection = "active";
-      else if (
-        item.marker === "working-header" ||
-        item.marker === "snoozed-header" ||
-        item.marker === "settled-header"
-      )
-        break;
-    } else if (currentSection === "pinned") pinnedOrder.push(item.key);
-    else if (currentSection === "active") activeOrder.push(item.key);
-  }
-  return { section, pinnedOrder, activeOrder };
-}
-
-export type SidebarThreadDropPlan =
-  | { readonly kind: "none" }
-  | {
-      readonly kind: "reorder-pinned";
-      readonly order: readonly string[];
-      readonly assignments: ReadonlyArray<{ readonly id: string; readonly orderKey: string }>;
-    }
-  | {
-      readonly kind: "pin";
-      readonly order: readonly string[];
-      readonly orderKey: string | undefined;
-      readonly extraAssignments: ReadonlyArray<{ readonly id: string; readonly orderKey: string }>;
-    }
-  | {
-      readonly kind: "move-active";
-      readonly order: readonly string[] | null;
-      readonly assignments: ReadonlyArray<{ readonly id: string; readonly orderKey: string }>;
-      readonly unpin: boolean;
-      readonly unsettle: boolean;
-      readonly unsnooze: boolean;
-    }
-  | { readonly kind: "settle" };
-
-/** What dropping in `to` does to a thread lifted from `from`, for the badge
-    on the lifted row. Null while reordering inside one section and for the
-    Priority and snoozed rows, which cannot be drop targets. */
-export type SidebarDropVerb = "pin" | "unpin" | "settle" | "unsettle" | "wake";
-
-/** How a pressed sidebar row may drag. "sort" moves it within the list and
-    drags it out to a composer past the list edge; "context" only drags it
-    out. Handing a thread to a composer reads it and writes nothing, so it
-    never depends on the section, the server's ordering support, or operate
-    permission. Only an inline rename blocks both. */
-export type SidebarThreadDragMode = "sort" | "context" | "none";
-
-export function resolveSidebarThreadDragMode(input: {
-  readonly section: SidebarSection;
-  readonly reorderable: boolean;
-  readonly renaming: boolean;
-  readonly dropPending: boolean;
-  readonly canOperate: boolean;
-}): SidebarThreadDragMode {
-  if (input.renaming) return "none";
-  // Priority ranks by attention, so its rows never take a manual order.
-  if (input.section === "priority" || input.section === "working") return "context";
-  // A drop still writing its order holds every row until the writes land.
-  if (!input.reorderable || !input.canOperate || input.dropPending) return "context";
-  return "sort";
-}
-
-export function resolveSidebarDropVerb(
-  from: SidebarSection,
-  to: SidebarSection | null,
-): SidebarDropVerb | null {
-  if (to === null || to === from || to === "priority" || to === "working" || to === "snoozed")
-    return null;
-  if (to === "pinned") return "pin";
-  if (to === "settled") return "settle";
-  if (from === "pinned") return "unpin";
-  if (from === "settled") return "unsettle";
-  return "wake";
 }
 
 export function resolveSidebarSweepKeys(
@@ -429,150 +217,6 @@ export function sidebarThreadKeyAtY(list: HTMLElement, y: number): string | null
     key = row.dataset.threadItem ?? null;
   }
   return key;
-}
-
-export function planSidebarThreadDrop(input: {
-  readonly activeKey: string;
-  readonly activeSection: SidebarSection;
-  readonly activePinned?: boolean;
-  readonly activeSettled?: boolean;
-  readonly supportsSettlement?: boolean;
-  readonly target: SidebarDropTarget;
-  readonly pinnedOrder: readonly string[];
-  readonly pinnedKeysById: ReadonlyMap<string, string | null | undefined>;
-  readonly reorderableKeys?: ReadonlySet<string>;
-  readonly activeOrder: readonly string[];
-  readonly activeKeysById: ReadonlyMap<string, string | null | undefined>;
-  readonly activeReorderableKeys?: ReadonlySet<string>;
-  readonly activeTimeOrdered?: boolean;
-}): SidebarThreadDropPlan {
-  const {
-    activeKey,
-    activeSection,
-    activePinned = activeSection === "pinned",
-    activeSettled = activeSection === "settled",
-    target,
-    pinnedOrder,
-    pinnedKeysById,
-    reorderableKeys,
-    activeOrder,
-    activeKeysById,
-    activeReorderableKeys,
-  } = input;
-  if (activeSection === "priority" || activeSection === "working") return { kind: "none" };
-  if (input.supportsSettlement === false && (target.section === "settled" || activeSettled)) {
-    return { kind: "none" };
-  }
-  switch (target.section) {
-    case "active": {
-      if (input.activeTimeOrdered) {
-        return activeSection === "active"
-          ? { kind: "none" }
-          : {
-              kind: "move-active",
-              order: null,
-              assignments: [],
-              unpin: activePinned,
-              unsettle: activeSettled,
-              unsnooze: activeSection === "snoozed",
-            };
-      }
-      const order = target.activeOrder;
-      if (
-        activeSection === "active" &&
-        order.length === activeOrder.length &&
-        order.every((key, index) => key === activeOrder[index])
-      ) {
-        return { kind: "none" };
-      }
-      const assignments = arrangeSidebarReorder(
-        activeKey,
-        target.section,
-        order,
-        activeKeysById,
-        activeReorderableKeys,
-      );
-      if (assignments === null) return { kind: "none" };
-      return {
-        kind: "move-active",
-        order,
-        assignments,
-        unpin: activePinned,
-        unsettle: activeSettled,
-        unsnooze: activeSection === "snoozed",
-      };
-    }
-    case "settled":
-      return activeSection === "settled" ? { kind: "none" } : { kind: "settle" };
-    case "pinned": {
-      const order = target.pinnedOrder;
-      if (
-        activeSection === "pinned" &&
-        order.length === pinnedOrder.length &&
-        order.every((key, index) => key === pinnedOrder[index])
-      ) {
-        return { kind: "none" };
-      }
-      const assignments = arrangeSidebarReorder(
-        activeKey,
-        target.section,
-        order,
-        pinnedKeysById,
-        reorderableKeys,
-      );
-      if (assignments === null) return { kind: "none" };
-      if (activeSection === "pinned") {
-        return assignments.length === 0
-          ? { kind: "none" }
-          : { kind: "reorder-pinned", order, assignments };
-      }
-      return {
-        kind: "pin",
-        order,
-        orderKey: assignments.find((assignment) => assignment.id === activeKey)?.orderKey,
-        extraAssignments: activePinned
-          ? assignments
-          : assignments.filter((assignment) => assignment.id !== activeKey),
-      };
-    }
-  }
-}
-
-export function applySidebarThreadDrop<
-  T extends Pick<
-    SidebarThreadSummary,
-    | "pinnedAt"
-    | "pinOrderKey"
-    | "activeOrderKey"
-    | "snoozedAt"
-    | "snoozedUntil"
-    | "settledAt"
-    | "settledOverride"
-    | "unsettledAt"
-  >,
->(thread: T, section: "pinned" | "active" | "settled", now: string, orderKey?: string): T {
-  const wasSettled = thread.settledOverride === "settled";
-  const awake = { ...thread, snoozedAt: null, snoozedUntil: null };
-  if (section === "settled") {
-    return {
-      ...awake,
-      pinnedAt: null,
-      pinOrderKey: null,
-      activeOrderKey: null,
-      settledOverride: "settled",
-      settledAt: wasSettled ? (thread.settledAt ?? now) : now,
-      unsettledAt: null,
-    };
-  }
-  const resumed = wasSettled
-    ? { ...awake, settledOverride: "active" as const, settledAt: null, unsettledAt: now }
-    : awake;
-  return {
-    ...resumed,
-    pinnedAt: section === "pinned" ? (thread.pinnedAt ?? now) : null,
-    pinOrderKey: section === "pinned" ? (orderKey ?? thread.pinOrderKey) : null,
-    ...(section === "active" && orderKey !== undefined ? { activeOrderKey: orderKey } : {}),
-  };
 }
 
 type SidebarProject = {
@@ -1244,65 +888,6 @@ export function isContextMenuPointerDown(input: {
 }): boolean {
   if (input.button === 2) return true;
   return input.isMac && input.button === 0 && input.ctrlKey;
-}
-
-export function shouldRecedeSidebarThread(input: {
-  status: SidebarThreadStatus;
-  isUnread: boolean;
-  isWoke: boolean;
-  isActive: boolean;
-  isSelected: boolean;
-}): boolean {
-  if (
-    input.isActive ||
-    input.isSelected ||
-    input.status === "input" ||
-    input.status === "request"
-  ) {
-    return false;
-  }
-  if (input.status === "working" || input.status === "waiting") return true;
-  if (input.status === "ready" || input.status === "approval") {
-    return !input.isUnread && !input.isWoke;
-  }
-  return false;
-}
-
-export type SidebarV2TopStatusKind =
-  | "approval"
-  | "done"
-  | "failed"
-  | "limited"
-  | "input"
-  | "request"
-  | "waiting"
-  | "woke"
-  | "working";
-
-export function resolveSidebarV2TopStatus(input: {
-  readonly status: SidebarThreadStatus;
-  readonly isUnread: boolean;
-  readonly isWoke: boolean;
-}): SidebarV2TopStatusKind | null {
-  if (input.status === "working") {
-    return "working";
-  }
-  if (input.status === "waiting") {
-    return "waiting";
-  }
-  if (input.status === "approval") {
-    return "approval";
-  }
-  if (input.status === "input" || input.status === "request") {
-    return input.status;
-  }
-  if (input.status === "failed" || input.status === "limited") {
-    return input.status;
-  }
-  if (input.isWoke) {
-    return "woke";
-  }
-  return input.isUnread ? "done" : null;
 }
 
 /** First VALID timestamp wins: `a ?? b` falls through on null, but a present-

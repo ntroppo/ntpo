@@ -20,21 +20,19 @@ function editsText(event: KeyboardEvent) {
   return editable && event.key !== "Enter" && !event.ctrlKey && !event.metaKey && !event.altKey;
 }
 
-// A lazily revealed row replaces its placeholder <li> under the same thread key, so rows are
-// tracked by that key and an unmoved reveal does not look like an arrival.
-type RowId = string | Element;
-const rowId = (row: Element): RowId =>
-  (row instanceof HTMLElement ? row.dataset.threadItem : undefined) ?? row;
+// Rows are tracked by their row key, so a lazily revealed row that replaces its placeholder
+// without moving does not look like an arrival.
+const ROW = "[data-sidebar-row]";
 
 function readTops(list: HTMLElement) {
-  const tops = new Map<RowId, { top: number; height: number }>();
-  // A hidden list (the closed narrow sheet stays mounted) reports zero offsets, so it reads none
+  const tops = new Map<string, { top: number; height: number }>();
+  // A hidden list (the closed narrow sheet stays mounted) has no layout, so it reads none
   // and the guard's observer takes the snapshot once the list shows.
   if (list.getClientRects().length === 0) return tops;
-  for (const child of list.children) {
-    if (child instanceof HTMLElement) {
-      tops.set(rowId(child), { top: child.offsetTop, height: child.offsetHeight });
-    }
+  const origin = list.getBoundingClientRect().top;
+  for (const row of list.querySelectorAll<HTMLElement>(ROW)) {
+    const { top, height } = row.getBoundingClientRect();
+    tops.set(row.dataset.sidebarRow ?? "", { top: Math.round(top - origin), height });
   }
   return tops;
 }
@@ -42,13 +40,14 @@ function readTops(list: HTMLElement) {
 /**
  * Drops presses on rows that something other than the user just moved, so a
  * thread settling, waking or arriving above the pointer cannot hand its click
- * to the neighbouring row. Call `update` after each commit that can move rows.
- * The list must be positioned so every direct child's offsetTop shares its origin.
+ * to the neighbouring row. Call `update` after each commit that can move rows; rows a child
+ * component adds or removes are caught by the list's own resize.
  */
 export function createSidebarShiftGuard(list: HTMLElement) {
   const view = list.ownerDocument.defaultView;
   let tops = readTops(list);
-  const movedAt = new Map<RowId, number>();
+  let shownOrder: string | null = null;
+  const movedAt = new Map<string, number>();
   let lastInputAt = Number.NEGATIVE_INFINITY;
   // Pointers still down on a dropped press. Only their own release or cancel ends the drop, so
   // a key or another pointer meanwhile cannot hand that press's click to the row.
@@ -56,10 +55,15 @@ export function createSidebarShiftGuard(list: HTMLElement) {
   let pressDropped = false;
   let releasedDrop: number | null = null;
 
-  const rowOf = (target: EventTarget | null) => {
-    let node = target instanceof Node ? target : null;
-    while (node !== null && node.parentNode !== list) node = node.parentNode;
-    return node instanceof Element ? node : null;
+  // The key of the row a press lands on; a line under a conversation belongs to that conversation.
+  const rowOf = (target: EventTarget | null): string | null => {
+    const element = target instanceof Element ? target : null;
+    if (element === null || !list.contains(element)) return null;
+    return (
+      element.closest<HTMLElement>(ROW)?.dataset.sidebarRow ??
+      element.closest<HTMLElement>("[data-thread-item]")?.dataset.threadItem ??
+      null
+    );
   };
   const swallow = (event: Event) => {
     event.preventDefault();
@@ -71,7 +75,7 @@ export function createSidebarShiftGuard(list: HTMLElement) {
     if (releasedDrop === event.pointerId) releasedDrop = null;
     const now = performance.now();
     const row = rowOf(event.target);
-    const moved = row === null ? undefined : movedAt.get(rowId(row));
+    const moved = row === null ? undefined : movedAt.get(row);
     if (moved !== undefined && now - moved < MOVED_ROW_PRESS_DELAY_MS) {
       heldDrops.add(event.pointerId);
       pressDropped = true;
@@ -116,35 +120,42 @@ export function createSidebarShiftGuard(list: HTMLElement) {
   for (const type of PRESS_FOLLOW_UPS) {
     view?.addEventListener(type, onPressFollowUp, { capture: true });
   }
+  const update = () => {
+    const next = readTops(list);
+    const now = performance.now();
+    // A list filling from empty slid nothing under the pointer.
+    const ownMove = tops.size === 0 || now - lastInputAt < OWN_INPUT_WINDOW_MS;
+    for (const [row, { top, height }] of next) {
+      const previous = tops.get(row)?.top;
+      if (previous === top) continue;
+      // A nudge of under half a row, such as a header settling, still leaves the row the pointer
+      // aimed at under it.
+      if (previous !== undefined && Math.abs(top - previous) * 2 < height) continue;
+      // The latest move decides: one the user caused clears an earlier mark.
+      if (ownMove) movedAt.delete(row);
+      else movedAt.set(row, now);
+    }
+    for (const row of movedAt.keys()) {
+      if (!next.has(row)) movedAt.delete(row);
+    }
+    tops = next;
+  };
   // Opening the closed narrow sheet commits no list change, and its list stays hidden for a commit
   // after the open state flips, so the snapshot the next move is judged against is taken on show.
   const shown = view
     ? new view.ResizeObserver(() => {
         if (tops.size === 0) tops = readTops(list);
+        else update();
       })
     : null;
   shown?.observe(list);
 
   return {
-    update() {
-      const next = readTops(list);
-      const now = performance.now();
-      // A list filling from empty slid nothing under the pointer.
-      const ownMove = tops.size === 0 || now - lastInputAt < OWN_INPUT_WINDOW_MS;
-      for (const [row, { top, height }] of next) {
-        const previous = tops.get(row)?.top;
-        if (previous === top) continue;
-        // A nudge of under half a row, such as a header settling, still leaves the row the pointer
-        // aimed at under it.
-        if (previous !== undefined && Math.abs(top - previous) * 2 < height) continue;
-        // The latest move decides: one the user caused clears an earlier mark.
-        if (ownMove) movedAt.delete(row);
-        else movedAt.set(row, now);
-      }
-      for (const row of movedAt.keys()) {
-        if (!next.has(row)) movedAt.delete(row);
-      }
-      tops = next;
+    /** Skips the layout read while the rows and their order are the ones last seen. */
+    update(order: string) {
+      if (order === shownOrder) return;
+      shownOrder = order;
+      update();
     },
     dispose() {
       shown?.disconnect();

@@ -23,6 +23,8 @@ import { useProjects, useServerConfigs, useQuietThreadShells } from "../state/en
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadSelectionStore } from "../threadSelectionStore";
+import { useUiStateStore } from "../uiStateStore";
+import { conversationsOpenKey } from "./sidebar/projectConversations";
 import { readLocalApi } from "../localApi";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
@@ -80,12 +82,17 @@ function threadShell(projectId: ProjectId, index: number): EnvironmentThreadShel
   });
 }
 
+/** Opens the project before the first paint, as a returning user has it. */
+const openProject = (id: string) =>
+  useUiStateStore.getState().setProjectExpanded(conversationsOpenKey(`local:${id}`), true);
+
 describe("sidebar thread rename", () => {
   // regression: #35151 an untouched rename wrote back the title it opened with over a newer one
   it.each(["{Enter}", "{Tab}"])(
     "ending an untouched rename with %s keeps a title that arrived while it was open",
     async (finish) => {
       const activeProject = project("active");
+      openProject("active");
       const routeThreadRef: ScopedThreadRef = {
         environmentId: activeProject.environmentId,
         threadId: ThreadId.make("thread-0"),
@@ -265,7 +272,7 @@ describe("sidebar thread menu on a phone", () => {
       </SidebarProvider>,
     );
     await userEvent.click(screen.getByRole("button", { name: "Sheet closed" }));
-    await userEvent.click(screen.getByRole("button", { name: "Add project" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add your first project" }));
     expect(openCommandPalette).toHaveBeenCalledExactlyOnceWith({ open: "add-project" });
     await expect.element(screen.getByRole("button", { name: "Sheet closed" })).toBeInTheDocument();
   });
@@ -321,8 +328,8 @@ describe("sidebar selection menu", () => {
   });
 });
 
-describe("sidebar settled pagination", () => {
-  it("keeps the viewport in place when showing more settled threads", async () => {
+describe("finished conversations in a project", () => {
+  it("lists three, and keeps the viewport in place when showing more", async () => {
     using stack = new DisposableStack();
     const style = document.createElement("style");
     style.textContent = appCss;
@@ -389,15 +396,15 @@ describe("sidebar settled pagination", () => {
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </SidebarProvider>,
     );
-    const shelf = screen.getByTestId("sidebar-settled-header");
-    await expect.element(shelf.getByRole("heading")).toBeVisible();
-    expect(shelf.element().querySelector("button[aria-expanded]")).toBeNull();
-    const more = screen.getByRole("button", { name: "Show 25 more", exact: true });
+    // Only the newest finished conversations show until asked for more.
+    await expect.element(screen.getByText("Settled thread 0").first()).toBeInTheDocument();
+    expect(screen.container.querySelectorAll("[data-thread-item]")).toHaveLength(4);
+    const more = screen.getByRole("button", { name: "Show 10 more finished", exact: true });
     await expect.element(more).toBeInTheDocument();
     const moreButton = more.element() as HTMLButtonElement;
     const viewport = moreButton.closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
-    viewport.style.height = "300px";
-    viewport.style.maxHeight = "300px";
+    viewport.style.height = "120px";
+    viewport.style.maxHeight = "120px";
     moreButton.scrollIntoView({ block: "nearest" });
     const before = viewport.scrollTop;
     expect(before).toBeGreaterThan(0);
@@ -425,6 +432,7 @@ describe("sidebar click guard in the narrow sheet", () => {
     document.head.append(style);
     stack.defer(() => style.remove());
     const activeProject = project("active");
+    openProject("active");
     const shells = (indexes: readonly number[]) =>
       indexes.map((index) => threadShell(activeProject.id, index));
     const routeThreadRef: ScopedThreadRef = {
@@ -487,5 +495,104 @@ describe("sidebar click guard in the narrow sheet", () => {
     now += 500;
     await userEvent.click(page.elementLocator(next!));
     expect(pressed).toHaveBeenCalledOnce();
+  });
+});
+
+describe("conversations under their projects", () => {
+  it("opens the shown conversation's project and lets the reader fold it again", async () => {
+    const [first, second] = [project("alpha"), project("beta")];
+    const threads = [
+      threadShell(first.id, 0),
+      threadShell(second.id, 1),
+      threadShell(second.id, 2),
+    ];
+    const show = (index: number) => {
+      const threadRef = { environmentId: first.environmentId, threadId: threads[index]!.id };
+      vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
+    };
+    vi.mocked(useProjects).mockReturnValue([first, second]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: null,
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    show(0);
+    const tree = () => (
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>
+    );
+    await using screen = await render(tree());
+    const alpha = screen.getByRole("button", { name: /^alpha/ }).first();
+    const beta = screen.getByRole("button", { name: /^beta/ }).first();
+    await expect.element(alpha).toHaveAttribute("aria-expanded", "true");
+    await expect.element(beta).toHaveAttribute("aria-expanded", "false");
+    await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("Thread 1")).not.toBeInTheDocument();
+
+    await userEvent.click(alpha);
+    await expect.element(screen.getByText("Thread 0")).not.toBeInTheDocument();
+    await screen.rerender(tree());
+    await expect.element(alpha).toHaveAttribute("aria-expanded", "false");
+
+    show(2);
+    await screen.rerender(tree());
+    await expect.element(beta).toHaveAttribute("aria-expanded", "true");
+    await expect.element(screen.getByText("Thread 2").first()).toBeInTheDocument();
+    await expect.element(alpha).toHaveAttribute("aria-expanded", "false");
+
+    // Filtering to a folded project shows its conversations at once.
+    using _scope = {
+      [Symbol.dispose]: () => useUiStateStore.getState().setSidebarProjectScopeKeys([]),
+    };
+    await userEvent.click(alpha, { button: "right" });
+    await userEvent.click(page.getByRole("menuitem", { name: "Show only this project" }));
+    await expect.element(beta).not.toBeInTheDocument();
+    await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
+  });
+
+  it("leaves conversations in a folded project out of a bulk action", async () => {
+    const [first, second] = [project("gamma"), project("delta")];
+    openProject("delta");
+    const threads = [
+      threadShell(first.id, 0),
+      threadShell(second.id, 1),
+      threadShell(second.id, 2),
+    ];
+    const threadRef = { environmentId: second.environmentId, threadId: threads[1]!.id };
+    const show = vi.fn().mockResolvedValue(null);
+    vi.mocked(readLocalApi).mockReturnValue({ contextMenu: { show } } as unknown as LocalApi);
+    vi.mocked(useProjects).mockReturnValue([first, second]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: null,
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: threadRef,
+    });
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    await expect.element(screen.getByText("Thread 1").first()).toBeInTheDocument();
+    const selection = useThreadSelectionStore.getState();
+    selection.clearSelection();
+    for (const thread of threads)
+      selection.toggleThread(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)));
+    await userEvent.click(screen.getByText("Thread 1").first(), { button: "right" });
+    await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(1));
+    const items = show.mock.lastCall?.[0] as { id: string; label: string }[];
+    expect(items.find((item) => item.id === "delete")?.label).toBe("Delete (2)");
+    selection.clearSelection();
   });
 });

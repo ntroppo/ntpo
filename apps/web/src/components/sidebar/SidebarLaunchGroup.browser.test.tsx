@@ -91,7 +91,7 @@ const lanes = (count: number, options: Parameters<typeof thread>[1] = {}) =>
   );
 
 describe("SidebarLaunchGroup", () => {
-  it("gives each launched row the variant of the row directly above it", async () => {
+  it("nests launched conversations as rows of their own under the open project", async () => {
     setup();
     await page.viewport(1400, 900);
     const at = DateTime.makeUnsafe("2026-03-17T19:12:28.000Z");
@@ -140,23 +140,21 @@ describe("SidebarLaunchGroup", () => {
       // AppRoot brings its own router.
       router: false,
     });
+    const list = screen.getByRole("list", { name: "render" });
+    await expect.element(list).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: /^render/, expanded: false }).click();
+    await expect.element(list.getByRole("button", { name: /^Coordinator/ })).toBeVisible();
     await expect
-      .element(screen.getByRole("button", { name: /^Coordinator/ }))
-      .toHaveAttribute("data-testid", "sidebar-row-card");
-    await screen.getByRole("button", { name: /^Launched threads/ }).click();
-    await expect
-      .element(screen.getByRole("button", { name: /^Settled lane/ }))
-      .toHaveAttribute("data-testid", "sidebar-row-card");
-    await expect
-      .element(screen.getByRole("button", { name: /^Snoozed lane/ }))
-      .toHaveAttribute("data-testid", "sidebar-row-slim");
-    await screen
+      .element(list.getByRole("button", { name: /^Settled lane/ }))
+      .not.toBeInTheDocument();
+    await list.getByRole("button", { name: /^Launched threads/ }).click();
+    await expect.element(list.getByRole("button", { name: /^Settled lane/ })).toBeVisible();
+    await expect.element(list.getByRole("button", { name: /^Snoozed lane/ })).toBeVisible();
+    await list
       .getByRole("button", { name: /^Launched threads/ })
       .last()
       .click();
-    await expect
-      .element(screen.getByRole("button", { name: /^Settled sublane/ }))
-      .toHaveAttribute("data-testid", "sidebar-row-slim");
+    await expect.element(list.getByRole("button", { name: /^Settled sublane/ })).toBeVisible();
   });
   it("folds launched threads into one line that expands into their rows", async () => {
     setup();

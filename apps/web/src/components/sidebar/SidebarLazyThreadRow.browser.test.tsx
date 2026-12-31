@@ -1,5 +1,3 @@
-import { DndContext } from "@dnd-kit/core";
-import { SortableContext } from "@dnd-kit/sortable";
 import { describe, expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -17,33 +15,23 @@ function LazyThreadList(props: { activeKey: string | null }) {
       data-testid="scroller"
       style={{ height: 360, overflowY: "auto" }}
     >
-      <DndContext>
-        <SortableContext items={keys}>
-          <ul ref={attachSidebarTree} style={{ margin: 0, padding: 0 }}>
-            {keys.map((key) => (
-              <SidebarLazyRow
-                key={key}
-                rowKey={key}
-                label={key}
-                variant="slim"
-                eager={key === props.activeKey}
+      <ul ref={attachSidebarTree} style={{ margin: 0, padding: 0 }}>
+        {keys.map((key) => (
+          <SidebarLazyRow key={key} rowKey={key} label={key} eager={key === props.activeKey}>
+            <li data-testid="mounted-row" style={{ listStyle: "none" }}>
+              <div
+                role="button"
+                tabIndex={0}
+                data-sidebar-row={key}
+                data-testid={`row-${key}`}
+                className="h-8"
               >
-                <li data-testid="mounted-row" style={{ listStyle: "none" }}>
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    data-sidebar-row={key}
-                    data-testid={`row-${key}`}
-                    className="h-9"
-                  >
-                    {key}
-                  </div>
-                </li>
-              </SidebarLazyRow>
-            ))}
-          </ul>
-        </SortableContext>
-      </DndContext>
+                {key}
+              </div>
+            </li>
+          </SidebarLazyRow>
+        ))}
+      </ul>
     </div>
   );
 }

@@ -14,24 +14,13 @@ import {
   resolveProjectStatusIndicator,
   resolveSidebarSweepKeys,
   resolveSidebarThreadStatus,
-  resolveSidebarV2TopStatus,
   resolveThreadStatusPill,
-  shouldRecedeSidebarThread,
-  resolveSidebarDropTarget,
-  planSidebarThreadDrop,
   sortPinnedThreadsForSidebar,
   sortProjectsForSidebar,
   sortScopedProjectsForSidebar,
   sortSidebarV2ProjectGroups,
   shouldNavigateAfterThreadPark,
-  type SidebarListItem,
-  type SidebarListMarker,
-  type SidebarSection,
-  resolveSidebarDropVerb,
   sidebarFolderName,
-  sidebarShortDeviceName,
-  sidebarHostHueClassName,
-  assignSidebarHostHues,
   canPromoteThread,
   buildSidebarSubagentIndex,
   canStopSidebarDelegatedChild,
@@ -48,14 +37,11 @@ import {
   resolveSidebarWokeAtForRow,
   countVisibleSidebarPriorityThreads,
   isSidebarPriorityMember,
-  holdSidebarPriorityRank,
   resolveSidebarThreadPresentation,
   sortPriorityThreadsForSidebar,
   isSidebarThreadWorking,
   sortInboxThreadsByReturn,
   isSidebarThreadWoke,
-  resolveSidebarThreadDragMode,
-  shouldCancelSidebarThreadDrag,
 } from "./Sidebar.logic";
 import { selectMostRecentOpenProject } from "../globalAgentProject";
 import {
@@ -311,7 +297,7 @@ describe("resolveSidebarThreadStatus", () => {
     ).toBe("approval");
   });
 
-  it("keeps usage-limit stops Limited and visible until the thread recovers", () => {
+  it("keeps usage-limit stops Limited until the thread recovers", () => {
     const limited = {
       ...runtime,
       status: "failed" as const,
@@ -325,18 +311,6 @@ describe("resolveSidebarThreadStatus", () => {
     expect(
       resolveSidebarThreadStatus({ ...idle, runtime: { ...limited, status: "completed" } }),
     ).toBe("ready");
-    expect(resolveSidebarV2TopStatus({ status: "limited", isUnread: false, isWoke: false })).toBe(
-      "limited",
-    );
-    expect(
-      shouldRecedeSidebarThread({
-        status: "limited",
-        isUnread: false,
-        isWoke: false,
-        isActive: false,
-        isSelected: false,
-      }),
-    ).toBe(false);
   });
 
   it("reports failed only while the latest run failed", () => {
@@ -926,24 +900,18 @@ describe("unseen completion with background work", () => {
       roster: "dev server",
       task: { kind: "command" },
       status: "ready",
-      topStatus: "done",
-      receded: false,
       pill: "Completed",
     },
     {
       roster: "dev server watchdog",
       task: { kind: "monitor" },
       status: "ready",
-      topStatus: "done",
-      receded: false,
       pill: "Completed",
     },
     {
       roster: "awaited command",
       task: { kind: "command", awaited: true },
       status: "waiting",
-      topStatus: "waiting",
-      receded: true,
       pill: "Waiting",
     },
   ] as const)("presents a completed thread with a $roster roster", (expected) => {
@@ -960,16 +928,6 @@ describe("unseen completion with background work", () => {
 
     expect(isUnread).toBe(true);
     expect(status).toBe(expected.status);
-    expect(resolveSidebarV2TopStatus({ status, isUnread, isWoke: false })).toBe(expected.topStatus);
-    expect(
-      shouldRecedeSidebarThread({
-        status,
-        isUnread,
-        isWoke: false,
-        isActive: false,
-        isSelected: false,
-      }),
-    ).toBe(expected.receded);
     expect(resolveThreadStatusPill({ thread })).toMatchObject({ label: expected.pill });
   });
 });
@@ -1091,140 +1049,6 @@ describe("Working shelf (beta)", () => {
           entry === waiting ? Date.parse("2026-03-09T11:05:00.000Z") : undefined,
         ).map((entry) => entry.id),
       ).toEqual(["asks-approval", "finished"]);
-    });
-  });
-
-  describe("dragging", () => {
-    const marker = (name: SidebarListMarker): SidebarListItem => ({ kind: "marker", marker: name });
-    const row = (key: string, section: SidebarSection): SidebarListItem => ({
-      kind: "thread",
-      key,
-      section,
-    });
-    const items: readonly SidebarListItem[] = [
-      marker("pinned-header"),
-      row("p1", "pinned"),
-      marker("pinned-divider"),
-      row("a1", "active"),
-      row("a2", "active"),
-      marker("working-header"),
-      row("w1", "working"),
-      marker("settled-header"),
-      row("s1", "settled"),
-    ];
-
-    it("never drops into the Working shelf, and keeps it out of the inbox order", () => {
-      expect(resolveSidebarDropTarget(items, "a1", "w1")).toBeNull();
-      expect(resolveSidebarDropTarget(items, "p1", "a2")).toEqual({
-        section: "active",
-        pinnedOrder: [],
-        activeOrder: ["a1", "a2", "p1"],
-      });
-      expect(resolveSidebarDropVerb("active", "working")).toBeNull();
-    });
-
-    it.each([
-      ["pinned", "p1"],
-      ["active", "a2"],
-      ["settled", "s1"],
-    ] as const)(
-      "does not move a Working thread into %s when its reference drag ends in the sidebar",
-      (section, overKey) => {
-        const target = resolveSidebarDropTarget(items, "w1", overKey);
-        expect(target?.section).toBe(section);
-        expect(
-          planSidebarThreadDrop({
-            activeKey: "w1",
-            activeSection: "working",
-            target: target!,
-            pinnedOrder: ["p1"],
-            pinnedKeysById: new Map([["p1", "m"]]),
-            activeOrder: ["a1", "a2"],
-            activeKeysById: new Map([
-              ["a1", "f"],
-              ["a2", "t"],
-            ]),
-            activeTimeOrdered: true,
-          }),
-        ).toEqual({ kind: "none" });
-      },
-    );
-
-    it("arranges the rows it can write when another row's server cannot store an order", () => {
-      const plan = planSidebarThreadDrop({
-        activeKey: "a2",
-        activeSection: "active",
-        target: {
-          section: "active",
-          pinnedOrder: [],
-          activeOrder: ["offline", "a2", "a1"],
-        },
-        pinnedOrder: [],
-        pinnedKeysById: new Map(),
-        activeOrder: ["offline", "a1", "a2"],
-        activeKeysById: new Map([
-          ["offline", null],
-          ["a1", null],
-          ["a2", null],
-        ]),
-        activeReorderableKeys: new Set(["a1", "a2"]),
-      });
-      expect(plan.kind).toBe("move-active");
-      if (plan.kind !== "move-active") return;
-      expect(plan.assignments.map(({ id }) => id)).toEqual(["a2", "a1"]);
-      const [a2, a1] = plan.assignments.map(({ orderKey }) => orderKey);
-      expect(a2! < a1!).toBe(true);
-
-      const above = planSidebarThreadDrop({
-        activeKey: "a2",
-        activeSection: "active",
-        target: { section: "active", pinnedOrder: [], activeOrder: ["a2", "offline"] },
-        pinnedOrder: [],
-        pinnedKeysById: new Map(),
-        activeOrder: ["offline", "a2"],
-        activeKeysById: new Map([
-          ["offline", "m"],
-          ["a2", "t"],
-        ]),
-        activeReorderableKeys: new Set(["a2"]),
-      });
-      expect(above.kind === "move-active" && above.assignments[0]!.orderKey < "m").toBe(true);
-    });
-
-    it("only changes lifecycle when the inbox is time-ordered", () => {
-      const base = {
-        pinnedOrder: ["p1"],
-        pinnedKeysById: new Map([["p1", "m"]]),
-        activeOrder: ["a1", "a2"],
-        activeKeysById: new Map([
-          ["a1", "f"],
-          ["a2", "t"],
-        ]),
-        activeTimeOrdered: true,
-      };
-      expect(
-        planSidebarThreadDrop({
-          ...base,
-          activeKey: "a1",
-          activeSection: "active",
-          target: { section: "active", pinnedOrder: ["p1"], activeOrder: ["a2", "a1"] },
-        }),
-      ).toEqual({ kind: "none" });
-      expect(
-        planSidebarThreadDrop({
-          ...base,
-          activeKey: "p1",
-          activeSection: "pinned",
-          target: { section: "active", pinnedOrder: [], activeOrder: ["a1", "p1", "a2"] },
-        }),
-      ).toEqual({
-        kind: "move-active",
-        order: null,
-        assignments: [],
-        unpin: true,
-        unsettle: false,
-        unsnooze: false,
-      });
     });
   });
 });
@@ -1786,28 +1610,6 @@ describe("Activity Priority", () => {
     expect(acknowledged.has("gone")).toBe(false);
   });
 
-  it("lets mark all as read drop a row once it no longer qualifies", () => {
-    const holds = new Map([["read", null as null]]);
-    expect(
-      holdSidebarPriorityRank({
-        rank: null,
-        key: "read",
-        settledOverride: null,
-        holds,
-        released: true,
-      }),
-    ).toBeNull();
-    expect(
-      holdSidebarPriorityRank({
-        rank: 2,
-        key: "read",
-        settledOverride: null,
-        holds,
-        released: true,
-      }),
-    ).toBe(2);
-  });
-
   it("counts the threads Priority shows, including wakes and running work", () => {
     const now = "2026-03-09T10:10:00.000Z";
     const unread = makeThread({ latestRun: makeLatestRun(), lastVisitedAt: before });
@@ -1853,24 +1655,6 @@ describe("Activity Priority", () => {
         supportsSettlement: true,
       }),
     ).toBe(false);
-  });
-
-  it("keeps a read Priority row until Activity is shown again, unless its settled state changes", () => {
-    const holds = new Map([
-      ["read", null],
-      ["settled", "settled" as const],
-    ]);
-    const hold = (key: string, rank: 0 | 1 | 2 | null, settledOverride: "settled" | null) =>
-      holdSidebarPriorityRank({ rank, key, settledOverride, holds });
-    expect(hold("read", null, null)).toBe(2);
-    expect(hold("settled", null, "settled")).toBe(2);
-    expect(hold("read", 0, null)).toBe(0);
-    expect(hold("read", null, "settled")).toBeNull();
-    expect(hold("settled", null, null)).toBeNull();
-    expect(hold("never-shown", null, null)).toBeNull();
-    expect(
-      holdSidebarPriorityRank({ rank: null, key: "read", settledOverride: null, holds: new Map() }),
-    ).toBeNull();
   });
 
   it("lifts the parent for delegated attention while the child stays off the list", () => {
@@ -1976,188 +1760,6 @@ describe("Activity Priority", () => {
       ),
     ).toEqual(["working-pin", "awaiting-input"]);
   });
-
-  it("cancels a drag when its row disappears or changes visible section", () => {
-    const drag = { activeKey: "thread", activeSection: "active" as const };
-    expect(shouldCancelSidebarThreadDrag([], drag)).toBe(true);
-    for (const section of ["priority", "pinned", "snoozed", "settled"] as const) {
-      expect(
-        shouldCancelSidebarThreadDrag([{ kind: "thread", key: "thread", section }], drag),
-      ).toBe(true);
-    }
-    expect(
-      shouldCancelSidebarThreadDrag([{ kind: "thread", key: "thread", section: "active" }], drag),
-    ).toBe(false);
-  });
-
-  it("rejects Priority drag sources and targets while preserving normal orders", () => {
-    const items: SidebarListItem[] = [
-      { kind: "marker", marker: "priority-header" },
-      { kind: "thread", key: "priority", section: "priority" },
-      { kind: "marker", marker: "pinned-header" },
-      { kind: "thread", key: "pin", section: "pinned" },
-      { kind: "marker", marker: "pinned-divider" },
-      { kind: "thread", key: "active", section: "active" },
-      { kind: "marker", marker: "snoozed-header" },
-      { kind: "thread", key: "snoozed", section: "snoozed" },
-      { kind: "marker", marker: "settled-header" },
-    ];
-    for (const over of ["priority", "sidebar-marker-priority-header", "snoozed"])
-      expect(resolveSidebarDropTarget(items, "active", over)).toBeNull();
-    expect(resolveSidebarDropTarget(items, "priority", "active")).toBeNull();
-    expect(resolveSidebarDropTarget(items, "active", "sidebar-marker-pinned-header")).toEqual({
-      section: "pinned",
-      pinnedOrder: ["active", "pin"],
-      activeOrder: [],
-    });
-    expect(
-      planSidebarThreadDrop({
-        activeKey: "priority",
-        activeSection: "priority",
-        target: { section: "active", pinnedOrder: [], activeOrder: ["priority", "active"] },
-        pinnedOrder: [],
-        pinnedKeysById: new Map(),
-        activeOrder: ["active"],
-        activeKeysById: new Map(),
-      }),
-    ).toEqual({ kind: "none" });
-  });
-});
-
-describe("resolveSidebarThreadDragMode", () => {
-  const sortable = {
-    section: "active",
-    reorderable: true,
-    renaming: false,
-    dropPending: false,
-    canOperate: true,
-  } as const;
-
-  it("sorts rows the server can order", () => {
-    expect(resolveSidebarThreadDragMode(sortable)).toBe("sort");
-    expect(resolveSidebarThreadDragMode({ ...sortable, section: "pinned" })).toBe("sort");
-    expect(resolveSidebarThreadDragMode({ ...sortable, section: "settled" })).toBe("sort");
-  });
-
-  it("keeps context drag for rows that cannot sort", () => {
-    // Priority rows never take a manual order, even on a fully capable server.
-    expect(resolveSidebarThreadDragMode({ ...sortable, section: "priority" })).toBe("context");
-    // Servers without pin ordering (older or remote runtimes).
-    expect(resolveSidebarThreadDragMode({ ...sortable, reorderable: false })).toBe("context");
-    expect(
-      resolveSidebarThreadDragMode({ ...sortable, section: "snoozed", reorderable: false }),
-    ).toBe("context");
-    // Reading a thread into a composer needs no operate permission on its server.
-    expect(resolveSidebarThreadDragMode({ ...sortable, canOperate: false })).toBe("context");
-    expect(resolveSidebarThreadDragMode({ ...sortable, dropPending: true })).toBe("context");
-  });
-
-  it("blocks every drag during an inline rename", () => {
-    expect(resolveSidebarThreadDragMode({ ...sortable, renaming: true })).toBe("none");
-    expect(resolveSidebarThreadDragMode({ ...sortable, section: "priority", renaming: true })).toBe(
-      "none",
-    );
-  });
-});
-
-describe("Activity sidebar ordering", () => {
-  describe("dragging", () => {
-    const marker = (name: SidebarListMarker): SidebarListItem => ({ kind: "marker", marker: name });
-    const row = (key: string, section: SidebarSection): SidebarListItem => ({
-      kind: "thread",
-      key,
-      section,
-    });
-    // Priority w1 | Pinned p1 | Active a1 a2 | Settled s1
-    const items: readonly SidebarListItem[] = [
-      marker("priority-header"),
-      row("w1", "priority"),
-      marker("pinned-header"),
-      row("p1", "pinned"),
-      marker("pinned-divider"),
-      row("a1", "active"),
-      row("a2", "active"),
-      marker("settled-header"),
-      row("s1", "settled"),
-    ];
-
-    it("keeps shelf rows out of the inbox order", () => {
-      expect(resolveSidebarDropTarget(items, "a1", "s1")?.section).toBe("settled");
-      expect(resolveSidebarDropTarget(items, "p1", "a2")).toEqual({
-        section: "active",
-        pinnedOrder: [],
-        activeOrder: ["a1", "a2", "p1"],
-      });
-      expect(resolveSidebarDropVerb("active", "priority")).toBeNull();
-    });
-
-    it.each([
-      ["pinned", "p1"],
-      ["active", "a2"],
-      ["settled", "s1"],
-    ] as const)(
-      "does not move a Priority thread into %s when its reference drag ends in the sidebar",
-      (section, overKey) => {
-        const target = resolveSidebarDropTarget(items, "w1", overKey);
-        expect(target).toBeNull();
-        expect(
-          planSidebarThreadDrop({
-            activeKey: "w1",
-            activeSection: "priority",
-            target: { section, pinnedOrder: ["p1"], activeOrder: ["a1", "a2"] },
-            pinnedOrder: ["p1"],
-            pinnedKeysById: new Map([["p1", "m"]]),
-            activeOrder: ["a1", "a2"],
-            activeKeysById: new Map([
-              ["a1", "f"],
-              ["a2", "t"],
-            ]),
-          }),
-        ).toEqual({ kind: "none" });
-      },
-    );
-
-    it("arranges the rows it can write when another row's server cannot store an order", () => {
-      const plan = planSidebarThreadDrop({
-        activeKey: "a2",
-        activeSection: "active",
-        target: {
-          section: "active",
-          pinnedOrder: [],
-          activeOrder: ["offline", "a2", "a1"],
-        },
-        pinnedOrder: [],
-        pinnedKeysById: new Map(),
-        activeOrder: ["offline", "a1", "a2"],
-        activeKeysById: new Map([
-          ["offline", null],
-          ["a1", null],
-          ["a2", null],
-        ]),
-        activeReorderableKeys: new Set(["a1", "a2"]),
-      });
-      expect(plan.kind).toBe("move-active");
-      if (plan.kind !== "move-active") return;
-      expect(plan.assignments.map(({ id }) => id)).toEqual(["a2", "a1"]);
-      const [a2, a1] = plan.assignments.map(({ orderKey }) => orderKey);
-      expect(a2! < a1!).toBe(true);
-
-      const above = planSidebarThreadDrop({
-        activeKey: "a2",
-        activeSection: "active",
-        target: { section: "active", pinnedOrder: [], activeOrder: ["a2", "offline"] },
-        pinnedOrder: [],
-        pinnedKeysById: new Map(),
-        activeOrder: ["offline", "a2"],
-        activeKeysById: new Map([
-          ["offline", "m"],
-          ["a2", "t"],
-        ]),
-        activeReorderableKeys: new Set(["a2"]),
-      });
-      expect(above.kind === "move-active" && above.assignments[0]!.orderKey < "m").toBe(true);
-    });
-  });
 });
 
 describe("sidebarFolderName", () => {
@@ -2174,70 +1776,6 @@ describe("sidebarFolderName", () => {
     [undefined, null],
   ])("resolves %s to %s", (path, expected) => {
     expect(sidebarFolderName(path)).toBe(expected);
-  });
-});
-
-describe("sidebarShortDeviceName", () => {
-  it.each([
-    ["juns-MacBook-Pro", "juns"],
-    ["Jun's MacBook Pro", "Juns"],
-    ["Jun’s MacBook Pro", "Juns"],
-    [" host.example.com ", "host"],
-    ["host_workstation", "host"],
-    ["' MacBook", "' MacBook"],
-    ["-host", "-host"],
-    ["   ", null],
-    [null, null],
-    [undefined, null],
-  ])("shortens %s to %s", (label, expected) => {
-    expect(sidebarShortDeviceName(label)).toBe(expected);
-  });
-});
-
-describe("sidebarHostHueClassName", () => {
-  it("assigns a stable hue from the non-blue palette to each environment", () => {
-    const palette = [
-      "text-orange-500",
-      "text-emerald-500",
-      "text-violet-500",
-      "text-pink-500",
-      "text-amber-500",
-      "text-teal-500",
-      "text-lime-600",
-      "text-rose-500",
-    ];
-    for (const environmentId of ["local", "remote-mac", "epyc-01", "", "서울"]) {
-      const hue = sidebarHostHueClassName(environmentId);
-      expect(hue).toBe(sidebarHostHueClassName(environmentId));
-      expect(palette).toContain(hue);
-    }
-  });
-});
-
-describe("assignSidebarHostHues", () => {
-  const environmentIds = [
-    "juns-macbook-pro",
-    "juns-mac-studio",
-    "lidge-ai",
-    "epyc-01",
-    "headless-1",
-    "headless-2",
-    "cloud-sandbox",
-    "raspberry-pi",
-  ];
-
-  it("gives every device its own hue even when their hashed hues collide", () => {
-    // Eight ids over eight hues: the hash alone reuses some of them.
-    expect(new Set(environmentIds.map(sidebarHostHueClassName)).size).toBeLessThan(8);
-
-    const hues = assignSidebarHostHues(environmentIds);
-    expect(new Set(environmentIds.map((environmentId) => hues.get(environmentId))).size).toBe(8);
-  });
-
-  it("does not depend on the order devices are listed in", () => {
-    expect([...assignSidebarHostHues(environmentIds.toReversed())].toSorted()).toEqual(
-      [...assignSidebarHostHues(environmentIds)].toSorted(),
-    );
   });
 });
 
