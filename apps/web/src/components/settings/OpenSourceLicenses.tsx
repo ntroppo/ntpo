@@ -1,4 +1,4 @@
-import { ChevronRightIcon, ExternalLinkIcon, SearchIcon } from "~/components/solar";
+import { ChevronRightIcon, ExternalLinkIcon, SearchIcon, XIcon } from "~/components/solar";
 import { useState } from "react";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
@@ -200,6 +200,21 @@ function LicenseHeaderAction({
           type="search"
           value={query}
         />
+        <InputGroupAddon align="inline-end">
+          <Button
+            aria-label="Close license search"
+            onClick={() => {
+              onQueryChange("");
+              onSearchOpenChange(false);
+            }}
+            onMouseDown={(event) => event.preventDefault()}
+            size="icon-xs"
+            type="button"
+            variant="ghost"
+          >
+            <XIcon aria-hidden className="size-3.5" />
+          </Button>
+        </InputGroupAddon>
       </InputGroup>
     </div>
   );

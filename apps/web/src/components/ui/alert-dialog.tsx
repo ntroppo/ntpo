@@ -4,8 +4,10 @@ import { useRender } from "@base-ui/react/use-render";
 import { cn } from "~/lib/utils";
 import {
   DIALOG_BACKDROP_CLASS,
+  DIALOG_HEADER_BASE_CLASS,
   DIALOG_MOBILE_SHEET_CLASS,
   DIALOG_POPUP_CLASS,
+  DIALOG_TITLE_CLASS,
 } from "~/components/ui/dialog-styles";
 import {
   ControlledOpenContext,
@@ -90,10 +92,7 @@ function AlertDialogPopup({
 function AlertDialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
-      className={cn(
-        "flex min-h-0 flex-col gap-2 p-6 text-center max-sm:pb-4 sm:text-left",
-        className,
-      )}
+      className={cn(DIALOG_HEADER_BASE_CLASS, className)}
       data-slot="alert-dialog-header"
       {...props}
     />
@@ -124,7 +123,7 @@ function AlertDialogFooter({
 function AlertDialogTitle({ className, ...props }: AlertDialogPrimitive.Title.Props) {
   return (
     <AlertDialogPrimitive.Title
-      className={cn("wrap-anywhere shrink-0 font-semibold text-xl leading-none", className)}
+      className={cn(DIALOG_TITLE_CLASS, "shrink-0", className)}
       data-slot="alert-dialog-title"
       {...props}
     />

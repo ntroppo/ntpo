@@ -19,7 +19,7 @@ import { squashAtomCommandFailure } from "@ntpo/client-runtime/state/runtime";
 import type { BotProfile, EnvironmentId } from "@ntpo/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { LayersIcon, PlusIcon, SearchIcon, SlidersHorizontalIcon } from "~/components/solar";
+import { LayersIcon, PlusIcon, SearchIcon, SlidersHorizontalIcon, XIcon } from "~/components/solar";
 import { useEnvironment } from "~/state/environments";
 import { useResearchLocale } from "~/research/i18n";
 import { randomUUID } from "~/lib/utils";
@@ -29,7 +29,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { SidebarGroup, SidebarMenuButton, useSidebar, useSidebarVisibility } from "../ui/sidebar";
 import { SidebarTool } from "../sidebar/SidebarTool";
-import { Input } from "../ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { NtpoBotNeedsYou } from "./NtpoBotNeedsYou";
 import { CompactBotList } from "./NtpoBotSidebarLabel";
@@ -57,6 +57,17 @@ export function NtpoBotSidebarTabs({ inline = false }: { inline?: boolean }) {
   const [query, setQuery] = useState<string | null>(null);
   const [manage, setManage] = useState(false);
   const searchRef = useRef<HTMLButtonElement>(null);
+  const restoreSearchFocusRef = useRef(false);
+  // oxlint-disable-next-line ntpo/react-effect-budget -- Return focus to the search trigger after the inline search header unmounts.
+  useEffect(() => {
+    if (query !== null || !restoreSearchFocusRef.current) return;
+    restoreSearchFocusRef.current = false;
+    searchRef.current?.focus();
+  }, [query]);
+  const closeSearch = (restoreFocus: boolean) => {
+    restoreSearchFocusRef.current = restoreFocus;
+    setQuery(null);
+  };
   const {
     bots,
     botsError,
@@ -129,41 +140,61 @@ export function NtpoBotSidebarTabs({ inline = false }: { inline?: boolean }) {
           : "flex max-h-[min(40dvh,24rem)] [@media(max-height:46rem)]:max-h-[min(36dvh,14.5rem)] min-h-0 flex-col border-b border-sidebar-border/60"
       }
     >
-      <div className="group/tools flex shrink-0 flex-wrap items-center gap-0.5 px-2 py-1">
-        {toolbar}
-        {environmentId && supportsMembers ? (
-          <NewBotButton
-            environmentId={environmentId}
-            bots={bots}
-            botsError={botsError}
-            retryBots={retryBots}
-            expanded={closedComputer !== environmentId}
-            expand={() => {
-              closeComputer(null);
-              setQuery(null);
-            }}
-          />
-        ) : null}
-      </div>
-      {query !== null && (
-        <div className="shrink-0 px-3 pb-1">
-          <Input
-            type="search"
-            size="compact"
-            aria-label={search}
-            placeholder={search}
-            value={query}
-            autoFocus
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                e.preventDefault();
-                e.stopPropagation();
+      {query !== null ? (
+        <div className="flex shrink-0 items-center px-2 py-1">
+          <InputGroup className="h-7">
+            <InputGroupAddon align="inline-start">
+              <SearchIcon aria-hidden className="size-3.5 text-muted-foreground" />
+            </InputGroupAddon>
+            <InputGroupInput
+              type="search"
+              size="compact"
+              aria-label={search}
+              placeholder={search}
+              value={query}
+              autoFocus
+              onChange={(e) => setQuery(e.target.value)}
+              onBlur={() => {
+                if (query.trim().length === 0) closeSearch(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  closeSearch(true);
+                }
+              }}
+            />
+            <InputGroupAddon align="inline-end">
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label={ko ? "봇 검색 닫기" : gt("Close bot search")}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => closeSearch(true)}
+              >
+                <XIcon aria-hidden className="size-3.5" />
+              </Button>
+            </InputGroupAddon>
+          </InputGroup>
+        </div>
+      ) : (
+        <div className="group/tools flex shrink-0 flex-wrap items-center gap-0.5 px-2 py-1">
+          {toolbar}
+          {environmentId && supportsMembers ? (
+            <NewBotButton
+              environmentId={environmentId}
+              bots={bots}
+              botsError={botsError}
+              retryBots={retryBots}
+              expanded={closedComputer !== environmentId}
+              expand={() => {
+                closeComputer(null);
                 setQuery(null);
-                searchRef.current?.focus();
-              }
-            }}
-          />
+              }}
+            />
+          ) : null}
         </div>
       )}
       <div className={inline ? undefined : "min-h-0 overflow-y-auto overscroll-contain pb-1"}>
@@ -304,7 +335,6 @@ function NewBotButton({
         />
       )}
       <div className="basis-full empty:hidden">
-        {" "}
         {botsError !== null ? (
           <div className="mb-1 flex items-center gap-2 px-2 py-1">
             <p role="alert" className="min-w-0 flex-1 text-xs text-destructive-foreground">

@@ -9,12 +9,13 @@ import type {
 import type { MemoryMoveCandidate } from "@ntpo/client-runtime/memory-browsing";
 import * as Option from "effect/Option";
 import { useGT, useLocale } from "gt-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { SearchIcon, XIcon } from "~/components/solar";
 import { useDebouncedValue } from "../../state/queries";
 import { memoryEnvironment } from "../../state/memory";
 import { useEnvironmentQuery } from "../../state/query";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { MemoryDialogs, type MemoryDialog } from "./MemoryDialogs";
 import { scopeId, useDeviceName, useOverviewRows, useScopeTitle } from "./MemoryOverview";
@@ -65,6 +66,7 @@ export function MemoryTimeline({
   const overview = useOverviewRows(place.environmentId, place.memorySpaceId);
   const rows = overview ?? [];
   const [text, setText] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const query = useDebouncedValue(text, SEARCH_DELAY_MS).trim();
   const [open, setOpen] = useState<MemoryId | null>(null);
   const [dialog, setDialog] = useState<MemoryDialog | null>(null);
@@ -95,14 +97,44 @@ export function MemoryTimeline({
       {nothingSaved ? null : (
         <div className="flex flex-wrap items-center gap-2">
           <div className="min-w-48 flex-1 max-sm:basis-full">
-            <Input
-              type="search"
-              aria-label={gt("Search memories")}
-              placeholder={gt("Search memories")}
-              value={text}
-              maxLength={200}
-              onChange={(event) => setText(event.currentTarget.value)}
-            />
+            <InputGroup>
+              <InputGroupAddon align="inline-start">
+                <SearchIcon aria-hidden className="size-3.5 text-muted-foreground" />
+              </InputGroupAddon>
+              <InputGroupInput
+                ref={searchInputRef}
+                type="search"
+                aria-label={gt("Search memories")}
+                placeholder={gt("Search memories")}
+                value={text}
+                maxLength={200}
+                onChange={(event) => setText(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && text.length > 0) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setText("");
+                  }
+                }}
+              />
+              {text.length > 0 ? (
+                <InputGroupAddon align="inline-end">
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label={gt("Clear search")}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      setText("");
+                      searchInputRef.current?.focus();
+                    }}
+                  >
+                    <XIcon aria-hidden className="size-3.5" />
+                  </Button>
+                </InputGroupAddon>
+              ) : null}
+            </InputGroup>
           </div>
           <div className="shrink-0">
             <Select

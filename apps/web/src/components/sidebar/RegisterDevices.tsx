@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { PlusIcon } from "~/components/solar";
+import { useRef, useState } from "react";
+import { PlusIcon, SearchIcon, XIcon } from "~/components/solar";
 import { desktopSshHostsStateAtom } from "~/state/desktopSshHosts";
 import { useEnvironmentQuery } from "~/state/query";
 import { useRegisteredAliases } from "~/state/registeredSshHosts";
@@ -14,7 +14,7 @@ import {
   DialogPanel,
   DialogTrigger,
 } from "../ui/dialog";
-import { Input } from "../ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { AddServerForm, useServerForNewHosts } from "./AddServerForm";
 
 export function RegisterDevices({ ko, saved }: { ko: boolean; saved: readonly string[] }) {
@@ -44,6 +44,8 @@ function RegistrationForm({
   const { data, refresh, error, isPending } = useEnvironmentQuery(desktopSshHostsStateAtom);
   const [aliases, save] = useRegisteredAliases();
   const [search, setSearch] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const environmentId = useServerForNewHosts();
   const [adding, setAdding] = useState(false);
   const [picked, pick] = useState<ReadonlySet<string>>(new Set());
@@ -78,16 +80,58 @@ function RegistrationForm({
         <DialogTitle>{ko ? "기기 추가" : "Add device"}</DialogTitle>
       </DialogHeader>
       <DialogPanel>
-        <div className="relative">
-          <Input
+        <InputGroup>
+          <InputGroupAddon align="inline-start">
+            <SearchIcon aria-hidden className="size-3.5 text-muted-foreground" />
+          </InputGroupAddon>
+          <InputGroupInput
+            ref={searchInputRef}
             autoFocus
             type="search"
             aria-label={placeholder}
             placeholder={placeholder}
             value={search}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
             onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && search.length > 0) {
+                e.preventDefault();
+                e.stopPropagation();
+                setSearch("");
+              }
+            }}
           />
-        </div>
+          {search.length > 0 || searchFocused ? (
+            <InputGroupAddon align="inline-end">
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label={
+                  search.length > 0
+                    ? ko
+                      ? "검색어 지우기"
+                      : "Clear search"
+                    : ko
+                      ? "검색 닫기"
+                      : "Close search"
+                }
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  if (search.length > 0) {
+                    setSearch("");
+                    searchInputRef.current?.focus();
+                  } else {
+                    searchInputRef.current?.blur();
+                  }
+                }}
+              >
+                <XIcon aria-hidden className="size-3.5" />
+              </Button>
+            </InputGroupAddon>
+          ) : null}
+        </InputGroup>
         <div className="my-3 max-h-[45dvh] overflow-y-auto">
           {error ? (
             <div role="alert">

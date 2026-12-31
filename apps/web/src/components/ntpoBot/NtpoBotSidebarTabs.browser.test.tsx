@@ -255,7 +255,9 @@ vi.mock("../ui/tooltip", () => ({
 vi.mock("../ui/sidebar", () => ({
   SidebarGroup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   SidebarMenu: ({ children }: { children: ReactNode }) => <ul>{children}</ul>,
-  SidebarMenuItem: ({ children }: { children: ReactNode }) => <li>{children}</li>,
+  SidebarMenuItem: ({ children }: { children: ReactNode }) => (
+    <li className="relative">{children}</li>
+  ),
   SidebarMenuButton: ({
     render: link,
     children,
@@ -947,4 +949,31 @@ it("recognizes the default workspace when browsed without registering it a secon
   expect(actions.register).not.toHaveBeenCalled();
   expect(actions.create).toHaveBeenCalledOnce();
   expect(actions.create.mock.calls[0]?.[0].input).not.toHaveProperty("defaultProjectId");
+});
+
+it("replaces the bot header in place while searching and closes on X or empty blur", async () => {
+  setup();
+  bots.supportsMembers = true;
+  bots.profiles = [profile("bot-1", "Researcher")];
+  bots.members = [profile("bot-1", "Researcher")];
+  await using screen = await render(<NtpoBotSidebarTabs />, { router: false });
+  const groupTop = () =>
+    screen.getByRole("button", { name: /env-1/ }).element().getBoundingClientRect().top;
+  const beforeTop = groupTop();
+  await userEvent.click(screen.getByRole("button", { name: "Search bots" }));
+  const input = screen.getByRole("searchbox", { name: "Search bots" });
+  await expect.element(input).toHaveFocus();
+  expect(Math.round(groupTop() - beforeTop)).toBe(0);
+  await userEvent.fill(input, "Res");
+  await userEvent.click(screen.getByRole("button", { name: "Close bot search" }));
+  await expect.element(input).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "Search bots" })).toHaveFocus();
+  await userEvent.click(screen.getByRole("button", { name: "Search bots" }));
+  await expect.element(screen.getByRole("searchbox", { name: "Search bots" })).toHaveFocus();
+  await act(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+  });
+  await expect
+    .element(screen.getByRole("searchbox", { name: "Search bots" }))
+    .not.toBeInTheDocument();
 });
