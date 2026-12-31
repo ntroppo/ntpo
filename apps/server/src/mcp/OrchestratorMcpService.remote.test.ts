@@ -225,7 +225,7 @@ it.effect(
         assert.equal(status.status, "completed");
         assert.equal(status.summary, "A finished");
         assert.deepEqual(status.attachments, attachments);
-        assert.equal(status.latestTerminalSummary, "A finished");
+        assert.equal(status.latestTerminalSummary, null);
         assert.equal((yield* service.delegateTask(scope, input)).taskId, handle.taskId);
         assert.equal(f.launches.length, 1);
       }).pipe(Effect.provide(f.layer));

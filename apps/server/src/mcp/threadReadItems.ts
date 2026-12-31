@@ -13,7 +13,7 @@ const THREAD_READ_RESULT_MAX_BYTES = 30_000;
 
 function jsonText(value: unknown): string {
   try {
-    return JSON.stringify(value, null, 2);
+    return JSON.stringify(value);
   } catch {
     return String(value);
   }

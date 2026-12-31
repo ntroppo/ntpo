@@ -19,6 +19,13 @@ import * as Audit from "./AgentWorkspaceTerminalAudit.ts";
 import { makeTerminalTokens, type TerminalToken } from "./AgentTerminalTokens.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import * as ToolAccess from "./McpToolAccess.ts";
+import { responseCapForDriver } from "./mcpResponseCap.ts";
+
+const DEFAULT_READ_BYTES = 8_192;
+const MIN_READ_BUDGET_BYTES = 1_024;
+/** Room in a read's response for its cursor, status fields and the ntpo_call envelope. */
+const READ_OVERHEAD_BYTES = 2_048;
+const encodedBytes = (text: string) => Buffer.byteLength(JSON.stringify(text), "utf8");
 
 const isMcpFailure = Schema.is(OrchestratorMcpFailure);
 const failure = (error: unknown) =>
@@ -178,19 +185,34 @@ const make = Effect.gen(function* () {
           "The cursor belongs to another terminal or has no output position.",
         );
     }
-    if (!manager.agentRead) return yield* missingManager();
+    const { agentRead } = manager;
+    if (!agentRead) return yield* missingManager();
     const auditId = Audit.newAccessAuditId();
     yield* audit.append(scope, "terminal.read", handle.terminalId, "requested", auditId);
-    const page = yield* manager
-      .agentRead({
+    const readPage = (maxBytes: number) =>
+      agentRead({
         threadId: handle.threadId,
         terminalId: handle.terminalId,
         generation: cursor?.generation ?? handle.generation,
         ...(cursor?.position === undefined ? {} : { position: cursor.position }),
-        ...(input.maxBytes === undefined ? {} : { maxBytes: input.maxBytes }),
+        maxBytes,
         authorize: recheck(scope, permit, false),
-      })
-      .pipe(Effect.mapError(failure));
+      }).pipe(Effect.mapError(failure));
+    const budget = Math.max(
+      MIN_READ_BUDGET_BYTES,
+      responseCapForDriver(scope.thread?.providerDriver) - READ_OVERHEAD_BYTES,
+    );
+    let maxBytes = Math.min(input.maxBytes ?? DEFAULT_READ_BYTES, budget);
+    let page = yield* readPage(maxBytes);
+    // Escape codes and newlines grow in JSON; a shorter page keeps its cursor where a cut would not.
+    for (
+      let encoded = encodedBytes(page.data);
+      encoded > budget && maxBytes > 1;
+      encoded = encodedBytes(page.data)
+    ) {
+      maxBytes = Math.max(1, Math.floor((maxBytes * budget) / encoded));
+      page = yield* readPage(maxBytes);
+    }
     yield* recheck(scope, permit, false);
     yield* audit.append(scope, "terminal.read", handle.terminalId, "completed", auditId);
     return {

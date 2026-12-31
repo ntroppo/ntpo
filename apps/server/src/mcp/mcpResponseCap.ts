@@ -8,20 +8,16 @@ export const MCP_RESPONSE_MAX_BYTES = 32_768;
 /** Antigravity's Gemini turns carry every tool result, so its sessions get a tighter cap. */
 export const MCP_COMPACT_RESPONSE_MAX_BYTES = 8_192;
 
-/** Kept from a cut JSON result, so the caller can still page on. */
-const PAGING_KEYS = [
+/** Bytes of a cut result's preview once JSON-escaped, so ntpo_call can wrap the envelope too. */
+const PREVIEW_MAX_BYTES = 4_096;
+
+/** Left out of a cut result: they point past the rows the cut dropped. */
+const FORWARD_PAGING_KEYS: ReadonlySet<string> = new Set([
   "nextCursor",
-  "cursor",
-  "hasMore",
   "nextOffset",
   "nextPosition",
-  "earlierPosition",
-  "tailStartPosition",
   "nextTextOffset",
-  "total",
-  "totalCount",
-];
-const MAX_PAGING_VALUE_BYTES = 1_024;
+]);
 
 type ToolResult = McpSchema.CallToolResult | McpSchema.InputRequired;
 type ContentBlock = McpSchema.CallToolResult["content"][number];
@@ -42,28 +38,21 @@ const utf8Prefix = (text: string, maxBytes: number) => {
   return text.slice(0, end);
 };
 
-const parseObject = (text: string): Record<string, unknown> | undefined => {
+const parseJson = (text: string): unknown => {
   try {
-    const parsed: unknown = JSON.parse(text);
-    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : undefined;
+    return JSON.parse(text);
   } catch {
     return undefined;
   }
 };
 
-const pagingOf = (source: Record<string, unknown> | undefined) =>
-  Object.fromEntries(
-    PAGING_KEYS.flatMap((key) => {
-      const value = source?.[key];
-      return (typeof value === "string" && bytesOf(value) <= MAX_PAGING_VALUE_BYTES) ||
-        typeof value === "number" ||
-        typeof value === "boolean"
-        ? [[key, value]]
-        : [];
-    }),
-  );
+/** The JSON a preview is cut from, without its forward paging fields; plain text is unchanged. */
+const previewSource = (structured: unknown, text: string): string => {
+  const value = structured ?? parseJson(text);
+  return typeof value === "object" && value !== null
+    ? JSON.stringify(value, (key, field) => (FORWARD_PAGING_KEYS.has(key) ? undefined : field))
+    : text;
+};
 
 /**
  * The result itself when its text fits in maxBytes, otherwise a truncation envelope that does.
@@ -81,26 +70,25 @@ export const capToolResult = (
   const structured =
     result.structuredContent === undefined ? undefined : JSON.stringify(result.structuredContent);
   // Clients show one form or the other, usually the same JSON twice; judge the larger.
-  const originalBytes = Math.max(bytesOf(text), structured === undefined ? 0 : bytesOf(structured));
-  if (originalBytes <= maxBytes) return result;
-  const original = structured ?? text;
+  const sizeBytes = Math.max(bytesOf(text), structured === undefined ? 0 : bytesOf(structured));
+  if (sizeBytes <= maxBytes) return result;
   const base = {
     truncated: true,
-    originalBytes,
+    sizeBytes,
     maxBytes,
-    ...pagingOf(
-      typeof result.structuredContent === "object" && result.structuredContent !== null
-        ? (result.structuredContent as Record<string, unknown>)
-        : parseObject(text),
-    ),
-    hint: `The call completed, but its ${originalBytes}-byte response was cut to ${maxBytes} bytes. Ask for less: a smaller limit, a narrower filter, or the next page.`,
+    hint: `The call completed, but its ${sizeBytes}-byte response is over the ${maxBytes}-byte limit, so only a preview is shown. Repeat it with a smaller limit or a narrower filter.`,
   };
   const encode = (preview: string) => JSON.stringify({ ...base, preview });
-  let preview = utf8Prefix(original, Math.max(0, maxBytes - bytesOf(encode(""))));
+  const emptyBytes = bytesOf(encode(""));
+  const envelopeMaxBytes = Math.min(maxBytes, emptyBytes + PREVIEW_MAX_BYTES);
+  let preview = utf8Prefix(
+    previewSource(result.structuredContent, text),
+    Math.max(0, envelopeMaxBytes - emptyBytes),
+  );
   // JSON escaping can grow the preview; shrink it until the whole envelope fits.
-  for (let over = bytesOf(encode(preview)) - maxBytes; over > 0 && preview.length > 0;) {
+  for (let over = bytesOf(encode(preview)) - envelopeMaxBytes; over > 0 && preview.length > 0;) {
     preview = utf8Prefix(preview, Math.max(0, bytesOf(preview) - over));
-    over = bytesOf(encode(preview)) - maxBytes;
+    over = bytesOf(encode(preview)) - envelopeMaxBytes;
   }
   const envelope = { ...base, preview };
   return new McpSchema.CallToolResult({

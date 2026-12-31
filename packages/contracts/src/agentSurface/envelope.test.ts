@@ -432,6 +432,32 @@ describe("fromToolResult", () => {
     ).toEqual({ status: "ok", value: { width: 10 }, meta: { content: [image] } });
   });
 
+  it("reports a cut response as a final resource_exhausted error with its preview", () => {
+    const cut = {
+      truncated: true,
+      sizeBytes: 90_000,
+      maxBytes: 32_768,
+      hint: "Repeat it with a smaller limit.",
+      preview: '{"rows":[',
+    };
+    expect(
+      errorOf(
+        fromToolResult({ isError: true, structuredContent: cut, content: [text(cut)] }, read),
+      ),
+    ).toEqual({
+      code: "resource_exhausted",
+      reason: "response_truncated",
+      message: cut.hint,
+      retryable: false,
+      details: { truncated: true, sizeBytes: 90_000, maxBytes: 32_768, preview: cut.preview },
+    });
+    // A successful value with its own truncated flag, such as terminal.list, stays ok.
+    expect(fromToolResult({ content: [text({ terminals: [], truncated: true })] }, read)).toEqual({
+      status: "ok",
+      value: { terminals: [], truncated: true },
+    });
+  });
+
   it("refuses invalid parameters as invalid_request", () => {
     expect(errorOf(fromInvalidParams("Missing key threadId"))).toEqual({
       code: "invalid_request",

@@ -1105,7 +1105,8 @@ const make = Effect.gen(function* () {
         resultContextTransferId: null,
         latestTerminalRunId: null,
         latestTerminalStatus: terminal ? status : null,
-        latestTerminalSummary: terminal ? task.result : null,
+        // A remote task has one result, which summary already carries.
+        latestTerminalSummary: null,
         latestTerminalResultContextTransferId: null,
         hasPendingQuestion: pendingRequestIds.length > 0,
         waitTimedOut,

@@ -505,6 +505,30 @@ const isRefusal = (fields: Fields) =>
   (fields.kind === "error" || fields.kind === "refused" || fields.status === "refused") &&
   REASON_KEYS.some((key) => stringOf(fields, key) !== undefined);
 
+/** A completed read whose response the server cut (capToolResult in apps/server/src/mcp). */
+const truncatedResponse = (fields: Fields | undefined): AgentSurfaceResult | undefined => {
+  if (
+    fields?.truncated !== true ||
+    typeof fields.sizeBytes !== "number" ||
+    typeof fields.maxBytes !== "number" ||
+    typeof fields.preview !== "string"
+  )
+    return undefined;
+  const { sizeBytes, maxBytes, preview } = fields;
+  return {
+    status: "error",
+    error: {
+      code: "resource_exhausted",
+      reason: "response_truncated",
+      message:
+        stringOf(fields, "hint") ?? `The ${sizeBytes}-byte response was cut to a short preview.`,
+      // The same call would be cut again; the caller has to ask for less.
+      retryable: false,
+      details: { truncated: true, sizeBytes, maxBytes, preview },
+    },
+  };
+};
+
 export interface ToolResultLike {
   readonly isError?: boolean | undefined;
   readonly structuredContent?: unknown;
@@ -536,6 +560,8 @@ export const fromToolResult = (
     );
   if (result.isError === true) {
     const encoded = asFields(parsedText) ?? structured;
+    const truncated = truncatedResponse(encoded);
+    if (truncated !== undefined) return truncated;
     if (encoded !== undefined && REASON_KEYS.concat().some((key) => key in encoded))
       return fromFailure(encoded, context);
     if (encoded !== undefined && encoded._tag !== undefined) return fromFailure(encoded, context);

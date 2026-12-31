@@ -49,3 +49,31 @@ it("attributes automatic compaction to the system while preserving user messages
     "user",
   ]);
 });
+
+it("spends a tool call's text budget on content, not indentation", () => {
+  const threadId = ThreadId.make("thread:test");
+  const input = { files: Array.from({ length: 20 }, (_, index) => ({ line: index })) };
+  const row = {
+    position: 0,
+    visibility: "local",
+    sourceThreadId: threadId,
+    sourceItemId: TurnItemId.make("item:tool"),
+    item: {
+      type: "dynamic_tool",
+      runId: RunId.make("run:tool"),
+      status: "completed",
+      title: null,
+      toolName: "read",
+      input,
+      output: "done",
+      updatedAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+    },
+  } as unknown as OrchestrationV2ThreadProjection["visibleTurnItems"][number];
+  const [item] = timelineItemsWithinBudget(
+    {},
+    [{ row, maxChars: 500, messagesByThreadId: new Map(), tasksByThreadId: new Map() }],
+    false,
+  ).items;
+  expect(item?.textTruncated).toBe(false);
+  expect(JSON.parse(item?.text ?? "")).toEqual({ toolName: "read", input, output: "done" });
+});
