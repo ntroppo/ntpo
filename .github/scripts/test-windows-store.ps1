@@ -35,7 +35,7 @@ function Test-Step([string] $Name, [scriptblock] $Step) {
 }
 function Stop-Ntpo([string] $Root) {
     Get-NtpoProcess $Root | Stop-Process -Force -ErrorAction SilentlyContinue
-    Wait-Until 'ntpo to close' { (Get-NtpoProcess $Root).Count -eq 0 } 30
+    Wait-Until 'ntpo to close' { @(Get-NtpoProcess $Root).Count -eq 0 } 30
 }
 
 # Microsoft signs the submitted package. Here a copy gets a certificate only this runner trusts.
