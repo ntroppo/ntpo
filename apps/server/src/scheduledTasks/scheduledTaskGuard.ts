@@ -1,5 +1,6 @@
+import { encodePrecheck } from "./scheduledTaskPrecheck.ts";
 import { loggedWebhookPrompt } from "./webhookLogPrompt.ts";
-import type { ScheduledTaskRow } from "./ScheduledTaskRow.ts";
+import { type ScheduledTaskRow, selectTaskRows } from "./ScheduledTaskRow.ts";
 import {
   type ScheduledTask,
   type ScheduledTaskId,
@@ -76,9 +77,7 @@ const LEGACY_DELIVERY_OUTCOMES: ReadonlySet<string> = new Set([
 export function taskQueries(sql: SqlClient.SqlClient) {
   const getRows = (id?: ScheduledTaskId) =>
     sql<ScheduledTaskRow>`
-      SELECT t.*, r.snapshot_json AS last_run_json
-      FROM scheduled_tasks t
-      LEFT JOIN scheduled_task_runs r ON r.firing_id=t.last_firing_id AND r.task_id=t.task_id AND r.task_created_at=t.created_at
+      ${selectTaskRows(sql)}
       ${id === undefined ? sql`ORDER BY t.created_at DESC,t.task_id ASC` : sql`WHERE t.task_id = ${id}`}
     `.pipe(NodeSqliteClient.readOnly);
 
@@ -91,6 +90,9 @@ export function taskQueries(sql: SqlClient.SqlClient) {
       ),
       Effect.mapError((cause) => taskError("Could not load schedule task.", { taskId: id, cause })),
     );
+
+  const keepBaseline = sql`json_extract(scheduled_tasks.precheck_json, '$.command') =
+    json_extract(excluded.precheck_json, '$.command')`;
 
   // Run transitions own run-state columns; settings saves must not overwrite them.
   // Check existence in the write so edits cannot undo concurrent deletion.
@@ -114,6 +116,7 @@ export function taskQueries(sql: SqlClient.SqlClient) {
           enabled,
           notification_policy,
           schedule_json,
+          precheck_json,
           project_id,
           thread_id,
           thread_mode,
@@ -142,6 +145,7 @@ export function taskQueries(sql: SqlClient.SqlClient) {
           ${task.enabled ? 1 : 0},
           ${task.notificationPolicy ?? "all_runs"},
           ${JSON.stringify(task.schedule)},
+          ${task.precheck ? encodePrecheck(task.precheck) : null},
           ${task.projectId},
           ${task.threadId},
           ${scheduledTaskThreadMode(task)},
@@ -171,6 +175,10 @@ export function taskQueries(sql: SqlClient.SqlClient) {
           enabled = excluded.enabled,
           notification_policy = excluded.notification_policy,
           schedule_json = excluded.schedule_json,
+          precheck_json = excluded.precheck_json,
+          last_precheck_hash = CASE WHEN ${keepBaseline} THEN last_precheck_hash END,
+          last_precheck_output = CASE WHEN ${keepBaseline} THEN last_precheck_output END,
+          last_precheck_checked_at = CASE WHEN ${keepBaseline} THEN last_precheck_checked_at END,
           project_id = excluded.project_id,
           -- A first run may bind the thread while this save is in flight; only a
           -- switch to new threads unbinds.

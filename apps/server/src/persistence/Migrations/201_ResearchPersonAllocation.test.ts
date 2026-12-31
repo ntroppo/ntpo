@@ -41,6 +41,7 @@ it.effect("upgrades a 200 allocation without creating an owner, then reopens ide
           [217, "NtpoStoredNames"],
           [218, "ResearchExperimentLog"],
           [219, "ResearchStudyReviews"],
+          [220, "ScheduledTaskPrecheck"],
         ]);
         const sql = yield* SqlClient.SqlClient;
         assert.deepEqual(yield* sql`SELECT * FROM research_allocation_owners`, []);

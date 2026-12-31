@@ -1,3 +1,4 @@
+import { encodePrecheck, settlePrecheck } from "./scheduledTaskPrecheck.ts";
 import {
   CommandId,
   MessageId,
@@ -61,6 +62,7 @@ export class ScheduledTaskRuns extends Context.Service<
     ) => Effect.Effect<boolean, ScheduledTaskError>;
     readonly begin: (input: {
       readonly task: ScheduledTask;
+      readonly precheck?: { readonly hash: string; readonly output: string } | undefined;
       readonly firingId: CommandId;
       readonly messageId: MessageId;
       readonly requestedAt: string;
@@ -128,6 +130,7 @@ export class ScheduledTaskRuns extends Context.Service<
 >()("ntpo/scheduledTasks/ScheduledTaskRuns") {}
 
 interface Row {
+  readonly pending_precheck_json: string | null;
   readonly firing_id: string;
   readonly task_id: string;
   readonly task_created_at: string;
@@ -376,17 +379,27 @@ export const make = Effect.fn("ScheduledTaskRuns.make")(function* (
         Effect.gen(function* () {
           const tasks = yield* sql<{
             readonly created_at: string;
+            readonly updated_at: string;
+            readonly precheck_json: string | null;
+            readonly runtime_mode: string;
             readonly next_run_at: string | null;
             readonly schedule_json: string;
             readonly enabled: number;
             readonly project_id: string;
             readonly thread_id: string | null;
             readonly thread_mode: string;
-          }>`SELECT created_at,next_run_at,schedule_json,enabled,project_id,thread_id,thread_mode FROM scheduled_tasks WHERE task_id=${input.task.id}`;
+          }>`SELECT created_at,updated_at,precheck_json,runtime_mode,next_run_at,schedule_json,enabled,project_id,thread_id,thread_mode FROM scheduled_tasks WHERE task_id=${input.task.id}`;
           const task = tasks[0];
           if (
             !task ||
             task.created_at !== input.task.createdAt ||
+            task.precheck_json !==
+              (input.task.precheck ? encodePrecheck(input.task.precheck) : null) ||
+            (input.task.precheck !== undefined &&
+              (task.updated_at !== input.task.updatedAt ||
+                task.runtime_mode !== input.task.runtimeMode ||
+                task.thread_id !== input.task.threadId ||
+                task.project_id !== input.task.projectId)) ||
             task.next_run_at !== input.task.nextRunAt ||
             task.enabled !== Number(input.task.enabled)
           )
@@ -471,6 +484,10 @@ export const make = Effect.fn("ScheduledTaskRuns.make")(function* (
             yield* sql`INSERT INTO scheduled_task_runs (firing_id,task_id,task_created_at,message_id,trigger_kind,admitted_next_run_at,admitted_schedule_digest,admitted_enabled,webhook_delivery_id,dispatch_status,status,requested_at,snapshot_json,first_bind_project_id)
           VALUES (${input.firingId},${input.task.id},${input.task.createdAt},${input.messageId},${input.triggerKind},${task.next_run_at},${task.schedule_json},${task.enabled},${input.webhookDeliveryId},'dispatching','dispatching',${input.requestedAt},${json},${firstBindProject})`;
           }
+          if (input.precheck && input.task.precheck)
+            yield* sql`UPDATE scheduled_task_runs SET pending_precheck_json=json_object(
+              'command',${input.task.precheck.command},'hash',${input.precheck.hash},'output',${input.precheck.output})
+              WHERE firing_id=${input.firingId}`;
           yield* sql`UPDATE scheduled_tasks SET last_firing_id=${input.firingId},last_run_at=${input.requestedAt},last_run_status='running',last_run_error=NULL,
         last_run_webhook_delivery_id=${input.webhookDeliveryId},run_count=run_count+1 WHERE task_id=${input.task.id} AND created_at=${input.task.createdAt}`;
           yield* prune({ task_id: input.task.id, task_created_at: input.task.createdAt });
@@ -602,6 +619,7 @@ export const make = Effect.fn("ScheduledTaskRuns.make")(function* (
           message: "Scheduled firing changed during observation.",
         });
       if (!changed) continue;
+      if (row.pending_precheck_json) yield* settlePrecheck(sql, row, next.dispatchStatus);
       if (next.dispatchStatus === "accepted" && before.dispatchStatus !== "accepted")
         yield* markDeliveryFired(row.webhook_delivery_id);
       const ended =
@@ -754,6 +772,7 @@ export const make = Effect.fn("ScheduledTaskRuns.make")(function* (
             const json = yield* encode(next);
             yield* sql`UPDATE scheduled_task_runs SET thread_id=${next.threadId},run_id=NULL,dispatch_status=${next.dispatchStatus},
               status=${next.status},completed_at=${next.completedAt},snapshot_json=${json} WHERE firing_id=${row.firing_id}`;
+            if (row.pending_precheck_json) yield* settlePrecheck(sql, row, next.dispatchStatus);
             if (input.outcome.type === "accepted")
               yield* markDeliveryFired(row.webhook_delivery_id);
             const error = input.outcome.type === "failed" ? input.outcome.error : null;

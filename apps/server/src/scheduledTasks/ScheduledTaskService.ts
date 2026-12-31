@@ -1,3 +1,4 @@
+import { makeTaskPrecheck } from "./scheduledTaskPrecheck.ts";
 import { resolveThreadMode } from "./scheduledTaskThreadMode.ts";
 import { hasQueuedOccurrence, makeWebhookQueue, type WebhookAttempt } from "./queuedOccurrence.ts";
 import { taskQueries, deliveryQueries } from "./scheduledTaskGuard.ts";
@@ -179,6 +180,7 @@ export const layer = Layer.effect(
     const secretRequests = yield* SecretRequests.SecretRequests;
     const scheduler = yield* Scheduler.Scheduler;
     const readWebhookOrigin = yield* ScheduledTaskWebhookOrigin;
+    const precheck = yield* makeTaskPrecheck();
     const botRoutines = yield* makeScheduledBotRoutines();
     const memoryPolicy = yield* Effect.serviceOption(ServerSettings.MemoryProviderCommittedPolicy);
     const readMemoryPolicy = Option.isSome(memoryPolicy)
@@ -290,6 +292,7 @@ export const layer = Layer.effect(
             const firing = yield* scheduledRuns.deliveryReceipt(webhook.deliveryId);
             return { task: active, threadId: firing?.threadId ?? null, firing };
           }
+          const skipped = { task: active, threadId: null, firing: null };
           const parsedNextRunAt =
             active.nextRunAt === null ? Option.none() : DateTime.make(active.nextRunAt);
           if (
@@ -298,11 +301,11 @@ export const layer = Layer.effect(
               Option.isNone(parsedNextRunAt) ||
               DateTime.toEpochMillis(parsedNextRunAt.value) > DateTime.toEpochMillis(startedAt))
           ) {
-            return { task: active, threadId: null, firing: null };
+            return skipped;
           }
           if (yield* hasQueuedOccurrence(threadManagement, active, trigger)) {
             yield* rescheduleMissedRun(active, startedAt, "previous occurrence still queued");
-            return { task: active, threadId: null, firing: null };
+            return skipped;
           }
           // A queued delivery must not run a task that was paused, deleted and
           // recreated under the same id, or switched to another trigger while
@@ -329,14 +332,24 @@ export const layer = Layer.effect(
           const commandId = CommandId.make(`scheduled-task:${fireKey}`);
           // A routine in a ntpo bot conversation becomes channel input, never a direct send.
           const routine = yield* botRoutines.kind(active);
+          const check =
+            routine.type === "unowned" ? null : yield* restore(precheck(active, trigger));
+          if (check?.status === "no_change") {
+            yield* notifyChanged;
+            return skipped;
+          }
+          const link = routine.type === "linkable" && check?.status !== "failed";
+          const base = webhook?.prompt ?? active.prompt;
+          const text = check?.status === "changed" ? base + "\n\n" + check.delta : base;
           const messageId = MessageId.make(
-            `${routine.type === "linkable" ? ROUTINE_MESSAGE_PREFIX : "scheduled-task-message:"}${fireKey}`,
+            `${link ? ROUTINE_MESSAGE_PREFIX : "scheduled-task-message:"}${fireKey}`,
           );
           const admission = Effect.gen(function* () {
             if (active.routineMode === "work")
               yield* botRoutines.verifyAdmission(task, webhook?.deliveryId, routine);
             const claim = yield* scheduledRuns.begin({
               task: active,
+              precheck: check?.status === "changed" ? check : undefined,
               firingId: commandId,
               messageId,
               requestedAt: startedAtIso,
@@ -345,9 +358,9 @@ export const layer = Layer.effect(
             });
             if (webhook !== undefined && claim.dispatch)
               yield* sql`UPDATE scheduled_task_webhook_pending SET state='running' WHERE delivery_id=${webhook.deliveryId}`;
-            if (routine.type === "linkable" && claim.dispatch)
+            if (link && claim.dispatch)
               yield* botRoutines.link({
-                task: active,
+                task: { ...active, prompt: text },
                 owner: routine.owner,
                 firingId: commandId,
                 at: startedAtIso,
@@ -355,7 +368,7 @@ export const layer = Layer.effect(
               });
             return claim;
           });
-          const claim = yield* webhook === undefined && routine.type !== "linkable"
+          const claim = yield* webhook === undefined && !link
             ? admission
             : sql.withTransaction(admission);
           if (webhook !== undefined)
@@ -367,10 +380,10 @@ export const layer = Layer.effect(
                 startedAt,
                 "previous scheduled occurrence still active",
               );
-            return { task: active, threadId: null, firing: null };
+            return skipped;
           }
           yield* notifyChanged;
-          if (routine.type === "linkable")
+          if (link)
             return {
               task: active,
               threadId: active.threadId,
@@ -428,10 +441,13 @@ export const layer = Layer.effect(
                         ),
                 }),
               );
+          const dispatchFailure = (cause: unknown) =>
+            taskError("Could not dispatch schedule task.", { cause });
           // Finalization rechecks durable acceptance even when the dispatch call fails.
           const dispatch = Effect.gen(function* () {
             if (routine.type === "unowned") return yield* taskError(BOT_ROUTINE_NEEDS_OWNER);
-            const prompt = yield* prepareScheduledTaskNotificationPrompt(active, webhook?.prompt);
+            if (check?.status === "failed") return yield* taskError(check.error);
+            const prompt = yield* prepareScheduledTaskNotificationPrompt(active, text);
             return yield* active.threadId === null
               ? threadLaunch
                   .launch({
@@ -464,15 +480,11 @@ export const layer = Layer.effect(
                       run:
                         launched.projection.runs.find((c) => c.userMessageId === messageId) ?? null,
                     })),
-                    Effect.mapError((cause) =>
-                      taskError("Could not dispatch schedule task.", { cause }),
-                    ),
+                    Effect.mapError(dispatchFailure),
                   )
               : sendBound(ThreadId.make(active.threadId), active.projectId, prompt, 2).pipe(
                   Effect.map((sent) => ({ threadId: sent.run.threadId, run: sent.run })),
-                  Effect.mapError((cause) =>
-                    taskError("Could not dispatch schedule task.", { cause }),
-                  ),
+                  Effect.mapError(dispatchFailure),
                 );
           });
           const result = yield* restore(dispatch).pipe(Effect.exit);
@@ -717,9 +729,7 @@ export const layer = Layer.effect(
         ScheduledTaskId.make(
           input.commandId ? `scheduled-task:${input.commandId}` : `scheduled-task:${uuid}`,
         );
-      // Look up by the *resolved* id so idempotent creates (commandId replays)
-      // keep their run history, and so real load failures propagate instead
-      // of silently resetting an existing row.
+      // Resolve the id before lookup so commandId replays keep their run history.
       const existingTask = yield* findTask(id);
       const routineMode = input.routineMode ?? existingTask?.routineMode;
       const resolvedMode = resolveThreadMode(input, existingTask);
@@ -770,6 +780,8 @@ export const layer = Layer.effect(
       const task: ScheduledTask = {
         id,
         notificationPolicy,
+        precheck:
+          input.precheck === undefined ? existingTask?.precheck : (input.precheck ?? undefined),
         ...(routineMode === "work" ? { routineMode } : {}),
         title: input.title,
         prompt: input.prompt,

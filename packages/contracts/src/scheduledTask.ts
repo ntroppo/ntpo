@@ -275,7 +275,16 @@ export function scheduledTaskThreadMode(
 
 const RoutineMode = Schema.Literals(["check_in", "work"]);
 
+export const ScheduledTaskPrecheck = Schema.Struct({
+  command: TrimmedNonEmptyString,
+  timeoutMs: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 60_000 })),
+  ).annotate({ description: "Command timeout in milliseconds. Defaults to 15000." }),
+});
+export type ScheduledTaskPrecheck = typeof ScheduledTaskPrecheck.Type;
+
 export const ScheduledTask = Schema.Struct({
+  precheck: ForwardCompatibleOptional(ScheduledTaskPrecheck),
   routineMode: ForwardCompatibleOptional(RoutineMode),
   memoryGrantCeiling: MemoryTaskGrantCeilingField,
   currentMemoryAccess: Schema.optionalKey(MemoryCurrentAccess),
@@ -324,6 +333,7 @@ export const ScheduledTaskListResult = Schema.Struct({
 export type ScheduledTaskListResult = typeof ScheduledTaskListResult.Type;
 
 const ScheduledTaskUpsertInputFields = Schema.Struct({
+  precheck: Schema.optional(Schema.NullOr(ScheduledTaskPrecheck)),
   routineMode: Schema.optional(RoutineMode),
   id: Schema.optional(ScheduledTaskId),
   requireExisting: Schema.optional(Schema.Boolean).annotate({

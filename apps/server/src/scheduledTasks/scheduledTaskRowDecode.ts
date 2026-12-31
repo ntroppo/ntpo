@@ -1,4 +1,9 @@
-import { ScheduledTask, ScheduledTaskId, ScheduledTaskRun } from "@ntpo/contracts";
+import {
+  ScheduledTask,
+  ScheduledTaskId,
+  ScheduledTaskPrecheck,
+  ScheduledTaskRun,
+} from "@ntpo/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -9,7 +14,7 @@ import * as NodeSqliteClient from "@ntpo/shared/nodeSqliteClient";
 
 import { routineOwnerOf } from "./scheduledBotRoutines.ts";
 import { taskError } from "./scheduledTaskError.ts";
-import type { ScheduledTaskRow } from "./ScheduledTaskRow.ts";
+import { type ScheduledTaskRow, selectTaskRows } from "./ScheduledTaskRow.ts";
 import type { WebhookOrigin } from "./ScheduledTaskService.ts";
 import { iso } from "./Schedule.ts";
 import { webhookEndpoint } from "./webhookEndpoint.ts";
@@ -25,6 +30,7 @@ const decodeWorkspaceStrategyJson = Schema.decodeUnknownEffect(
 const decodeModelSelectionJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ScheduledTask.fields.modelSelection),
 );
+const decodePrecheck = Schema.decodeUnknownEffect(Schema.fromJsonString(ScheduledTaskPrecheck));
 const decodeLastRunJson = Schema.decodeUnknownEffect(Schema.fromJsonString(ScheduledTaskRun));
 
 // Runs per task row; list and lookup operations already own the span.
@@ -43,6 +49,7 @@ export const decodeRow = Effect.fnUntraced(
       enabled: row.enabled === 1,
       notificationPolicy: row.notification_policy,
       schedule,
+      ...(row.precheck_json == null ? {} : { precheck: yield* decodePrecheck(row.precheck_json) }),
       projectId: row.project_id,
       threadId: row.thread_id,
       threadMode: row.thread_mode,
@@ -86,8 +93,7 @@ export const listDueTasks = Effect.fn("ScheduledTaskService.listDueTasks")(funct
 ) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<ScheduledTaskRow>`
-    SELECT t.*,r.snapshot_json AS last_run_json FROM scheduled_tasks t
-    LEFT JOIN scheduled_task_runs r ON r.firing_id=t.last_firing_id AND r.task_id=t.task_id AND r.task_created_at=t.created_at
+    ${selectTaskRows(sql)}
     WHERE t.enabled = 1 AND t.next_run_at IS NOT NULL AND t.next_run_at <= ${iso(now)}
       AND NOT EXISTS (SELECT 1 FROM scheduled_task_runs busy WHERE busy.task_id=t.task_id AND busy.task_created_at=t.created_at
         AND (busy.dispatch_bookkept_at IS NULL OR busy.dispatch_status='dispatching'))

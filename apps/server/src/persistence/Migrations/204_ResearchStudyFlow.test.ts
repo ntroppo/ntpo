@@ -37,6 +37,7 @@ it.effect("applies 204_ResearchStudyFlow idempotently and passes foreign key che
           [217, "NtpoStoredNames"],
           [218, "ResearchExperimentLog"],
           [219, "ResearchStudyReviews"],
+          [220, "ScheduledTaskPrecheck"],
         ]);
         const sql = yield* SqlClient.SqlClient;
         const tables = yield* sql<{ name: string }>`
