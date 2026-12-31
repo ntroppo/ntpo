@@ -35,6 +35,7 @@ const WorkerDetail = Schema.Struct({
   pullRequest: Schema.NullOr(GoalWorkerPullRequest),
   lastActivityAt: Schema.NullOr(IsoDateTime),
   reported: Schema.Boolean,
+  tokens: Schema.optionalKey(NonNegativeInt),
   followUps: NonNegativeInt,
   /** The run a follow-up was last sent about, so each run is nudged once. */
   followedUpRunId: Schema.NullOr(RunId),
@@ -47,6 +48,7 @@ const WorkerDetail = Schema.Struct({
   resumedRunId: Schema.NullOr(RunId).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   /** The run a stall was steered on, so a second stall reschedules. */
   steeredRunId: Schema.NullOr(RunId),
+  failedSteerRunId: Schema.optionalKey(RunId),
   lastRunId: Schema.NullOr(RunId),
   note: Schema.NullOr(Schema.String),
 });
@@ -175,7 +177,7 @@ export class GoalStore extends Context.Service<
     /**
      * Claims an action before it runs, in one transaction that re-reads the goal: refused when
      * the generation moved, the goal is paused or being deleted (only interrupts pass then),
-     * the turn or wall-clock budget is spent, or the id was already claimed.
+     * the turn, token or wall-clock budget is spent, or the id was already claimed.
      */
     readonly claim: (request: ClaimRequest) => Effect.Effect<ClaimRefusal | null, GoalStoreError>;
     /**
@@ -252,6 +254,7 @@ const decodeGoalRow = Schema.decodeUnknownEffect(GoalRow);
 const decodeWorkerRow = Schema.decodeUnknownEffect(WorkerRow);
 const decodeEventRow = Schema.decodeUnknownEffect(EventRow);
 const decodeWorkerState = Schema.decodeUnknownEffect(GoalWorkerState);
+const decodeStatusJson = Schema.decodeUnknownEffect(Schema.fromJsonString(FleetGoalStatus));
 const decodeSpecJson = Schema.decodeUnknownEffect(Schema.fromJsonString(FleetGoalSpec));
 const decodeEvent = Schema.decodeUnknownEffect(FleetGoalEvent);
 const encodeGoal = Schema.encodeEffect(FleetGoal);
@@ -365,10 +368,14 @@ const make = Effect.gen(function* () {
         pullRequest: worker.pullRequest,
         lastActivityAt: worker.lastActivityAt,
         reported: worker.reported,
+        ...(worker.tokens === undefined ? {} : { tokens: worker.tokens }),
         followUps: worker.followUps,
         followedUpRunId: worker.followedUpRunId,
         recoveredRunId: worker.recoveredRunId,
         steeredRunId: worker.steeredRunId,
+        ...(worker.failedSteerRunId === undefined
+          ? {}
+          : { failedSteerRunId: worker.failedSteerRunId }),
         resumedRunId: worker.resumedRunId,
         lastRunId: worker.lastRunId,
         note: worker.note,
@@ -637,6 +644,11 @@ const make = Effect.gen(function* () {
               if (taken !== undefined && taken.outcome !== NOT_SENT)
                 return "already_claimed" as const;
               const spec = yield* decodeSpecJson(row.spec_json);
+              if (spec.limits.maxTokens !== null) {
+                const { usage } = yield* decodeStatusJson(row.status_json);
+                if (usage.tokens !== null && usage.tokens >= spec.limits.maxTokens)
+                  return "budget" as const;
+              }
               const [spent] = yield* sql<{ readonly turns: number }>`
                 SELECT COUNT(*) AS turns FROM fleet_goal_actions
                 WHERE goal_id = ${request.goalId}

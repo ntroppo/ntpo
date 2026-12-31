@@ -20,6 +20,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as McpClientAuthority from "../../auth/McpClientAuthority.ts";
 import * as Profiles from "../../ntpoclaw/PermissionProfiles.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
+import { hostFailure } from "../../mcp/hostFailure.ts";
 import * as HostThreadsMcpService from "../../mcp/HostThreadsMcpService.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
@@ -41,6 +42,7 @@ import * as PullRequestService from "../../pullRequest/PullRequestService.ts";
 import * as FleetSync from "../../ntpoclaw/FleetSync.ts";
 import * as SshRemoteDispatch from "../../sshRemote/SshRemoteDispatch.ts";
 import { RescheduleNotAllowed } from "../health/Rescheduler.ts";
+import { providerTokens } from "./goalBudget.ts";
 import type { PullRequestObservation } from "./goalPlan.ts";
 import {
   makeRemoteWorkers,
@@ -120,6 +122,8 @@ export type WorkerReading =
   | {
       readonly kind: "seen";
       readonly terminal: boolean;
+      readonly tokens?: number | null;
+      readonly queuedBehindRun?: boolean;
       readonly runId: RunId | null;
       readonly runStatus: string | null;
       readonly lastActivityAt: string | null;
@@ -168,7 +172,7 @@ export class GoalWorkerRuntime extends Context.Service<
       Launched,
       OrchestratorMcpFailure | GoalOwnerAuthorityLost | RemoteLaunchUnconfirmed
     >;
-    /** Queues a message; with a model selection, the run continues on that model. */
+    /** Steers a stalled run or queues a follow-up, optionally on a new model. */
     readonly followUp: (
       access: OwnerAccess,
       goal: FleetGoal,
@@ -269,8 +273,9 @@ const make = Effect.gen(function* () {
   const placer = (yield* PlacementAdmissionEnabled)
     ? yield* Effect.serviceOption(PlacementPlacer)
     : Option.none<PlacementPlacer["Service"]>();
+  const dispatch = yield* SshRemoteDispatch.SshRemoteDispatch;
   const remote = makeRemoteWorkers({
-    dispatch: yield* SshRemoteDispatch.SshRemoteDispatch,
+    dispatch,
     permissions,
     fleet: yield* FleetSync.NtpoclawFleetSync,
     projects: yield* ProjectStoreV2,
@@ -423,6 +428,11 @@ const make = Effect.gen(function* () {
         return {
           kind: "seen",
           terminal: status.terminal,
+          tokens: null,
+          queuedBehindRun:
+            status.queuedRunId !== null &&
+            status.pendingRequest === null &&
+            status.phase === "running",
           runId: status.run?.runId ?? null,
           runStatus: status.run?.status ?? null,
           lastActivityAt: status.lastActivityAt,
@@ -485,6 +495,10 @@ const make = Effect.gen(function* () {
             ? ({ kind: "missing" } as const)
             : ({ kind: "unknown", message: status.failure.message } as const);
         const seen = status.success;
+        const tokens = yield* threads.getThreadRecords(worker.threadId, ["providerTurns"]).pipe(
+          Effect.map(({ providerTurns }) => providerTokens(providerTurns)),
+          Effect.orElseSucceed(() => null),
+        );
         let result: Extract<WorkerReading, { kind: "seen" }>["result"] = null;
         if (seen.terminal) {
           const read = yield* asOwner(
@@ -509,6 +523,9 @@ const make = Effect.gen(function* () {
         return {
           kind: "seen",
           terminal: seen.terminal,
+          tokens,
+          queuedBehindRun:
+            seen.queuedRunId !== null && seen.pendingRequest === null && seen.phase === "running",
           runId: seen.run?.runId ?? null,
           runStatus: seen.run?.status ?? null,
           lastActivityAt: seen.lastActivityAt,
@@ -730,6 +747,8 @@ const make = Effect.gen(function* () {
     followUp: (access, goal, worker, message, actionId, confirm, modelSelection) => {
       if (worker.threadId === null) return Effect.void;
       const runtimeMode = effectiveRuntimeMode(access, goal);
+      const steer =
+        worker.state === "stalled" && modelSelection === undefined ? worker.lastRunId : null;
       if (worker.host !== null) {
         const { host, threadId } = { host: worker.host, threadId: worker.threadId };
         if (modelSelection !== undefined)
@@ -741,7 +760,38 @@ const make = Effect.gen(function* () {
           );
         return admitRemote(access, goal, host, false, confirm).pipe(
           Effect.flatMap((authority) =>
-            keepLost(remote.send(authority, host, { threadId, message, actionId })),
+            steer === null
+              ? keepLost(remote.send(authority, host, { threadId, message, actionId }))
+              : keepLost(
+                  remote.prepare(authority, host).pipe(
+                    Effect.andThen(
+                      dispatch.callHostTool(
+                        {
+                          host,
+                          tool: "ntpo_thread_send",
+                          writes: true,
+                          timeoutMs: 15_000,
+                          arguments: {
+                            threadId,
+                            message,
+                            clientRequestId: actionId,
+                            mode: "steer",
+                            ...(authority.ceiling === undefined
+                              ? {}
+                              : { permissionProfileCeiling: authority.ceiling }),
+                          },
+                        },
+                        authority.authorize,
+                      ),
+                    ),
+                    Effect.mapError((error) =>
+                      error instanceof SshRemoteDispatch.SshRemoteDispatchError
+                        ? hostFailure(error)
+                        : error,
+                    ),
+                    Effect.asVoid,
+                  ),
+                ),
           ),
         );
       }
@@ -758,7 +808,10 @@ const make = Effect.gen(function* () {
               text: message,
               attachments: [],
               ...senderOf(access),
-              dispatchMode: { type: "queue_after_active" },
+              dispatchMode:
+                steer === null
+                  ? { type: "queue_after_active" }
+                  : { type: "steer_active", targetRunId: steer },
               ...(modelSelection === undefined ? {} : { modelSelection }),
               createdBy: "agent",
               creationSource: "server",

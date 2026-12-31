@@ -33,10 +33,11 @@ import {
   planGoal,
   repairWorkers,
 } from "./goalPlan.ts";
+import { retainReplacedAttempts } from "./goalBudget.ts";
 import { makeGoalMoves } from "./GoalMoves.ts";
 import { makeObserve } from "./GoalObserve.ts";
 import { GoalRecovery } from "./GoalRecovery.ts";
-import { followedUp, launchSelector } from "./goalWorkers.ts";
+import { followedUp, followUpActionId, launchSelector } from "./goalWorkers.ts";
 import {
   type ClaimRefusal,
   type GoalRecord,
@@ -86,7 +87,39 @@ const make = Effect.gen(function* () {
       // was lost (a crash, or a spec change between launch and write) is never orphaned.
       const launches = yield* store.launches(goal.id);
       const repaired = { goal, workers: repairWorkers(goal, record.workers, launches) };
-      const plan = planGoal(goal, repaired.workers, yield* observe(repaired, launches, now));
+      const observation = yield* observe(repaired, launches, now);
+      // A steer can stop the run before its slot write survives. Only its own receipt
+      // distinguishes this from a person stopping a different run.
+      const restored = yield* Effect.forEach(repaired.workers, (worker) => {
+        const seen = observation.workers.get(worker.slot);
+        if (
+          seen?.kind !== "seen" ||
+          seen.runId === null ||
+          worker.steeredRunId === seen.runId ||
+          worker.failedSteerRunId === seen.runId ||
+          worker.state === "superseded" ||
+          !(
+            seen.runStatus === "interrupted" ||
+            seen.runStatus === "cancelled" ||
+            seen.runStatus === "failed" ||
+            seen.queuedBehindRun
+          )
+        )
+          return Effect.succeed(worker);
+        const runId = seen.runId;
+        return store
+          .claimOf(followUpActionId(goal, worker.slot, worker.attempt, runId))
+          .pipe(
+            Effect.map((receipt) =>
+              receipt?.outcome === "steered"
+                ? followedUp({ ...worker, state: "stalled" }, runId)
+                : receipt?.outcome === "steer_failed"
+                  ? { ...worker, failedSteerRunId: runId }
+                  : worker,
+            ),
+          );
+      });
+      const plan = planGoal(goal, restored, observation);
       const workers = new Map(plan.workers.map((worker) => [worker.slot, worker]));
       const events: Array<FleetGoalEvent> = [...plan.events];
       const issues: Array<ActionIssue> = [];
@@ -158,6 +191,7 @@ const make = Effect.gen(function* () {
                                   Effect.succeed(
                                     kind === "followup" &&
                                       (receipt.outcome === "sent" ||
+                                        receipt.outcome === "steered" ||
                                         receipt.outcome === "uncertain")
                                       ? "consumed"
                                       : refusal,
@@ -477,6 +511,8 @@ const make = Effect.gen(function* () {
               const taken = yield* claim(action.actionId, "followup", worker, worker.host);
               if (taken === "consumed")
                 return void workers.set(worker.slot, followedUp(worker, action.runId));
+              if (taken === "already_claimed" && worker.state === "stalled")
+                workers.set(worker.slot, { ...worker, failedSteerRunId: action.runId });
               if (taken !== null) return;
               const current = yield* authority.afterClaim(action.actionId, "followup");
               if (current === null) return;
@@ -492,12 +528,19 @@ const make = Effect.gen(function* () {
                 .pipe(Effect.result);
               if (sent._tag === "Failure" && isLost(sent.failure))
                 return yield* authority.lost(action.actionId, sent.failure);
-              yield* store.settle(
-                action.actionId,
-                sent._tag === "Success" ? "sent" : "failed",
-                nowIso,
-              );
+              const stalled = worker.state === "stalled";
+              const outcome =
+                sent._tag === "Success"
+                  ? stalled
+                    ? "steered"
+                    : "sent"
+                  : stalled
+                    ? "steer_failed"
+                    : "failed";
+              yield* store.settle(action.actionId, outcome, nowIso);
               if (sent._tag === "Failure") {
+                if (stalled)
+                  workers.set(worker.slot, { ...worker, failedSteerRunId: action.runId });
                 failed = true;
                 note(
                   "Warning",
@@ -578,7 +621,8 @@ const make = Effect.gen(function* () {
                 threadId: worker.threadId,
               });
               const step =
-                offered._tag === "SwitchInThread" && worker.host !== null
+                offered._tag === "SwitchInThread" &&
+                (worker.host !== null || action.reason === "stalled")
                   ? ({ _tag: "Relaunch", selection: offered.selection, hop: offered.hop } as const)
                   : offered;
               if (step._tag === "SwitchInThread" && action.runId !== null) {
@@ -723,6 +767,7 @@ const make = Effect.gen(function* () {
         if ((yield* perform(action)) === "deleted") return used;
       }
 
+      retainReplacedAttempts(repaired.workers, observation.workers, workers);
       const failures = failed ? goal.status.failures + 1 : 0;
       const terminal = plan.status.phase === "succeeded" || plan.status.phase === "failed";
       // A finished goal keeps its passes while it still has slots to stop or launches to resolve.

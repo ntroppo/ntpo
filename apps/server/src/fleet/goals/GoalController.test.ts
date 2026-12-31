@@ -310,6 +310,95 @@ describe("GoalController", () => {
     }).pipe(Effect.provide(layerFor(fake)));
   });
 
+  it.effect("counts tokens on each attempt once, including late usage on a replaced thread", () => {
+    const fake = makeFake();
+    const id = "goal_tokens";
+    return Effect.gen(function* () {
+      yield* insert(
+        testGoal(id, {
+          spec: testSpec({
+            limits: { ...testSpec().limits, maxTokens: 40 },
+            workers: { ...testSpec().workers, count: 2 },
+          }),
+        }),
+      );
+      yield* pass(id);
+      yield* pass(id);
+      expect((yield* record(id)).goal.status.usage.tokens).toBeNull();
+      let first = 10;
+      fake.reading = (thread) =>
+        thread === "thread:worker-1"
+          ? { ...failedRun("run:1"), tokens: first }
+          : { ...running(thread, fake), tokens: thread === "thread:worker-2" ? 20 : 8 };
+      yield* pass(id);
+      expect((yield* record(id)).goal.status.usage.tokens).toBe(30);
+      first = 9;
+      yield* pass(id);
+      expect(fake.launches).toHaveLength(3);
+      expect((yield* record(id)).goal.status.usage.tokens).toBe(30);
+      yield* pass(id);
+      expect((yield* record(id)).goal.status.usage.tokens).toBe(38);
+      first = 12;
+      yield* pass(id);
+      fake.reading = () => failedRun("run:2");
+      yield* pass(id);
+      const { goal, workers } = yield* record(id);
+      expect(goal.status.usage.tokens).toBe(40);
+      expect(goal.status.conditions).toContainEqual(
+        expect.objectContaining({ reason: "BudgetExhausted", status: "True" }),
+      );
+      expect(workers[0]?.attempt).toBe(2);
+      expect(workers[1]?.attempt).toBe(1);
+    }).pipe(Effect.provide(layerFor(fake)));
+  });
+
+  it.effect("refuses new claims at the stored token limit while permitting cleanup", () => {
+    const fake = makeFake();
+    return Effect.gen(function* () {
+      const goal = testGoal("goal_claim_tokens", {
+        spec: testSpec({ limits: { ...testSpec().limits, maxTokens: 12 } }),
+      });
+      yield* insert({
+        ...goal,
+        status: { ...goal.status, usage: { ...goal.status.usage, tokens: 12 } },
+      });
+      const store = yield* GoalStore;
+      const claim = (kind: "launch" | "interrupt") =>
+        store.claim({
+          goalId: goal.id,
+          generation: 1,
+          actionId: kind,
+          kind,
+          host: null,
+          slot: 0,
+          nowIso: goal.createdAt,
+        });
+      expect(yield* claim("launch")).toBe("budget");
+      expect(yield* claim("interrupt")).toBeNull();
+    }).pipe(Effect.provide(layerFor(fake)));
+  });
+
+  it.effect("recovers a steered run that stops even if its worker write was lost", () => {
+    const fake = makeFake();
+    const id = "goal_stopped_steer";
+    return Effect.gen(function* () {
+      yield* insert(testGoal(id));
+      yield* pass(id);
+      setHealth(() => ({ _tag: "stalled", idleMs: 1_500_000 }));
+      try {
+        yield* pass(id);
+        expect(fake.followUps).toHaveLength(1);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE fleet_goal_workers SET detail_json = json_set(detail_json, '$.steeredRunId', NULL, '$.followedUpRunId', NULL) WHERE goal_id = ${id}`;
+        fake.ended.add("thread:worker-1");
+        yield* pass(id);
+        expect((yield* record(id)).workers[0]).toMatchObject({ attempt: 2, state: "placing" });
+      } finally {
+        setHealth(() => ({ _tag: "healthy" }));
+      }
+    }).pipe(Effect.provide(layerFor(fake)));
+  });
+
   it.effect("stops acting when the turn budget is spent", () => {
     const fake = makeFake();
     return Effect.gen(function* () {

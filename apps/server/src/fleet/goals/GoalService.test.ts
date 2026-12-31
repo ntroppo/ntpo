@@ -134,6 +134,15 @@ const codeOf = <A, R>(effect: Effect.Effect<A, { readonly code: string }, R>) =>
   );
 
 describe("GoalService", () => {
+  it.effect("accepts a token budget before any worker reports usage", () =>
+    Effect.gen(function* () {
+      const limits = { ...testSpec().limits, maxTokens: 300 };
+      const { goal } = yield* apply("thread:owner", input({}, { limits }));
+      expect(goal.spec.limits.maxTokens).toBe(300);
+      expect(goal.status.usage.tokens).toBeNull();
+    }).pipe(Effect.provide(services)),
+  );
+
   it.effect("creates once per clientRequestId and bumps generation only on a change", () =>
     Effect.gen(function* () {
       const first = yield* apply("thread:owner", input({ clientRequestId: "r1" }));

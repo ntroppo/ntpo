@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { CommandId, ProviderInstanceId, ThreadId } from "@ntpo/contracts";
+import { CommandId, ProviderInstanceId, RunId, ThreadId } from "@ntpo/contracts";
 import * as Effect from "effect/Effect";
 
 import { launchActionId, newWorker } from "./goalPlan.ts";
@@ -38,6 +38,26 @@ describe("GoalWorkerRuntime", () => {
     expect(effectiveRuntimeMode({ runtimeMode: "auto-accept-edits" }, testGoal("g"))).toBe(
       "auto-accept-edits",
     );
+  });
+
+  it.effect("steers the observed stalled run directly", () => {
+    const seen = makeSeen();
+    seen.workerMode = "approval-required";
+    const runId = RunId.make("run:active");
+    return Effect.gen(function* () {
+      yield* (yield* GoalWorkerRuntime).followUp(
+        ownerAccess("full-access"),
+        careful,
+        { ...worker, state: "stalled", lastRunId: runId },
+        "go",
+        "goal:goal_rt:s0:a1:run:active:followup",
+        confirmed(seen),
+      );
+      expect(seen.dispatched[0]?.command).toMatchObject({
+        type: "message.dispatch",
+        dispatchMode: { type: "steer_active", targetRunId: runId },
+      });
+    }).pipe(Effect.provide(layerFor(seen)));
   });
 
   it.effect("launches at the lowered mode, under the thread id named by the action", () => {
@@ -445,6 +465,25 @@ describe("GoalWorkerRuntime", () => {
         }).pipe(Effect.provide(layerFor(seen)));
       },
     );
+
+    it.effect("steers a stalled worker on its host under the owner's ceiling", () => {
+      const seen = fullOwner();
+      return Effect.gen(function* () {
+        yield* (yield* GoalWorkerRuntime).followUp(
+          ownerAccess("full-access"),
+          far,
+          { ...remoteWorker, state: "stalled", lastRunId: RunId.make("run:1") },
+          "go",
+          "stall",
+          confirmed(seen),
+        );
+        expect(seen.remote[0]).toMatchObject({
+          tool: "ntpo_thread_send",
+          args: { mode: "steer", clientRequestId: "stall" },
+          ceiling: "full-access",
+        });
+      }).pipe(Effect.provide(layerFor(seen)));
+    });
 
     it.effect(
       "sends a follow-up under the goal's ceiling, queued and keyed by its action id",

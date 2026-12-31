@@ -9,6 +9,7 @@ import {
   FleetGoalId,
   BUILTIN_PERMISSION_PROFILES,
   type NtpoclawSettings,
+  type OrchestrationV2ProviderTurn,
   OrchestratorMcpFailure,
   RunId,
 } from "@ntpo/contracts";
@@ -70,6 +71,7 @@ interface World {
     readonly runtimeMode: string;
   }>;
   readonly dispatched: Array<string>;
+  readonly turns: Array<Pick<OrchestrationV2ProviderTurn, "tokenUsage" | "turnTokenUsage">>;
   readonly observed: Array<{ readonly threadId: string; readonly sessionId: string | undefined }>;
   /** Whether the worker's run has ended without a report. */
   ended: boolean;
@@ -87,6 +89,7 @@ const makeWorld = (): World => ({
   threads: new Map(),
   launches: [],
   dispatched: [],
+  turns: [],
   observed: [],
   ended: false,
   duringLaunch: null,
@@ -148,6 +151,7 @@ const edge = (world: World) =>
         Effect.succeed(Option.some({ workspaceRoot: "/repo", repositoryIdentity: null } as never)),
     }),
     Layer.mock(ThreadManagement.ThreadManagementService)({
+      getThreadRecords: () => Effect.succeed({ providerTurns: world.turns } as never),
       getThreadShell: (threadId) => Effect.succeed(shellOf(world, threadId)),
       assertReviewTaskSendAllowed: () => Effect.void,
       dispatch: (command) =>
@@ -367,6 +371,61 @@ const tempDatabase = FileSystem.FileSystem.pipe(
 );
 
 describe("a fleet goal owned by an outside MCP client (#493)", () => {
+  it.effect(
+    "charges provider turns once across restart and blocks the next send at the limit",
+    () =>
+      Effect.gen(function* () {
+        const path = yield* tempDatabase;
+        const world = makeWorld();
+        const id = "goal_usage";
+        const usage = GoalStore.pipe(
+          Effect.flatMap((store) => store.get(FleetGoalId.make(id))),
+          Effect.map((record) => record?.goal.status.usage.tokens),
+        );
+        yield* Effect.gen(function* () {
+          const goal = clientGoal(id, yield* issue());
+          yield* insert({
+            ...goal,
+            spec: { ...goal.spec, limits: { ...goal.spec.limits, maxTokens: 60 } },
+          });
+          yield* pass(id);
+          world.turns.push({});
+          yield* pass(id);
+          expect(yield* usage).toBeNull();
+          world.turns.push({
+            tokenUsage: {
+              usedTokens: 40,
+              inputTokens: 30,
+              outputTokens: 10,
+              updatedAt: goal.createdAt,
+            },
+          });
+          yield* pass(id);
+          expect(yield* usage).toBe(40);
+        }).pipe(Effect.provide(server(world, path)));
+        yield* Effect.gen(function* () {
+          yield* pass(id);
+          expect(yield* usage).toBe(40);
+          world.ended = true;
+          world.turns.push({
+            turnTokenUsage: {
+              usageScope: "main_agent",
+              usageStatus: "complete",
+              hasSubagents: false,
+              inputTokens: 15,
+              cachedInputTokens: 8,
+              outputTokens: 5,
+              reasoningTokens: 3,
+            },
+          });
+          yield* pass(id);
+          expect(yield* usage).toBe(60);
+          expect(yield* blockedReason(id)).toBe("BudgetExhausted");
+          expect(world.dispatched).toEqual([]);
+        }).pipe(Effect.provide(server(world, path)));
+      }),
+  );
+
   it.effect(
     "launches as the client, follows its worker across a restart, and stops when revoked",
     () =>

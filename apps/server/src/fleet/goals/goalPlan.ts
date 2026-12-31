@@ -21,6 +21,7 @@ import * as DateTime from "effect/DateTime";
 
 import type { ThreadHealth } from "../health/Health.ts";
 import { nextHealingStep } from "../health/reschedulePolicy.ts";
+import { measureAttempts } from "./goalBudget.ts";
 import { publicWorker, type WorkerRecord } from "./GoalStore.ts";
 import { ntpoCallText } from "@ntpo/contracts/agentSurface/callText";
 import {
@@ -66,6 +67,8 @@ export type SlotObservation =
       readonly kind: "seen";
       readonly health: ThreadHealth;
       readonly terminal: boolean;
+      readonly tokens?: number | null;
+      readonly queuedBehindRun?: boolean;
       readonly runId: RunId | null;
       readonly runStatus: string | null;
       readonly lastActivityAt: string | null;
@@ -225,7 +228,7 @@ const cleanup = (action: GoalAction) =>
 
 export function planGoal(
   goal: FleetGoal,
-  previous: ReadonlyArray<WorkerRecord>,
+  prior: ReadonlyArray<WorkerRecord>,
   observation: GoalObservation,
 ): GoalPlan {
   const nowIso = DateTime.formatIso(DateTime.makeUnsafe(observation.now));
@@ -249,6 +252,11 @@ export function planGoal(
     });
 
   const desired = desiredSlots(goal);
+  const { workers: previous, totalTokens } = measureAttempts(
+    prior,
+    observation.workers,
+    goal.status.usage.tokens,
+  );
   const bySlot = new Map(previous.map((worker) => [worker.slot, worker]));
   const actions: Array<GoalAction> = [];
   let unobserved = false;
@@ -414,6 +422,18 @@ export function planGoal(
           failureClass,
         });
     };
+    const steered = seen.runId !== null && worker.steeredRunId === seen.runId;
+    const steerFailed = worker.failedSteerRunId === seen.runId;
+    if (
+      ((steered || steerFailed) && seen.runStatus === "failed") ||
+      (steered &&
+        (seen.runStatus === "interrupted" ||
+          seen.runStatus === "cancelled" ||
+          (seen.health._tag === "waiting" && seen.queuedBehindRun)))
+    ) {
+      recover("stalled", "unknown", false);
+      return { ...worker, state: "stalled" };
+    }
     if (!seen.terminal) {
       switch (seen.health._tag) {
         case "waiting":
@@ -424,7 +444,7 @@ export function planGoal(
           recover("host_unreachable", "transport_error", false);
           return { ...worker, state: "stalled" };
         case "stalled":
-          if (worker.steeredRunId !== seen.runId)
+          if (!steered && !steerFailed && fresh && worker.followUps < MAX_FOLLOW_UPS)
             return {
               ...followUp(
                 "Report your status in one line: what you are doing now and what blocks you, then continue.",
@@ -718,6 +738,9 @@ export function planGoal(
       ? goal.status.usage.startedAt
       : DateTime.formatIso(DateTime.makeUnsafe(observation.firstClaimAt));
   const budgetSpent =
+    (spec.limits.maxTokens !== null &&
+      totalTokens !== null &&
+      totalTokens >= spec.limits.maxTokens) ||
     (spec.limits.maxTurns !== null && observation.turns >= spec.limits.maxTurns) ||
     (spec.limits.maxWallClockMs !== null &&
       startedAt !== null &&
@@ -748,7 +771,7 @@ export function planGoal(
   } else if (budgetSpent) {
     phase = "blocked";
     reason = "BudgetExhausted";
-    message = "The goal spent its turn or time budget; a person decides what next.";
+    message = "The goal spent its turn, time, or token budget. A person decides what next.";
   } else if (allFailed) {
     phase = "failed";
     reason = "WorkersFailed";
@@ -818,7 +841,7 @@ export function planGoal(
       degraded: troubled || unobserved,
     }),
     workers: workers.map(publicWorker),
-    usage: { ...goal.status.usage, turns: observation.turns, startedAt },
+    usage: { ...goal.status.usage, tokens: totalTokens, turns: observation.turns, startedAt },
     lastReconcileAt: nowIso,
   };
   return { status, workers, actions: bounded, events, truncated: allowed.length > bounded.length };
