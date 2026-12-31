@@ -107,7 +107,7 @@ export type ClaudeAgentSdkQueryOptions = Omit<
 } & ClaudeAgentSdkThreadIdentity;
 
 export interface ClaudeAgentSdkQueryOpenInput {
-  readonly interruptedResume?: true;
+  readonly interruptedResume?: true | "restart_continuation";
   readonly options: ClaudeAgentSdkQueryOptions;
   readonly threadId: ThreadId;
   readonly providerSessionId: OrchestrationV2ProviderSession["id"];
@@ -488,10 +488,8 @@ export const layerQueryRunner: Layer.Layer<
                 sessionId,
                 options: sdkOptions.cwd === undefined ? {} : { dir: sdkOptions.cwd },
                 environment: sdkOptions.env ?? hostEnvironment,
-              }).pipe(
-                Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-                Effect.provideService(Path.Path, path),
-              ),
+              }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner), Effect.provideService(Path.Path, path)),
+            input.interruptedResume === "restart_continuation" ? "restart_continuation" : "native_resume",
           ).pipe(Effect.mapError((cause) => queryRunnerError(cause, "getSessionMessages")))
         : sdkOptions;
       // The SDK can prepend a scope wrapper to native binaries; script entries run through node.

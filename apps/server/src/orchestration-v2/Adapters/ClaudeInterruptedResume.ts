@@ -65,10 +65,13 @@ export function claudeMessagesBeforeTrailingAborts(
   return end;
 }
 
+export type ClaudeInterruptedResumeMode = "native_resume" | "restart_continuation";
+
 export const interruptedResumeOptions = Effect.fn("ClaudeAgentSdkQueryRunner.interruptedResume")(
   function* <E, R>(
     options: ClaudeAgentSdkQueryOptions,
     readHistory: (sessionId: string) => Effect.Effect<string, E, R>,
+    mode: ClaudeInterruptedResumeMode = "native_resume",
   ) {
     if (options.resume === undefined) return options;
     const messages = yield* readHistory(options.resume).pipe(Effect.flatMap(decodeHistory));
@@ -86,7 +89,7 @@ export const interruptedResumeOptions = Effect.fn("ClaudeAgentSdkQueryRunner.int
       ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),
       env: {
         ...options.env,
-        ...(endsOnFailedRequest
+        ...(mode === "restart_continuation" || endsOnFailedRequest
           ? {}
           : {
               CLAUDE_CODE_RESUME_INTERRUPTED_TURN: "1",

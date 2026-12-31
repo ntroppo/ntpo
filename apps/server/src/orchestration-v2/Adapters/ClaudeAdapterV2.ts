@@ -8842,7 +8842,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   threadId: turnInput.threadId,
                   providerSessionId: input.providerSessionId,
                   options: queryOptions,
-                  ...(turnInput.resume ? { interruptedResume: true } : {}),
+                  ...(turnInput.resume
+                    ? { interruptedResume: true as const }
+                    : turnInput.restartContinuationOfRunId !== undefined
+                      ? { interruptedResume: "restart_continuation" as const }
+                      : {}),
                 })
                 .pipe(Effect.map((querySession) => ({ program, querySession }))),
             ),
