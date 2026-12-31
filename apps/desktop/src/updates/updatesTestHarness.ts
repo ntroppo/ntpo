@@ -39,6 +39,7 @@ export interface UpdatesHarnessOptions {
   readonly backendDesiredRunning?: boolean;
   readonly env?: Record<string, string | undefined>;
   readonly platform?: NodeJS.Platform;
+  readonly isWindowsStore?: boolean;
   readonly appPath?: string;
   readonly unwritablePaths?: ReadonlyArray<string>;
   /** Paths whose filesystem is mounted read-only (access fails with EROFS). */
@@ -204,6 +205,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     isPackaged: true,
     resourcesPath: "/missing/resources",
     runningUnderArm64Translation: false,
+    isWindowsStore: options.isWindowsStore === true,
   }).pipe(
     Layer.provide(
       Layer.mergeAll(

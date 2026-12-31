@@ -182,7 +182,7 @@ export const make = Effect.gen(function* () {
             }),
         }).pipe(Effect.orDie),
     );
-  } else if (environment.platform === "win32") {
+  } else if (environment.platform === "win32" && !environment.isWindowsStore) {
     yield* electronApp.setAsDefaultProtocolClient(
       ElectronProtocol.getDesktopScheme(environment.isDevelopment),
     );

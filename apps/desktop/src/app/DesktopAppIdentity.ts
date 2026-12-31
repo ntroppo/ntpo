@@ -101,7 +101,8 @@ export const make = Effect.gen(function* () {
       version: Option.getOrElse(commitHash, () => "unknown"),
     });
 
-    if (environment.platform === "win32") {
+    // Windows assigns an MSIX package its own ID; another one detaches notifications and the taskbar pin.
+    if (environment.platform === "win32" && !environment.isWindowsStore) {
       yield* electronApp.setAppUserModelId(environment.appUserModelId);
     }
 

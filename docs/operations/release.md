@@ -155,6 +155,27 @@ NSIS differential packaging remains enabled. A sidecar layout transition can
 produce a larger one-time download; subsequent small releases retain their
 blockmaps, with a 60 MB maximum for a representative sidecar-to-sidecar update.
 
+## Microsoft Store (Windows)
+
+`pnpm run dist:desktop:win:store --build-version <version>` makes `NTPO-<version>-x64-store.msix`.
+It needs Windows or macOS. The manual workflow `NTPO Microsoft Store` builds it, installs a copy signed with a
+throwaway certificate on a disposable runner, opens and removes it, and never publishes anything.
+Run it with `upload` on to download the package for Partner Center.
+
+- Submit the unsigned package; Microsoft signs it. `--signed` is not needed.
+- The Store refuses a version that starts with 0 and reserves the fourth part, so the package version
+  is one major ahead: 0.1.4 ships as 1.1.4.0 and 1.0.0 as 2.0.0.0. The app still shows 0.1.4.
+  Never submit a preview version.
+- `WINDOWS_STORE_IDENTITY` in `scripts/lib/windows-store.ts` holds the Partner Center product
+  identity. Changing any of the three values makes the submission fail.
+- Microsoft Store updates its installs, so in-app updates are off there.
+- The submission must justify two restricted capabilities. `runFullTrust`: ntpo is a desktop app
+  that starts the coding agents, terminals and Git already on the PC. `unvirtualizedResources`:
+  tools and settings those agents install must stay visible to other apps and survive removing ntpo.
+- State at the start of the listing that ntpo needs a separately installed coding agent, and declare
+  live generative AI.
+- After an update the `ntpo` command in a terminal works again once the app has been opened.
+
 ## 2) Apple signing + notarization setup (macOS)
 
 Apple Silicon review builds use a local ad-hoc signature and skip notarization. Developer ID

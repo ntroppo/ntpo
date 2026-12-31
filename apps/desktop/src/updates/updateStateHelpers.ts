@@ -50,13 +50,15 @@ export function getCanRetryFromState(state: DesktopUpdateState): boolean {
 function getAutoUpdateDisabledReason(args: {
   isDevelopment: boolean;
   isPackaged: boolean;
+  isWindowsStore: boolean;
   platform: NodeJS.Platform;
   appImage?: string | undefined;
   isDebPackage: boolean;
   disabledByEnv: boolean;
   hasUpdateFeedConfig: boolean;
 }): string | null {
-  if (!args.hasUpdateFeedConfig) {
+  // Microsoft Store updates its own installs.
+  if (args.isWindowsStore || !args.hasUpdateFeedConfig) {
     return "Automatic updates are not available because no update feed is configured.";
   }
   if (args.isDevelopment || !args.isPackaged) {
@@ -128,6 +130,7 @@ export const makeDesktopUpdateAvailability = Effect.fn("desktop.updates.makeAvai
         getAutoUpdateDisabledReason({
           isDevelopment: environment.isDevelopment,
           isPackaged: environment.isPackaged,
+          isWindowsStore: environment.isWindowsStore === true,
           platform: environment.platform,
           appImage: Option.getOrUndefined(config.appImagePath),
           isDebPackage,

@@ -32,6 +32,8 @@ export interface MakeDesktopEnvironmentInput {
   readonly isPackaged: boolean;
   readonly resourcesPath: string;
   readonly runningUnderArm64Translation: boolean;
+  /** Installed as an MSIX package: Windows owns its identity, links and updates. */
+  readonly isWindowsStore?: boolean;
 }
 
 export class DesktopEnvironment extends Context.Service<
@@ -42,6 +44,7 @@ export class DesktopEnvironment extends Context.Service<
     readonly platform: NodeJS.Platform;
     readonly processArch: string;
     readonly isPackaged: boolean;
+    readonly isWindowsStore?: boolean;
     readonly isDevelopment: boolean;
     readonly insecureDevSecretStorage?: boolean;
     readonly appVersion: string;
@@ -199,6 +202,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
     platform: input.platform,
     processArch: input.processArch,
     isPackaged: input.isPackaged,
+    isWindowsStore: input.isWindowsStore === true,
     isDevelopment,
     insecureDevSecretStorage: config.insecureDevSecretStorage,
     appVersion: input.appVersion,

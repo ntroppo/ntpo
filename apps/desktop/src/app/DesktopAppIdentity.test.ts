@@ -35,6 +35,7 @@ interface ElectronAppCalls {
   readonly setAboutPanelOptions: Array<Electron.AboutPanelOptionsOptions>;
   readonly setDockIcon: string[];
   readonly setName: string[];
+  readonly setAppUserModelId?: string[];
 }
 
 const layerElectronApp = (calls: ElectronAppCalls) =>
@@ -57,7 +58,10 @@ const layerElectronApp = (calls: ElectronAppCalls) =>
       Effect.sync(() => {
         calls.setAboutPanelOptions.push(options);
       }),
-    setAppUserModelId: () => Effect.void,
+    setAppUserModelId: (id) =>
+      Effect.sync(() => {
+        calls.setAppUserModelId?.push(id);
+      }),
     getAppMetrics: Effect.succeed([]),
     setAsDefaultProtocolClient: () => Effect.succeed(true),
     setDesktopName: () => Effect.void,
@@ -148,6 +152,28 @@ const withIdentity = <A, E, R>(
 };
 
 describe("DesktopAppIdentity", () => {
+  it.effect.each([
+    { isWindowsStore: false, expected: ["org.ntroppo.ntpo"] },
+    { isWindowsStore: true, expected: [] },
+  ])(
+    "keeps the ID Windows gave a Store install (Store: $isWindowsStore)",
+    ({ isWindowsStore, expected }) => {
+      const calls = {
+        setAboutPanelOptions: [],
+        setDockIcon: [],
+        setName: [],
+        setAppUserModelId: [] as string[],
+      };
+      return withIdentity(
+        Effect.gen(function* () {
+          yield* (yield* DesktopAppIdentity.DesktopAppIdentity).configure;
+          assert.deepEqual(calls.setAppUserModelId, expected);
+        }),
+        { calls, environment: { platform: "win32", isWindowsStore } },
+      );
+    },
+  );
+
   it.effect("isolates the V2 profile even when the legacy V1 profile exists", () =>
     withIdentity(
       Effect.gen(function* () {

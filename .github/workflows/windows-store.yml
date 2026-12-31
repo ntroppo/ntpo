@@ -1,0 +1,121 @@
+# Builds the Microsoft Store package and installs it on a disposable runner. It never publishes anything:
+# a maintainer downloads the package and submits it in Partner Center.
+name: NTPO Microsoft Store
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version such as 0.1.4; the checked-in version when empty
+        type: string
+        default: ""
+      upload:
+        description: Keep the package for download (uses the account's artifact storage)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/desktop/package.json
+          sparse-checkout-cone-mode: false
+      - id: version
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          version=${REQUESTED:-$(jq -er .version apps/desktop/package.json)}
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Expected a version such as 0.1.4"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+  ssh-runtime:
+    needs: version
+    uses: ./.github/workflows/ssh-runtime.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+  package:
+    needs: [version, ssh-runtime]
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      NTPO_TELEMETRY_ENABLED: "false"
+      NTPO_DEV_SEED: "0"
+      STORE_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.12.1"
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - name: Prepare the Windows build tools
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { throw "Rust target setup failed" }
+          $vs = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer"
+          $install = & "$vs\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$install) { throw "Missing Visual C++ build tools" }
+          $toolset = Get-ChildItem "$install\VC\Tools\MSVC" -Directory | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+          if (!(Test-Path "$($toolset.FullName)\lib\spectre\x64")) {
+            $options = @('modify', '--installPath', ('"' + $install + '"'), '--add', 'Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre', '--quiet', '--norestart')
+            $setup = Start-Process "$vs\setup.exe" -ArgumentList $options -WorkingDirectory $env:RUNNER_TEMP -Wait -PassThru
+            if ($setup.ExitCode -notin 0,3010) { throw "Spectre libraries setup failed with $($setup.ExitCode)" }
+          }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ssh-runtime-${{ github.run_id }}-x64
+          path: ssh-runtime
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ssh-runtime-${{ github.run_id }}-arm64
+          path: ssh-runtime
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Build the Store package
+        env:
+          # Like the preview, it bundles the Linux runtimes and omits the macOS one.
+          NTPO_DESKTOP_SSH_RUNTIME_BUNDLE_OPTIONAL: "true"
+          NTPO_DESKTOP_SSH_RUNTIME_ARCHIVE_DIR: ssh-runtime
+        run: pnpm run dist:desktop:win:store --build-version $env:STORE_VERSION --output-dir release
+      - name: Install, open and remove it on the disposable runner
+        run: ./.github/scripts/test-windows-store.ps1
+      - name: Run the Windows App Certification Kit
+        # Partner Center repeats these checks, so a runner without the kit only loses the early warning.
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          $kit = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"
+          if (!(Test-Path -LiteralPath $kit)) { throw 'This runner has no App Certification Kit.' }
+          $report = "$env:RUNNER_TEMP\wack.xml"
+          & $kit reset
+          & $kit test -appxpackagepath "$env:RUNNER_TEMP\ntpo-store-test.msix" -reportoutputpath $report
+          [xml] $result = Get-Content -LiteralPath $report -Raw
+          "Overall: $($result.REPORT.OVERALL_RESULT)"
+          foreach ($test in $result.SelectNodes('//TEST')) {
+            $outcome = $test.RESULT.InnerText.Trim()
+            if ($outcome -ne 'PASS') {
+              "$outcome  $($test.NAME)  (optional: $($test.OPTIONAL))"
+              $test.SelectNodes('.//MESSAGE') | Select-Object -First 5 | ForEach-Object { "    $($_.TEXT)" }
+            }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.upload
+        with:
+          name: ntpo-store-${{ needs.version.outputs.version }}
+          path: release/*-store.msix
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error

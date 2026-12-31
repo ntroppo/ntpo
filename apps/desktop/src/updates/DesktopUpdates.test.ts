@@ -107,6 +107,17 @@ describe("DesktopUpdates", () => {
     },
   );
 
+  it.effect("leaves updates to Microsoft Store even when an update feed is configured", () => {
+    const harness = makeHarness({ platform: "win32", isWindowsStore: true });
+    return Effect.gen(function* () {
+      const updates = yield* DesktopUpdates.DesktopUpdates;
+      yield* updates.configure;
+      assert.equal((yield* updates.getState).status, "disabled");
+      assert.equal((yield* updates.check("manual")).checked, false);
+      assert.equal(harness.checkCount(), 0);
+    }).pipe(Effect.scoped, Effect.provide(harness.layer));
+  });
+
   it.effect("updates Linux .deb installs and leaves other non-AppImage installs off", () =>
     Effect.gen(function* () {
       const linuxState = (packageType: string | undefined) =>

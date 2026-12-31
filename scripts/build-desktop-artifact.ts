@@ -68,6 +68,11 @@ import {
 } from "@ntpo/shared/officeCjkFontAssets";
 import { scanReleasePayload, writePayloadReport } from "./lib/release-verify.ts";
 import {
+  stageWindowsStorePackage,
+  WINDOWS_STORE_TARGET,
+  windowsStoreBuildConfig,
+} from "./lib/windows-store.ts";
+import {
   parseWslRuntimeArchiveMembers,
   SshRuntimeArchiveValidationError,
   SSH_RUNTIME_EXTRA_RESOURCES,
@@ -2726,6 +2731,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       };
     }
     buildConfig.win = winConfig;
+    if (target === WINDOWS_STORE_TARGET) Object.assign(buildConfig, windowsStoreBuildConfig);
   }
 
   return buildConfig;
@@ -3637,6 +3643,17 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     options.platform === "win"
       ? path.join(stageAppDir, WINDOWS_SERVER_RESOURCE_SOURCE_DIR, WINDOWS_SERVER_ASAR_RESOURCE)
       : undefined;
+  const description = "Human-led research agent workspace";
+  if (options.target === WINDOWS_STORE_TARGET) {
+    yield* stageWindowsStorePackage({
+      repoRoot,
+      buildResourcesDir: stageResourcesDir,
+      version: appVersion,
+      arch: options.arch === "arm64" ? "arm64" : "x64",
+      executableName: DESKTOP_EXECUTABLE_NAME,
+      description,
+    });
+  }
   const stagePackageJson: StagePackageJson = {
     name: LINUX_PACKAGE_NAME,
     desktopName: LINUX_DESKTOP_NAME,
@@ -3646,7 +3663,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     ...(macWebAuthn ? { ntpoWebAuthn: macWebAuthn } : {}),
     private: true,
     packageManager: rootPackageJson.packageManager,
-    description: "Human-led research agent workspace",
+    description,
     license: "MIT",
     homepage: "https://github.com/ntroppo/ntpo",
     author: "ntroppo",
