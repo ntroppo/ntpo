@@ -55,9 +55,9 @@ import { contextMenuSourceOf, openContextMenuFromKeyboard } from "~/contextMenuS
 import type { DesignNavigation } from "./designView";
 import { nextTabIndex } from "./workspaceView";
 import { ProviderLogo } from "~/components/chat/ProviderLogo";
-import { DualPaneSplitToggle } from "./DualPaneSplitToggle";
 import { QuickLaunchPopover } from "./QuickLaunchPopover";
 import { inferThreadDriver } from "./threadDriver";
+import { useDualPaneSplit } from "./useDualPaneSplit";
 import { setFixedTabHidden, useHiddenFixedTabs, type FixedTab } from "./fixedTabs";
 
 const tabWidth = 156;
@@ -477,6 +477,7 @@ export function OpenWorkspaces({
   design?: DesignTab | null;
 }) {
   const { open, closed } = useOpenWorkspaces();
+  const dualPane = useDualPaneSplit(open);
   const terminals = useDeviceTerminalTabs()?.strip ?? [];
   const [stored, setReports] = useAtom(archiveTabs);
   const activeId = report?.id;
@@ -833,8 +834,7 @@ export function OpenWorkspaces({
           <TooltipPopup>{newChatLabel}</TooltipPopup>
         </Tooltip>
         <QuickLaunchPopover />
-        <DualPaneSplitToggle open={open} />
-        {(hasTabs || closed.length > 0 || reopen.length > 0) && (
+        {(dualPane || hasTabs || closed.length > 0 || reopen.length > 0) && (
           <Menu>
             <MenuTrigger
               render={
@@ -892,6 +892,18 @@ export function OpenWorkspaces({
                     {documentLabel}
                   </MenuItem>
                 </>
+              )}
+              {dualPane && (
+                <MenuItem onClick={dualPane.toggle}>
+                  <Columns2Icon aria-hidden />
+                  {dualPane.shown
+                    ? ko
+                      ? "나란히 보기 끄기"
+                      : "Close side by side"
+                    : ko
+                      ? "두 대화 나란히 보기"
+                      : "Two chats side by side"}
+                </MenuItem>
               )}
               {closed.length > 0 && (
                 <MenuGroup>

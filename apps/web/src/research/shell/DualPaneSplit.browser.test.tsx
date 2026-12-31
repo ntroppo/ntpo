@@ -228,24 +228,27 @@ async function launch(width = 1200) {
     router,
     mounts: () => mounts,
     stream: (text: string) => registry.set(fixture.live as Atom.Writable<string>, text),
-    toggle: screen.getByRole("button", { name: "2분할" }),
+    menu: screen.getByRole("button", { name: "열린 작업 목록" }),
+    choose: async (name: string) => {
+      await screen.getByRole("button", { name: "열린 작업 목록" }).click();
+      await page.getByRole("menuitem", { name }).click();
+    },
     pane: screen.getByRole("region", { name: "나란히 보는 대화" }),
     main: screen.getByRole("main"),
   };
 }
 
+const OPEN = "두 대화 나란히 보기";
 const box = (element: Element) => element.getBoundingClientRect();
 
 it("splits the canvas in half with the second server's load and live messages", async () => {
   using _locale = setup();
   await using screen = await launch();
-  const { toggle, pane, main } = screen;
-  await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+  const { pane, main } = screen;
   await expect.element(pane).not.toBeInTheDocument();
   expect(fixture.followed.size).toBe(0);
 
-  await toggle.click();
-  await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+  await screen.choose(OPEN);
   await expect.element(pane).toBeVisible();
   expect(Math.abs(box(pane.element()).width - box(main.element()).width)).toBeLessThanOrEqual(1);
   expect(box(main.element()).right).toBeLessThanOrEqual(box(pane.element()).left);
@@ -269,7 +272,7 @@ it("splits the canvas in half with the second server's load and live messages", 
 it("switches the second conversation from the server list", async () => {
   using _locale = setup();
   await using screen = await launch();
-  await screen.toggle.click();
+  await screen.choose(OPEN);
   await screen.pane.getByRole("combobox", { name: "나란히 볼 대화 고르기" }).click();
   await expect.element(page.getByText("GPU server").last()).toBeVisible();
   await expect.element(page.getByRole("option", { name: "메인 대화" })).not.toBeInTheDocument();
@@ -282,7 +285,7 @@ it("switches the second conversation from the server list", async () => {
 it("moves the second conversation into the main pane and keeps the first beside it", async () => {
   using _locale = setup();
   await using screen = await launch();
-  await screen.toggle.click();
+  await screen.choose(OPEN);
   await screen.pane.getByRole("button", { name: "이 대화로 이동" }).click();
   await vi.waitFor(() => expect(screen.router.state.location.pathname).toBe("/gpu/train"));
   expect(useDualPaneSplitStore.getState().secondaryThread).toEqual(MAIN);
@@ -292,7 +295,7 @@ it("moves the second conversation into the main pane and keeps the first beside 
 it("asks a chart's follow-up in the conversation the chart belongs to", async () => {
   using _locale = setup();
   await using screen = await launch();
-  await screen.toggle.click();
+  await screen.choose(OPEN);
   await screen.pane.getByRole("button", { name: "원인 찾기" }).click();
   await vi.waitFor(() => expect(screen.router.state.location.pathname).toBe("/gpu/train"));
   expect(useComposerDraftStore.getState().getComposerDraft(TRAIN)?.prompt).toBe(
@@ -303,7 +306,7 @@ it("asks a chart's follow-up in the conversation the chart belongs to", async ()
 it("points to the switcher when the main pane opens the same conversation", async () => {
   using _locale = setup();
   await using screen = await launch();
-  await screen.toggle.click();
+  await screen.choose(OPEN);
   await expect.element(screen.pane).toBeVisible();
   await screen.router.navigate({ to: "/$environmentId/$threadId", params: TRAIN });
   await expect.element(screen.pane.getByText(/왼쪽에 열려 있는 대화예요/)).toBeVisible();
@@ -315,12 +318,16 @@ it("points to the switcher when the main pane opens the same conversation", asyn
 it("gives the whole canvas back to the chat on close", async () => {
   using _locale = setup();
   await using screen = await launch();
-  await screen.toggle.click();
+  await screen.choose(OPEN);
   await screen.pane.getByRole("button", { name: "분할 닫기" }).click();
   await expect.element(screen.pane).not.toBeInTheDocument();
-  await expect.element(screen.toggle).toHaveAttribute("aria-pressed", "false");
   expect(box(screen.main.element()).width).toBe(window.innerWidth);
   expect(screen.mounts()).toBe(1);
+
+  await screen.choose(OPEN);
+  await expect.element(screen.pane).toBeVisible();
+  await screen.choose("나란히 보기 끄기");
+  await expect.element(screen.pane).not.toBeInTheDocument();
 });
 
 it("collapses to a notice without following the thread while the canvas is narrow", async () => {
@@ -350,5 +357,5 @@ it("offers no split without a second conversation", async () => {
   fixture.shells = fixture.shells.slice(0, 1);
   await using screen = await launch();
   await expect.element(screen.getByRole("button", { name: "새 대화", exact: true })).toBeVisible();
-  await expect.element(screen.toggle).not.toBeInTheDocument();
+  await expect.element(screen.menu).not.toBeInTheDocument();
 });
