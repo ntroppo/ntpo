@@ -256,6 +256,99 @@ describe("ResearchReview", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect(
+    "patches original line ranges in any order, retaining CRLF boundaries and deduplicating identical results",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ResearchService.ResearchService;
+        const first = yield* service.reportPublish({
+          projectId,
+          title: "t",
+          markdown: "one\r\ntwo\r\nthree\r\nfour\r\n",
+        });
+        const { reportId, sha256: baseSha256 } = first;
+        const patch = {
+          projectId,
+          reportId,
+          baseSha256,
+          title: "t",
+          edits: [
+            { startLine: 4, endLine: 4, replacement: "last" },
+            { startLine: 1, endLine: 2, replacement: "new" },
+          ],
+        };
+        const next = yield* service.reportPublish(patch);
+        assert.strictEqual(next.version, 2);
+        const read = yield* service.reportRead({ reportId });
+        assert.strictEqual(read.markdown, "new\r\nthree\r\nlast\r\n");
+        assert.strictEqual(read.totalLines, 4);
+        assert.strictEqual(read.truncated, false);
+        assert.deepStrictEqual(
+          yield* service.reportPublish({
+            ...patch,
+            baseSha256: next.sha256,
+            edits: [{ startLine: 1, endLine: 1, replacement: "new" }],
+          }),
+          next,
+        );
+        assert.strictEqual(yield* reason(service.reportPublish(patch)), "revision_conflict");
+        const old = yield* service.reportRead({ reportId, version: 1, lineEnd: 2 });
+        assert.strictEqual(old.markdown, "one\r\ntwo");
+        assert.strictEqual(old.totalLines, 5);
+        assert.strictEqual(old.truncated, true);
+        assert.strictEqual(
+          (yield* service.reportRead({ reportId, lineStart: 3 })).markdown,
+          "last\r\n",
+        );
+        assert.strictEqual(
+          yield* reason(service.reportRead({ reportId, lineStart: 3, lineEnd: 2 })),
+          "invalid",
+        );
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "refuses overlapping, empty and out-of-bounds patches without appending a version",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ResearchService.ResearchService;
+        const first = yield* service.reportPublish({ projectId, title: "t", markdown: "a\nb\nc" });
+        const { reportId, sha256: baseSha256 } = first;
+        const edit = (startLine: number, endLine: number) => ({
+          startLine,
+          endLine,
+          replacement: "x",
+        });
+        for (const edits of [
+          [],
+          [edit(2, 3), edit(1, 2)],
+          [edit(0, 1)],
+          [edit(2, 1)],
+          [edit(1, 4)],
+          [edit(1.5, 2)],
+        ]) {
+          assert.strictEqual(
+            yield* reason(
+              service.reportPublish({ projectId, title: "t", reportId, baseSha256, edits }),
+            ),
+            "invalid",
+          );
+        }
+        assert.strictEqual(
+          yield* reason(
+            service.reportPublish({
+              projectId,
+              reportId,
+              baseSha256,
+              edits: [{ startLine: 1, endLine: 1, replacement: "가".repeat(700_000) }],
+            }),
+          ),
+          "too_large",
+        );
+        assert.deepStrictEqual((yield* service.reportRead({ reportId })).version, first);
+      }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("keeps one version when the latest report is published again unchanged", () =>
     Effect.gen(function* () {
       const research = yield* ResearchService.ResearchService;

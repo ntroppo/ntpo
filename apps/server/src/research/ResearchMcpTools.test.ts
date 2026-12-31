@@ -32,8 +32,10 @@ import { ThreadManagementService } from "../orchestration-v2/ThreadManagementSer
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as Results from "../threadResults/ThreadResultService.ts";
 import * as Research from "./ResearchService.ts";
+import { AgentStudyGetResult } from "./ResearchStudyAgentApi.ts";
 import { getWorkspaceState } from "./ResearchWorkspaceState.ts";
 
+const decodeStudy = Schema.decodeUnknownEffect(AgentStudyGetResult);
 const decodeReport = Schema.decodeUnknownEffect(ResearchReportVersion);
 const decodeProposal = Schema.decodeUnknownEffect(ResearchAgentProposal);
 const threadId = ThreadId.make("research-test");
@@ -537,20 +539,138 @@ it.effect("reads and reviews the thread's own study report but refuses to publis
   }).pipe(Effect.provide(registered)),
 );
 
+const seedStudy = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO projection_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at) VALUES (${project},'Proj','/tmp/proj','[]','2026-01-01','2026-01-01')`;
+  yield* sql`INSERT INTO research_job_accounts(project_id,authority_id,unit,capacity) VALUES (${project},'auth-1','cpu_ms',5000)`;
+  yield* sql`INSERT INTO research_study_targets(target_id,project_id,label,mode,enrollment_generation,enrollment_digest,public_key_pem,private_key_pem,config_json,created_at)
+        VALUES ('local-machine',${project},'Local','local',1,${"a".repeat(64)},'','','{"allowed":true,"runtimes":["node-26","sh"],"data":["local-workspace"],"slots":2,"cpuMilli":2000,"ramBytes":1073741824,"wallMs":30000,"tier":1,"estimateMs":null,"sshHost":null,"sshPort":null}',1000)`;
+  yield* sql`INSERT INTO research_studies(study_id,project_id,thread_id,authority_id,owner_session_id,hypothesis,metric,metric_unit,metric_direction,baseline_command,experiment_command,follow_up_command,allowed_targets_json,budget_unit,budget_ceiling,expires_at,policy,coordinator_mode,coordinator_status,coordinator_epoch,workspace_mode,samples,report_id,direction_revision,status,locale,created_at,updated_at)
+        VALUES ('study_mcp_1',${project},${threadId},'auth-1','sess-1','Batching reduces latency','latency_ms','ms','lower_is_better','echo latency_ms=20','echo latency_ms=12',NULL,'["local-machine"]','cpu_ms',5000,9999999999999,'fast-result','local','active',1,'worktree',3,NULL,0,'awaiting_plan','en',1000,1000)`;
+
+  yield* sql`INSERT INTO research_allocation_offers VALUES('auth-1','test',${project},'cpu_ms',5000,1000,2000,'verifier',1100,'sess-1')`;
+  yield* sql`INSERT INTO research_allocation_owners VALUES ('auth-1',${project},'cpu_ms','sess-1','person',1100)`;
+  return sql;
+});
+
+it.effect(
+  "keeps pending decisions and recent context in a compact study brief and expands selected history since a timestamp",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* seedStudy;
+      const studyId = "study_mcp_1";
+      const tail = "x".repeat(4093) + "end";
+      for (let n = 1; n <= 12; n++) {
+        yield* call("study_propose_plan", validArgs("study_propose_plan"));
+        const createdAt = n * 1000;
+        const entry = { entryId: "e" + n, createdAt, kind: "note", text: "z".repeat(2000) };
+        yield* sql`INSERT INTO research_study_entries VALUES (${studyId},${entry.entryId},${JSON.stringify(entry)},${createdAt})`;
+        yield* sql`INSERT INTO research_study_runs(
+        run_id,study_id,project_id,authority_id,question_id,job_id,attempt_id,dispatch_id,operation_key,
+        target_id,target_mode,policy,placement_reason,condition_label,command,status,execution,
+        baseline_value,condition_value,unit,stdout_tail,stderr_tail,started_at,finished_at)
+        SELECT ${"run-" + n},study_id,project_id,authority_id,question_id,'job','attempt','dispatch','op',
+        'local-machine','local','fast-result','Local','batch','echo','completed','completed',
+        20,12,'ms',${tail},${tail},${createdAt},${createdAt} FROM research_questions_v2 WHERE status='open'`;
+        yield* sql`UPDATE research_questions_v2 SET status='confirmed' WHERE status='open'`;
+      }
+      yield* call("study_propose_plan", {
+        ...validArgs("study_propose_plan"),
+        question: "Which batch?",
+      });
+      yield* sql`UPDATE research_questions_v2 SET updated_at=12000 WHERE status='open'`;
+      const readStudy = (input: Record<string, unknown>) =>
+        call("study_get", input).pipe(
+          Effect.flatMap((result) => decodeStudy(result.structuredContent)),
+        );
+      const response = yield* call("study_get", { studyId });
+      expect(Buffer.byteLength(JSON.stringify(response.structuredContent))).toBeLessThan(6144);
+      const brief = yield* decodeStudy(response.structuredContent);
+      expect(brief).toMatchObject({
+        account: { available: 5000 },
+        coordinator: { status: "active" },
+        questions: [
+          { status: "open", question: "Which batch?", options: [{ id: "o1" }, { id: "o2" }] },
+        ],
+        runs: expect.arrayContaining([
+          expect.objectContaining({
+            runId: "run-12",
+            stdoutTail: expect.stringMatching(/^x{1,256}end$/),
+          }),
+          expect.objectContaining({ runId: "run-1", status: "completed", conditionValue: 12 }),
+        ]),
+        journal: expect.arrayContaining([expect.objectContaining({ entryId: "e12" })]),
+      });
+      expect(brief.runs).toHaveLength(12);
+      expect(brief.runs[0]?.runId).toBe("run-12");
+      expect(brief.runs[1]).not.toHaveProperty("stdoutTail");
+      expect(brief.journal).toHaveLength(3);
+      const since = "1970-01-01T00:00:12Z";
+      expect(yield* readStudy({ include: ["full"], since })).toMatchObject({
+        questions: [{ question: "Which batch?" }],
+        targets: [],
+        runs: [{ runId: "run-12", stdoutTail: tail, stderrTail: tail, jobId: "job" }],
+        journal: [{ entryId: "e12", text: "z".repeat(2000) }],
+      });
+      const expanded = yield* readStudy({ include: ["questions", "targets"] });
+      expect((yield* readStudy({ include: ["journal"] })).journal).toHaveLength(12);
+      expect(expanded.questions).toHaveLength(13);
+      expect(expanded.targets).toMatchObject([{ slots: 2 }]);
+      expect(expanded.runs).toEqual(brief.runs);
+      expect(yield* readStudy({ include: ["runs"], since })).toMatchObject({
+        runs: [{ runId: "run-12", stderrTail: tail }],
+      });
+      expect(yield* Effect.result(call("study_get", { since: "yesterday" }))).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "InvalidParams" },
+      });
+    }).pipe(Effect.provide(registered)),
+);
+
+it.effect("reads inclusive lines and publishes only against the latest owned report hash", () =>
+  Effect.gen(function* () {
+    const first = yield* decodeReport(
+      (yield* call("report_publish", { title: "Trial", markdown: "first\nsecond\nthird" }))
+        .structuredContent,
+    );
+    const { reportId, sha256: baseSha256 } = first;
+    const edit = { startLine: 2, endLine: 2, replacement: "A\nB" };
+    const patch = { reportId, baseSha256, edits: [edit] };
+    for (const input of [
+      { baseSha256, edits: [edit] },
+      { reportId, markdown: "full text without a title" },
+      { ...patch, edits: [edit, edit] },
+      { ...patch, ...sample },
+      { reportId, edits: [edit] },
+      { reportId, baseSha256 },
+    ]) {
+      expect((yield* call("report_publish", input)).isError).toBe(true);
+    }
+    expect((yield* call("report_publish", patch)).structuredContent).toMatchObject({
+      version: 2,
+      title: "Trial",
+      threadId,
+      runId,
+    });
+    const stale = yield* call("report_publish", patch);
+    expect(stale.isError).toBe(true);
+    expect(stale.content[0]).toMatchObject({ text: expect.stringContaining("baseSha256") });
+    expect(
+      (yield* call("report_read", { reportId, lineStart: 2, lineEnd: 3 })).structuredContent,
+    ).toMatchObject({
+      markdown: "A\nB",
+      totalLines: 4,
+      truncated: true,
+      version: { version: 2 },
+    });
+  }).pipe(Effect.provide(registered)),
+);
+
 it.effect(
   "lets an active thread agent read a study, propose distinct options, record structured metrics, and append journal entries",
   () =>
     Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO projection_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at) VALUES (${project},'Proj','/tmp/proj','[]','2026-01-01','2026-01-01')`;
-      yield* sql`INSERT INTO research_job_accounts(project_id,authority_id,unit,capacity) VALUES (${project},'auth-1','cpu_ms',5000)`;
-      yield* sql`INSERT INTO research_study_targets(target_id,project_id,label,mode,enrollment_generation,enrollment_digest,public_key_pem,private_key_pem,config_json,created_at)
-        VALUES ('local-machine',${project},'Local','local',1,${"a".repeat(64)},'','','{"allowed":true,"runtimes":["node-26","sh"],"data":["local-workspace"],"slots":2,"cpuMilli":2000,"ramBytes":1073741824,"wallMs":30000,"tier":1,"estimateMs":null,"sshHost":null,"sshPort":null}',1000)`;
-      yield* sql`INSERT INTO research_studies(study_id,project_id,thread_id,authority_id,owner_session_id,hypothesis,metric,metric_unit,metric_direction,baseline_command,experiment_command,follow_up_command,allowed_targets_json,budget_unit,budget_ceiling,expires_at,policy,coordinator_mode,coordinator_status,coordinator_epoch,workspace_mode,samples,report_id,direction_revision,status,locale,created_at,updated_at)
-        VALUES ('study_mcp_1',${project},${threadId},'auth-1','sess-1','Batching reduces latency','latency_ms','ms','lower_is_better','echo latency_ms=20','echo latency_ms=12',NULL,'["local-machine"]','cpu_ms',5000,9999999999999,'fast-result','local','active',1,'worktree',3,NULL,0,'awaiting_plan','en',1000,1000)`;
-
-      yield* sql`INSERT INTO research_allocation_offers VALUES('auth-1','test',${project},'cpu_ms',5000,1000,2000,'verifier',1100,'sess-1')`;
-      yield* sql`INSERT INTO research_allocation_owners VALUES ('auth-1',${project},'cpu_ms','sess-1','person',1100)`;
+      const sql = yield* seedStudy;
       const initial = yield* call("study_get");
       expect(initial.isError).toBe(false);
       expect(initial.structuredContent).toMatchObject({

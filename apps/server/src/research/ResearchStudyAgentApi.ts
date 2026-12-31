@@ -9,6 +9,8 @@ import {
   ResearchQuestionV2Purpose,
   ResearchStudyEntry,
   ResearchStudyState,
+  ResearchStudyRun,
+  ResearchStudyTargetSpec,
   ResearchWorkspaceMode,
   StudyKey,
   ThreadId,
@@ -20,6 +22,7 @@ import { canonicalJson } from "@ntpo/shared/researchDirectionContext";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import * as SqlClient from "effect/sql/SqlClient";
 import { openTrustedJobLedger } from "./ResearchJobLedger.ts";
 import { ResearchService } from "./ResearchService.ts";
@@ -32,7 +35,6 @@ import {
   decodeAllowed,
   decodeLedgerScope,
   decodeQuestionOptions,
-  decodeState,
   enforcementNote,
   toQuestionModel,
   toResearchError,
@@ -48,9 +50,57 @@ import {
 const bounded = (max: number) => Schema.String.check(Schema.isMaxLength(max));
 const boundedNonEmpty = (max: number) => TrimmedNonEmptyString.check(Schema.isMaxLength(max));
 
+const studySection = Schema.Literals(["journal", "questions", "runs", "targets", "full"]);
 export const AgentStudyGetInput = Schema.Struct({
   studyId: Schema.optionalKey(StudyKey),
+  include: Schema.optionalKey(Schema.Array(studySection)),
+  since: Schema.optionalKey(
+    Schema.String.check(
+      Schema.isPattern(/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/),
+      Schema.makeFilter(
+        (value) => Number.isFinite(Date.parse(value)) || "Expected an ISO timestamp.",
+      ),
+    ),
+  ),
 });
+
+const runFields = ResearchStudyRun.fields;
+const summaryKeys = [
+  "runId",
+  "status",
+  "conditionLabel",
+  "baselineValue",
+  "conditionValue",
+  "unit",
+  "startedAt",
+] as const;
+const runSummary = Schema.Struct({
+  ...Struct.pick(runFields, summaryKeys),
+  targetId: Schema.optionalKey(runFields.targetId),
+  exitCode: Schema.optionalKey(runFields.exitCode),
+  finishedAt: Schema.optionalKey(runFields.finishedAt),
+  stdoutTail: Schema.optionalKey(runFields.stdoutTail),
+  stderrTail: Schema.optionalKey(runFields.stderrTail),
+});
+const targetKeys = ["targetId", "label", "mode", "allowed"] as const;
+const state = ResearchStudyState.fields;
+export const AgentStudyGetResult = Schema.Struct({
+  study: state.study,
+  account: state.account,
+  coordinator: state.coordinator,
+  questions: state.questions,
+  runs: Schema.Array(Schema.Union([ResearchStudyRun, runSummary])),
+  journal: state.journal,
+  targets: Schema.Array(
+    Schema.Union([
+      ResearchStudyTargetSpec,
+      Schema.Struct(Struct.pick(ResearchStudyTargetSpec.fields, targetKeys)),
+    ]),
+  ),
+  latestReportId: state.latestReportId,
+  questionV2Supported: state.questionV2Supported,
+});
+const decodeBrief = Schema.decodeUnknownEffect(AgentStudyGetResult);
 
 export const AgentStudyProposeOption = Schema.Struct({
   id: ResearchOptionId,
@@ -163,12 +213,12 @@ const agentCurrentStudy = Effect.fn("ResearchStudyAgent.current")(function* (
 
 export const agentStudyGet = Effect.fn("ResearchStudyAgent.get")(function* (
   owner: AgentOwner,
-  studyId?: string,
+  input: typeof AgentStudyGetInput.Type = {},
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const studyRow = yield* agentCurrentStudy(owner, studyId);
+  const studyRow = yield* agentCurrentStudy(owner, input.studyId);
   if (!studyRow) {
-    return yield* decodeState({
+    return yield* decodeBrief({
       study: null,
       account: null,
       coordinator: {
@@ -184,10 +234,15 @@ export const agentStudyGet = Effect.fn("ResearchStudyAgent.get")(function* (
       questionV2Supported: true,
     });
   }
+  const expand = (section: typeof studySection.Type) =>
+    input.include?.includes("full") || input.include?.includes(section);
+  const since = input.since === undefined ? undefined : Date.parse(input.since);
+  const createdSince = since === undefined ? sql`` : sql`AND created_at >= ${since}`;
   const targetRows = yield* sql<TargetRow>`
     SELECT * FROM research_study_targets
     WHERE project_id=${owner.projectId}
       AND target_id IN (SELECT value FROM json_each(${studyRow.allowed_targets_json}))
+    ${createdSince}
     ORDER BY created_at ASC, target_id ASC
   `;
   const scope = yield* decodeLedgerScope({
@@ -207,22 +262,37 @@ export const agentStudyGet = Effect.fn("ResearchStudyAgent.get")(function* (
     enforcementNote: enforcementNote(studyRow.locale),
   });
   const entries = yield* sql<{ body: string }>`
-    SELECT body FROM research_study_entries WHERE study_id=${studyRow.study_id} ORDER BY rowid
+    SELECT body FROM research_study_entries WHERE study_id=${studyRow.study_id} ${createdSince}
+    ORDER BY rowid DESC ${expand("journal") ? sql`` : sql`LIMIT 3`}
   `;
-  const journal = yield* Effect.forEach(entries, ({ body }) => decodeJournalEntry(body));
+  const journal = yield* Effect.forEach(entries.toReversed(), ({ body }) =>
+    decodeJournalEntry(body),
+  );
   const questionRows = yield* sql<QuestionRow>`
-    SELECT * FROM research_questions_v2 WHERE study_id=${studyRow.study_id} ORDER BY created_at DESC
+    SELECT * FROM research_questions_v2 WHERE study_id=${studyRow.study_id}
+    ${expand("questions") ? sql`` : sql`AND status IN ('open','hold')`}
+    ${since === undefined ? sql`` : sql`AND updated_at >= ${since}`}
+    ORDER BY created_at DESC, rowid DESC
   `;
-  const runRows = yield* sql<RunRow>`
-    SELECT * FROM research_study_runs WHERE study_id=${studyRow.study_id} ORDER BY started_at DESC
-  `;
+  const runFilter = sql`WHERE study_id=${studyRow.study_id}
+    ${since === undefined ? sql`` : sql`AND coalesce(finished_at,started_at) >= ${since}`}
+    ORDER BY started_at DESC, rowid DESC`;
+  const runs = expand("runs")
+    ? yield* Effect.forEach(
+        yield* sql<RunRow>`SELECT * FROM research_study_runs ${runFilter}`,
+        toRunModel,
+      )
+    : (yield* sql`
+      SELECT run_id AS runId, status, condition_label AS conditionLabel, baseline_value AS baselineValue,
+        condition_value AS conditionValue, unit, started_at AS startedAt, target_id AS targetId,
+        exit_code AS exitCode, finished_at AS finishedAt, substr(stdout_tail,-192) AS stdoutTail,
+        substr(stderr_tail,-192) AS stderrTail FROM research_study_runs ${runFilter}
+    `).map((row, index) => (index === 0 ? row : Struct.pick(row, summaryKeys)));
   const study = yield* toStudyModel(studyRow);
   const targets = yield* Effect.forEach(targetRows, toTargetSpec);
   const questions = yield* Effect.forEach(questionRows, toQuestionModel);
-  const runs = yield* Effect.forEach(runRows, toRunModel);
-  return (yield* decodeState({
+  return yield* decodeBrief({
     study,
-    journal,
     account,
     coordinator: {
       mode: study.coordinatorMode,
@@ -234,12 +304,19 @@ export const agentStudyGet = Effect.fn("ResearchStudyAgent.get")(function* (
         studyRow.locale,
       ),
     },
-    targets,
     questions,
     runs,
+    journal: expand("journal")
+      ? journal
+      : journal.map(({ source, ...entry }) => ({
+          ...entry,
+          text: entry.text.length > 160 ? entry.text.slice(0, 159) + "…" : entry.text,
+          ...(source ? { source: source.slice(0, 80).trim() } : {}),
+        })),
+    targets: expand("targets") ? targets : targets.map(Struct.pick(targetKeys)),
     latestReportId: study.reportId,
     questionV2Supported: true,
-  })) satisfies ResearchStudyState;
+  });
 }, Effect.mapError(toResearchError));
 
 export const agentStudyProposePlan = Effect.fn("ResearchStudyAgent.proposePlan")(function* (

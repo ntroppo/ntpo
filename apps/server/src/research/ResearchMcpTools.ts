@@ -5,16 +5,12 @@ import {
   isCloudAgentProvider,
   type ResearchMemorySearchInput,
   ResearchEvidenceListResult,
-  ResearchReportDocument,
-  ResearchReportPublishInput,
-  ResearchReportReadInput,
   ResearchReview,
   ResearchReviewGetInput,
   ResearchAgentProposal,
   ResearchQuestionV2,
   ResearchReportVersion,
   ResearchStudyEntry,
-  ResearchStudyState,
   type ResearchError,
 } from "@ntpo/contracts";
 import { Tool, Toolkit } from "effect/ai";
@@ -25,11 +21,17 @@ import { McpInvocationContext } from "../mcp/McpInvocationContext.ts";
 import * as Access from "../mcp/McpToolAccess.ts";
 import { assertLiveCaller, readCaller, reauthorizationFailure } from "../mcp/threadAccess.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
+import {
+  AgentReportDocument,
+  AgentReportPublishInput,
+  AgentReportReadInput,
+} from "./ResearchReview.ts";
 import { ResearchService } from "./ResearchService.ts";
 import {
   AgentStudyDraftSetupInput,
   AgentStudyDraftSetupResult,
   AgentStudyGetInput,
+  AgentStudyGetResult,
   AgentStudyJournalAddInput,
   AgentStudyProposePlanInput,
   AgentStudyRecordMetricsInput,
@@ -51,7 +53,6 @@ const shared = {
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
 };
-const publishFields = ResearchReportPublishInput.fields;
 const empty = Tool.EmptyParams;
 export const ResearchToolkit = Toolkit.make(
   Tool.make("ntpo_research_compass_get", {
@@ -68,9 +69,10 @@ export const ResearchToolkit = Toolkit.make(
   }),
   Tool.make("ntpo_research_report_read", {
     ...shared,
-    description: "Read an owned report version. Omit version for the latest.",
-    parameters: ResearchReportReadInput,
-    success: ResearchReportDocument,
+    description:
+      "Read an owned report, optionally by inclusive 1-based lines. Omit version for the latest.",
+    parameters: AgentReportReadInput,
+    success: AgentReportDocument,
   }),
   Tool.make("ntpo_research_review_get", {
     ...shared,
@@ -80,12 +82,9 @@ export const ResearchToolkit = Toolkit.make(
   }),
   Tool.make("ntpo_research_report_publish", {
     ...shared,
-    description: "Publish a report for the current run. Supply its reportId to append a version.",
-    parameters: Schema.Struct({
-      reportId: publishFields.reportId,
-      title: publishFields.title,
-      markdown: publishFields.markdown,
-    }),
+    description:
+      "Publish title and markdown, or patch reportId using the latest baseSha256 and non-overlapping edits (1-based inclusive lines). A patch keeps the title unless supplied.",
+    parameters: AgentReportPublishInput,
     success: ResearchReportVersion,
   }),
   Tool.make("ntpo_research_card_propose", {
@@ -98,9 +97,9 @@ export const ResearchToolkit = Toolkit.make(
   Tool.make("ntpo_research_study_get", {
     ...shared,
     description:
-      "Read the active or specified research study state, budget, questions, runs and journal.",
+      "Read a study brief. Use include to expand sections or full for all details. Filter history since an inclusive ISO timestamp.",
     parameters: AgentStudyGetInput,
-    success: ResearchStudyState,
+    success: AgentStudyGetResult,
   }),
   Tool.make("ntpo_research_study_propose_plan", {
     ...shared,
@@ -204,17 +203,16 @@ export const researchHandlers = Access.toLayer(ResearchToolkit, {
         .pipe(Effect.mapError(failure));
     }),
   ),
-  ntpo_research_report_publish: Access.actsAsCaller(({ reportId, title, markdown }) =>
+  ntpo_research_report_publish: Access.actsAsCaller((input) =>
     Effect.gen(function* () {
       const owner = yield* researchCaller(true);
       const service = yield* ResearchService;
+      const { reportId } = input;
       const publish = service.reportPublish({
+        ...input,
         projectId: owner.projectId,
         threadId: owner.threadId,
         runId: owner.runId,
-        title,
-        markdown,
-        ...(reportId === undefined ? {} : { reportId }),
       });
       return yield* (
         reportId === undefined ? publish : service.withOwnedReport(owner, reportId, publish)
@@ -232,7 +230,7 @@ export const researchHandlers = Access.toLayer(ResearchToolkit, {
   ntpo_research_study_get: Access.readsAsCaller((input) =>
     Effect.gen(function* () {
       const owner = yield* researchCaller(false);
-      return yield* agentStudyGet(owner, input.studyId).pipe(Effect.mapError(failure));
+      return yield* agentStudyGet(owner, input).pipe(Effect.mapError(failure));
     }),
   ),
   ntpo_research_study_propose_plan: Access.actsAsCaller((input) =>

@@ -2,6 +2,7 @@ import {
   RESEARCH_ANCHOR_TEXT_MAX_CHARS,
   RESEARCH_REPORT_MAX_BYTES,
   RESEARCH_REVIEW_MAX_COMMENTS,
+  PositiveInt,
   ResearchCommentAnchor,
   ResearchCommentPlacement,
   ResearchError,
@@ -11,10 +12,11 @@ import {
   researchRoundLabel,
   type ProjectId,
   type ResearchProjectInput,
-  type ResearchReportDocument,
+  ResearchReportDocument,
   type ResearchReportListResult,
-  type ResearchReportPublishInput,
-  type ResearchReportReadInput,
+  ResearchReportPublishInput,
+  Sha256Hex,
+  ResearchReportReadInput,
   type ResearchReview,
   type ResearchReviewCommentAddInput,
   type ResearchReviewCommentSetStateInput,
@@ -43,6 +45,59 @@ import {
   storageError,
 } from "./researchRows.ts";
 
+const publishFields = ResearchReportPublishInput.fields;
+const reportEdit = Schema.Struct({
+  startLine: PositiveInt,
+  endLine: PositiveInt,
+  replacement: Schema.String,
+});
+export const AgentReportPublishInput = Schema.Struct({
+  reportId: publishFields.reportId,
+  title: Schema.optionalKey(publishFields.title),
+  markdown: Schema.optionalKey(publishFields.markdown),
+  baseSha256: Schema.optionalKey(Sha256Hex),
+  edits: Schema.optionalKey(Schema.Array(reportEdit)),
+});
+type PublishInput = Pick<ResearchReportPublishInput, "projectId" | "threadId" | "runId"> &
+  typeof AgentReportPublishInput.Type;
+export const AgentReportReadInput = Schema.Struct({
+  ...ResearchReportReadInput.fields,
+  lineStart: Schema.optionalKey(PositiveInt),
+  lineEnd: Schema.optionalKey(PositiveInt),
+});
+export const AgentReportDocument = Schema.Struct({
+  ...ResearchReportDocument.fields,
+  totalLines: Schema.optionalKey(PositiveInt),
+  truncated: Schema.optionalKey(Schema.Boolean),
+});
+
+const applyEdits = Effect.fn("ResearchReview.applyEdits")(function* (
+  markdown: string,
+  edits: ReadonlyArray<typeof reportEdit.Type>,
+) {
+  if (edits.length === 0) return yield* invalid("Supply at least one edit.");
+  const lines = sourceLines(markdown);
+  const chunks: string[] = [];
+  let cursor = 0;
+  let previousEnd = 0;
+  for (const { startLine, endLine, replacement } of edits.toSorted(
+    (a, b) => a.startLine - b.startLine,
+  )) {
+    const first = lines[startLine - 1];
+    const last = lines[endLine - 1];
+    if (!first || !last || startLine > endLine)
+      return yield* invalid(
+        `Invalid edit range ${startLine}-${endLine}. The report has ${lines.length} lines.`,
+      );
+    if (startLine <= previousEnd) return yield* invalid("Report edits must not overlap.");
+    chunks.push(markdown.slice(cursor, first.start), replacement);
+    cursor = last.end;
+    previousEnd = endLine;
+  }
+  chunks.push(markdown.slice(cursor));
+  return chunks.join("");
+});
+
 export interface ResearchReviewMethods {
   /** `read` also admits the thread's own study reports; publishing to them stays private. */
   readonly withOwnedReport: <A>(
@@ -52,14 +107,14 @@ export interface ResearchReviewMethods {
     access?: "read" | "write",
   ) => Effect.Effect<A, ResearchError>;
   readonly reportPublish: (
-    input: ResearchReportPublishInput,
+    input: PublishInput,
   ) => Effect.Effect<ResearchReportVersion, ResearchError>;
   readonly reportList: (
     input: ResearchProjectInput,
   ) => Effect.Effect<ResearchReportListResult, ResearchError>;
   readonly reportRead: (
-    input: ResearchReportReadInput,
-  ) => Effect.Effect<ResearchReportDocument, ResearchError>;
+    input: typeof AgentReportReadInput.Type,
+  ) => Effect.Effect<typeof AgentReportDocument.Type, ResearchError>;
   readonly reviewGet: (
     input: ResearchReviewGetInput,
   ) => Effect.Effect<ResearchReview, ResearchError>;
@@ -281,15 +336,12 @@ export const makeResearchReview = (deps: {
     } satisfies ResearchReview;
   });
 
-  const reportPublish = Effect.fn("ResearchReview.reportPublish")(function* (
-    input: ResearchReportPublishInput,
-  ) {
-    const byteLength = new TextEncoder().encode(input.markdown).byteLength;
-    if (byteLength > RESEARCH_REPORT_MAX_BYTES)
-      return yield* new ResearchError({
-        reason: "too_large",
-        message: `A report is limited to ${RESEARCH_REPORT_MAX_BYTES} bytes.`,
-      });
+  const reportPublish = Effect.fn("ResearchReview.reportPublish")(function* (input: PublishInput) {
+    if (
+      input.markdown !== undefined &&
+      (input.baseSha256 !== undefined || input.edits !== undefined)
+    )
+      return yield* invalid("Supply either markdown or baseSha256 and edits.");
     if (input.runId !== undefined && input.threadId === undefined)
       return yield* invalid("A run can only be linked together with its thread.");
     if (input.threadId !== undefined) {
@@ -299,35 +351,58 @@ export const makeResearchReview = (deps: {
       if (input.runId !== undefined && !records.runs.some((run) => run.id === input.runId))
         return yield* notFound(`Run ${input.runId} is not on thread ${input.threadId}.`);
     }
-    const sha256 = sha256Hex(input.markdown);
     const at = yield* nowIso;
     return yield* transaction(
       Effect.gen(function* () {
-        let reportId: string;
-        let version = 1;
-        if (input.reportId === undefined) {
-          reportId = yield* newResearchId("rreport");
+        let latest: ResearchReportVersion | undefined;
+        let isStudy = false;
+        if (input.reportId !== undefined) {
+          const [study] =
+            yield* sql`SELECT 1 FROM research_study_revisions WHERE report=${input.reportId} LIMIT 1`;
+          isStudy = study !== undefined;
+          if (isStudy && (yield* PrivateStudyAppend) !== input.reportId)
+            return yield* invalid("A study correction requires private ingestion.");
+          latest = yield* latestVersion(input.reportId);
+          if (latest.projectId !== input.projectId)
+            return yield* invalid("The report belongs to another project.");
+        }
+        let { markdown, title } = input;
+        if (markdown === undefined) {
+          if (!latest || input.baseSha256 === undefined || input.edits === undefined)
+            return yield* invalid("A patch requires reportId, baseSha256 and edits.");
+          if (input.baseSha256 !== latest.sha256)
+            return yield* new ResearchError({
+              reason: "revision_conflict",
+              message:
+                "The baseSha256 differs from the latest report. Read the latest version before patching.",
+            });
+          title ??= latest.title;
+          markdown = yield* applyEdits(
+            yield* markdownOf(latest.reportId, latest.version),
+            input.edits,
+          );
+        }
+        if (title === undefined) return yield* invalid("A report requires a title.");
+        const byteLength = Buffer.byteLength(markdown);
+        if (byteLength > RESEARCH_REPORT_MAX_BYTES)
+          return yield* new ResearchError({
+            reason: "too_large",
+            message: `A report is limited to ${RESEARCH_REPORT_MAX_BYTES} bytes.`,
+          });
+        const sha256 = sha256Hex(markdown);
+        // Every study revision needs its own version row, so only plain reports are reused.
+        if (!isStudy && latest?.sha256 === sha256 && latest.title === title) return latest;
+        const reportId = latest?.reportId ?? (yield* newResearchId("rreport"));
+        const version = (latest?.version ?? 0) + 1;
+        if (!latest)
           yield* sql`
             INSERT INTO research_reports (report_id, project_id, created_at)
             VALUES (${reportId}, ${input.projectId}, ${at})
           `;
-        } else {
-          const [study] =
-            yield* sql`SELECT 1 FROM research_study_revisions WHERE report=${input.reportId} LIMIT 1`;
-          if (study && (yield* PrivateStudyAppend) !== input.reportId)
-            return yield* invalid("A study correction requires private ingestion.");
-          const latest = yield* latestVersion(input.reportId);
-          if (latest.projectId !== input.projectId)
-            return yield* invalid("The report belongs to another project.");
-          // Every study revision needs its own version row, so only plain reports are reused.
-          if (!study && latest.sha256 === sha256 && latest.title === input.title) return latest;
-          reportId = latest.reportId;
-          version = latest.version + 1;
-        }
         yield* sql`
           INSERT INTO research_report_versions (report_id, version, title, markdown, sha256,
             byte_length, thread_id, run_id, created_at)
-          VALUES (${reportId}, ${version}, ${input.title}, ${input.markdown}, ${sha256},
+          VALUES (${reportId}, ${version}, ${title}, ${markdown}, ${sha256},
             ${byteLength}, ${input.threadId ?? null}, ${input.runId ?? null}, ${at})
         `;
         if (version === 1)
@@ -359,7 +434,7 @@ export const makeResearchReview = (deps: {
   });
 
   const reportRead = Effect.fn("ResearchReview.reportRead")(function* (
-    input: ResearchReportReadInput,
+    input: typeof AgentReportReadInput.Type,
   ) {
     const latest = yield* latestVersion(input.reportId);
     const wanted = input.version ?? latest.version;
@@ -367,7 +442,29 @@ export const makeResearchReview = (deps: {
     const version = rows[0];
     if (version === undefined)
       return yield* notFound(`Report ${input.reportId} has no version ${wanted}.`);
-    return { version, markdown: yield* markdownOf(input.reportId, wanted) };
+    const markdown = yield* markdownOf(input.reportId, wanted);
+    if (input.lineStart === undefined && input.lineEnd === undefined) {
+      // Full reads need only a count, not an offset object for every line.
+      const breaks = /\r\n?|\n/g;
+      let totalLines = 1;
+      while (breaks.test(markdown)) totalLines++;
+      return { version, markdown, totalLines, truncated: false };
+    }
+    const lines = sourceLines(markdown);
+    const lineStart = input.lineStart ?? 1;
+    const lineEnd = input.lineEnd ?? lines.length;
+    const first = lines[lineStart - 1];
+    const last = lines[lineEnd - 1];
+    if (!first || !last || lineStart > lineEnd)
+      return yield* invalid(
+        `Invalid read range ${lineStart}-${lineEnd}. The report has ${lines.length} lines.`,
+      );
+    return {
+      version,
+      markdown: markdown.slice(first.start, last.end),
+      totalLines: lines.length,
+      truncated: lineStart > 1 || lineEnd < lines.length,
+    };
   });
 
   const insertPlacement = Effect.fn("ResearchReview.insertPlacement")(function* (
