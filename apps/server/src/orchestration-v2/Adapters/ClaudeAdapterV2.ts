@@ -1578,6 +1578,17 @@ function isClaudeResultForOtherTurn(input: {
 
 const encodeMemorySnapshot = Schema.encodeSync(Schema.fromJsonString(MemoryContextSnapshot));
 
+const MAX_CLAUDE_MEMORY_SESSIONS = 64;
+/** Never equals a snapshot's signature, so the next offer sends the memory body again. */
+const CLAUDE_MEMORY_UNSETTLED = "unsettled";
+const claudeMemorySignature = (snapshot: MemoryContextSnapshot | undefined) =>
+  snapshot === undefined
+    ? "none"
+    : [
+        snapshot.memorySpaceId,
+        ...snapshot.items.map((item) => `${item.memoryId}:${item.revisionId}`).sort(),
+      ].join(" ");
+
 export interface ActiveClaudeTurnContext {
   nativeSessionTitle?: string | undefined;
   retryBudgetFailure?: OrchestrationV2ProviderFailure;
@@ -1655,6 +1666,7 @@ export interface ActiveClaudeTurnContext {
       readonly appContextOffered: ReadonlyMap<string, string> | undefined;
       readonly appContextBefore: ReadonlyMap<string, string> | undefined;
       readonly receipt: Effect.Effect<void>;
+      readonly carriesMemory: boolean;
     }
   >;
   readonly steerUuids: Set<string>;
@@ -1666,6 +1678,7 @@ export interface ActiveClaudeTurnContext {
   readonly promptUuid: string | null;
   rootMemoryReceipt?: Effect.Effect<void> | undefined;
   appContextOffered?: ReadonlyMap<string, string> | undefined;
+  memoryOffered?: string | undefined;
   promptEcho: "pending" | "confirmed";
   promptStarted: boolean;
   nativeWakeStarted: boolean;
@@ -2443,6 +2456,38 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const missingNativeThreads = new Set<string>();
         const pdfBudgets = new Map<string, ReturnType<typeof makeClaudeAttachmentBudget>>();
         const appContextDelivery = makeClaudeAppContextDelivery();
+        // Signature of the memory snapshot already in each native session's history.
+        const deliveredMemory = new Map<string, string>();
+        const planMemoryOffer = (
+          context: ActiveClaudeTurnContext,
+          snapshot: MemoryContextSnapshot | undefined,
+          prompt: string,
+        ) => {
+          const signature = claudeMemorySignature(snapshot);
+          const known = context.memoryOffered ?? deliveredMemory.get(context.nativeThreadId);
+          const body =
+            snapshot === undefined || signature === known
+              ? undefined
+              : MemoryContext.memoryContextText(snapshot);
+          // Claude can run a slash command locally, without its text reaching the history.
+          const unread = body !== undefined && prompt.trimStart().startsWith("/");
+          return { body, signature: unread ? CLAUDE_MEMORY_UNSETTLED : signature };
+        };
+        const settleMemoryOffer = (context: ActiveClaudeTurnContext, completed: boolean) => {
+          const { memoryOffered: offered, nativeThreadId } = context;
+          const unreadSteer = [...context.pendingSteers.values()].some(
+            (steer) => steer.carriesMemory,
+          );
+          if (offered === undefined) return;
+          if (offered === deliveredMemory.get(nativeThreadId) && !unreadSteer) return;
+          deliveredMemory.delete(nativeThreadId);
+          if (!completed || unreadSteer || offered === CLAUDE_MEMORY_UNSETTLED) return;
+          deliveredMemory.set(nativeThreadId, offered);
+          if (deliveredMemory.size > MAX_CLAUDE_MEMORY_SESSIONS) {
+            const oldest = deliveredMemory.keys().next();
+            if (!oldest.done) deliveredMemory.delete(oldest.value);
+          }
+        };
         const latestPlanByKind = yield* Ref.make(new Map<string, OrchestrationV2PlanArtifact>());
         const taskListsByNativeThread = yield* Ref.make(
           new Map<string, ClaudeTaskList | undefined>(),
@@ -5125,7 +5170,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             yield* steer.receipt;
             yield* emitSteerStatus(context, steer.messageId, "completed");
           }
+          const unreadMemory =
+            lifecycle !== null && context.pendingSteers.get(lifecycle.uuid)?.carriesMemory === true;
           const dropped = dropUnreadSteer(context, lifecycle);
+          if (dropped !== undefined && unreadMemory)
+            context.memoryOffered = CLAUDE_MEMORY_UNSETTLED;
           if (dropped?.refund) yield* persistAttachmentBudget(context.nativeThreadId);
           if (dropped?.result !== undefined)
             yield* finalizeActiveTurn({
@@ -5157,6 +5206,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               input.context.nativeThreadId,
               input.context.appContextOffered,
             );
+          settleMemoryOffer(input.context, input.status === "completed");
           yield* providerRetryTimers.cancel(input.context.providerTurnId);
           yield* unansweredTimers.cancel(input.context.providerTurnId);
           if (input.context.memoryRelease) yield* input.context.memoryRelease;
@@ -6796,6 +6846,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           if (message.type === "conversation_reset") {
             appContextDelivery.clear(context.nativeThreadId);
             context.appContextOffered = undefined;
+            deliveredMemory.delete(context.nativeThreadId);
+            context.memoryOffered = undefined;
             if (context.compaction?.status === "running")
               yield* emitProviderEvent({
                 type: "turn_item.updated",
@@ -6873,6 +6925,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             }
             appContextDelivery.clear(context.nativeThreadId);
             context.appContextOffered = undefined;
+            deliveredMemory.delete(context.nativeThreadId);
+            context.memoryOffered = undefined;
             if (context.streamUsage !== null) context.streamUsage.usage = null;
             lastContextUsage.delete(context);
             const postTokens = message.compact_metadata.post_tokens;
@@ -8993,6 +9047,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   context.exitCause = exit.cause;
                   if (isClaudeConversationNotFound(exit.cause)) {
                     missingNativeThreads.add(context.nativeThreadId);
+                    deliveredMemory.delete(context.nativeThreadId);
                     if (missingNativeThreads.size > MAX_CLAUDE_MISSING_NATIVE_THREADS) {
                       const oldest = missingNativeThreads.values().next().value;
                       if (oldest !== undefined) missingNativeThreads.delete(oldest);
@@ -9338,12 +9393,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 }),
               });
             });
+            let memorySignature: string | undefined;
             let offerCommitted = false;
             const commitOffer = () => {
               if (offerCommitted) return;
               offerCommitted = true;
               pdfReservation.commit();
               if (appContext !== undefined) context.appContextOffered = appContext.snapshot;
+              if (memorySignature !== undefined) context.memoryOffered = memorySignature;
             };
             const offerUserMessage = Effect.fnUntraced(function* (
               message: SDKUserMessage,
@@ -9357,9 +9414,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               if (start) yield* attachTurn;
               yield* startUserTurnForWakeReports(nativeThreadId);
               const snapshot = yield* MemoryContext.admitSelected(turnInput, selected);
-              const offer = snapshot
-                ? appendClaudeUserText(message, MemoryContext.memoryContextText(snapshot))
-                : message;
+              const memory =
+                start && !nativeControl
+                  ? planMemoryOffer(context, snapshot, turnInput.message.text)
+                  : undefined;
+              memorySignature = memory?.signature;
+              const offer =
+                memory?.body === undefined ? message : appendClaudeUserText(message, memory.body);
+              // Skipped memory is still in the history this turn reads, so it keeps its receipt.
               context.rootMemoryReceipt = MemoryContext.deliveryReceipt(turnInput, snapshot);
               yield* Effect.uninterruptibleMask((restore) =>
                 restore(
@@ -9807,15 +9869,18 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               text: turnInput.message.text,
               liveQuery: existing,
               receipt: Effect.void,
+              carriesMemory: false,
             };
             currentTurn.pendingSteers.set(steerUuid, pendingSteer);
             yield* emitSteerStatus(currentTurn, messageId, "pending");
+            let memorySignature: string | undefined;
             let committed = false;
             const commitOffer = () => {
               if (committed) return;
               committed = true;
               pdfReservation.commit();
               if (appContext !== undefined) currentTurn.appContextOffered = appContext.snapshot;
+              if (memorySignature !== undefined) currentTurn.memoryOffered = memorySignature;
             };
             yield* Effect.gen(function* () {
               const snapshot = yield* MemoryContext.admitSelected(currentTurn.input, selected);
@@ -9825,9 +9890,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   detail: `Claude provider turn ${turnInput.providerTurnId} ended before the steer was sent.`,
                 });
               const base = appContext?.apply(userMessage) ?? userMessage;
-              const message = snapshot
-                ? appendClaudeUserText(base, MemoryContext.memoryContextText(snapshot))
-                : base;
+              const memory = planMemoryOffer(currentTurn, snapshot, turnInput.message.text);
+              memorySignature = memory.signature;
+              pendingSteer.carriesMemory = memory.body !== undefined;
+              const message =
+                memory.body === undefined ? base : appendClaudeUserText(base, memory.body);
               pendingSteer.receipt = MemoryContext.deliveryReceipt(currentTurn.input, snapshot);
               yield* Effect.uninterruptibleMask((restore) =>
                 restore(existing.query.offer(message, commitOffer)).pipe(
@@ -10284,6 +10351,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               const nativeThreadId = yield* getNativeThreadId(rollbackInput.providerThread);
               yield* closeLiveQueryForNativeThread(nativeThreadId);
               appContextDelivery.clear(nativeThreadId);
+              deliveredMemory.delete(nativeThreadId);
               const now = yield* DateTime.now;
               const resumeSessionAt = yield* resolveClaudeRollbackResumeSessionAt(rollbackInput);
 

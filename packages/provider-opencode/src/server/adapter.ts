@@ -2721,24 +2721,22 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 : undefined,
             );
             const hasMemoryTools = availability.read || availability.write || availability.source;
-            const prepared =
-              memory === undefined && !hasMemoryTools
-                ? payload
+            const memoryTools = `NTPO memory tools: read=${availability.read}, write=${availability.write}, source=${availability.source}. Unavailable or denied tools must not be claimed.`;
+            const prepared = {
+              ...payload,
+              ...(hasMemoryTools
+                ? { system: [payload.system, memoryTools].filter(Boolean).join("\n\n") }
+                : {}),
+              // Changing the system prompt would invalidate the provider's cache for the whole session.
+              ...(memory === undefined
+                ? {}
                 : {
-                    ...payload,
-                    system: [
-                      payload.system,
-                      memory === undefined
-                        ? undefined
-                        : MemoryContext.MEMORY_DATA_BOUNDARY_REMINDER,
-                      hasMemoryTools
-                        ? `NTPO memory tools: read=${availability.read}, write=${availability.write}, source=${availability.source}. Unavailable or denied tools must not be claimed.`
-                        : undefined,
-                      memory,
-                    ]
-                      .filter((part) => part !== undefined)
-                      .join("\n\n"),
-                  };
+                    parts: [
+                      ...(payload.parts ?? []),
+                      { type: "text" as const, text: memory, synthetic: true },
+                    ],
+                  }),
+            };
             if (abortController.signal.aborted || !turnIsLive(state, turn))
               return yield* delivery?.skipped() ?? Effect.void;
             turn.pendingMemoryReceipt = {

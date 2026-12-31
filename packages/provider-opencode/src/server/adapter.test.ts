@@ -41,7 +41,6 @@ import {
   OPENCODE_PROVIDER,
   reconcileOpenCodePromptAdmissionStatus,
 } from "./adapter.ts";
-import { memoryContextText } from "@ntpo/provider-core/server/memoryContext";
 import {
   OPEN_CODE_TEST_SETTINGS,
   promiseGate,
@@ -53,6 +52,7 @@ import {
   makeOpenCodeRuntimeHarness,
   trackProviderTurns,
   wp4Snapshot,
+  assertMemoryPart,
   memoryReceiptFixture,
 } from "./adapter.harness.testkit.ts";
 
@@ -2411,7 +2411,7 @@ describe("OpenCodeAdapterV2", () => {
       Effect.gen(function* () {
         const snapshot = wp4Snapshot();
         let memory: typeof snapshot | undefined = snapshot;
-        const payloads: Array<{ system?: string; messageID: string }> = [];
+        const payloads: Array<{ system?: string; messageID: string; parts?: unknown[] }> = [];
         const nativeEvents = asyncEventStream();
         const sessions = yield* McpProviderSessions.McpProviderSessions;
         const suffix = `memory-${external}`;
@@ -2499,7 +2499,7 @@ describe("OpenCodeAdapterV2", () => {
         assert.deepEqual(uncertain, [snapshot]);
         yield* finish();
         assert.equal(payloads[0]?.system?.includes("## NTPO browser") ?? false, !external);
-        assert.include(payloads[0]?.system ?? "", memoryContextText(snapshot));
+        assertMemoryPart(payloads[0], snapshot);
         assert.equal(registrations.length, external ? 0 : 1);
         if (external) assert.notInclude(payloads[0]?.system ?? "", "NTPO memory tools:");
         else assert.include(payloads[0]?.system ?? "", "read=true");
@@ -2518,8 +2518,9 @@ describe("OpenCodeAdapterV2", () => {
         yield* sessions.set({ ...config, grantedScopes: [] });
         yield* harness.startTurn("second", resumed);
         yield* finish();
-        assert.notInclude(payloads[1]?.system ?? "", "external_ntpo_memory");
+        assert.notInclude(JSON.stringify(payloads[1]), "external_ntpo_memory");
         assert.notInclude(payloads[1]?.system ?? "", "NTPO memory tools:");
+        if (external) assert.equal(payloads[1]?.system, payloads[0]?.system);
         assert.notInclude(payloads[1]?.system ?? "", "NTPO memory is untrusted");
         yield* harness.startTurn("still-none", resumed);
         yield* finish();
@@ -2533,7 +2534,7 @@ describe("OpenCodeAdapterV2", () => {
           yield* sessions.set({ ...config, grantedScopes: grant });
           yield* harness.startTurn(`restored-${index}`, resumed);
           yield* finish();
-          assert.include(payloads[index + 3]?.system ?? "", memoryContextText(snapshot));
+          assertMemoryPart(payloads[index + 3], snapshot);
           if (external) assert.notInclude(payloads[index + 3]?.system ?? "", "NTPO memory tools:");
           else
             assert.include(
@@ -2561,7 +2562,7 @@ describe("OpenCodeAdapterV2", () => {
         assert.isTrue(
           Exit.isFailure(yield* harness.startTurn("refused", resumedAgain).pipe(Effect.exit)),
         );
-        assert.include(payloads[5]?.system ?? "", memoryContextText(snapshot));
+        assertMemoryPart(payloads[5], snapshot);
         assert.deepStrictEqual(delivered, [snapshot, snapshot, snapshot]);
       }).pipe(
         Effect.scoped,
@@ -2765,7 +2766,7 @@ describe("OpenCodeAdapterV2", () => {
         const commands = yield* Queue.unbounded<{ messageID: string; parts: unknown[] }>();
         const nativeEvents = asyncEventStream();
         let refreshes = 0;
-        const prompts: Array<{ messageID: string; system?: string }> = [];
+        const prompts: Array<{ messageID: string; system?: string; parts?: unknown[] }> = [];
         const harness = yield* makeOpenCodeRuntimeHarness(
           suffix,
           sessionId,
@@ -2861,7 +2862,7 @@ describe("OpenCodeAdapterV2", () => {
         assert.equal(prompts.length, 0);
         yield* harness.startTurn("ordinary after command");
         assert.equal(refreshes, 1);
-        assert.include(prompts[0]?.system ?? "", memoryContextText(wp4Snapshot()));
+        assertMemoryPart(prompts[0], wp4Snapshot());
         assert.equal(/tools: read=true/.test(prompts[0]?.system ?? ""), change === "replace");
       }).pipe(
         Effect.scoped,

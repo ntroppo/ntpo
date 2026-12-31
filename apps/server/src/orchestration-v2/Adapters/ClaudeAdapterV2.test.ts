@@ -16041,7 +16041,8 @@ describe("Claude WP4 memory delivery", () => {
         const refreshMemoryContext = () =>
           Effect.sync(() => {
             refreshes++;
-            return snapshot;
+            // Claude already has an unchanged snapshot, so each refresh here is a new revision.
+            return wp4Memory(refreshes + 1);
           });
         yield* runtime.startTurn({ ...readOnlyBase, refreshMemoryContext });
         assert.equal(offers.length, 1);

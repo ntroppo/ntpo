@@ -34,7 +34,9 @@ import { catchUpWakes, terminalRunStatuses as terminal } from "./memoryCatchUpWa
 import { MemoryWorkerError, safeCode, sweepStage } from "./MemoryWorkerError.ts";
 import { generateSummaryChunks, type SummaryPromotions } from "./memorySummaryChunks.ts";
 import { resolveThreadProject } from "./MemorySummaryCommit.ts";
+import * as Policy from "./memoryWorkerPolicy.ts";
 export { MemoryWorkerError };
+export { MEMORY_GENERATION_MAX_ATTEMPTS, memoryRetryDelay } from "./memoryWorkerPolicy.ts";
 export class MemoryWorker extends Context.Service<
   MemoryWorker,
   {
@@ -61,10 +63,6 @@ const encodeGenerationMessage = Schema.encodeEffect(
   ),
 );
 const strict = { onExcessProperty: "error" } as const;
-export const memoryRetryDelay = (attempt: number) =>
-  [5000, 30000, 120000][Math.max(0, attempt - 1)] ?? 600000;
-/** A rejected output repeats on retry; past this the work fails until the thread's next run. */
-export const MEMORY_GENERATION_MAX_ATTEMPTS = 5;
 // Internal ownership deadline for local work rows; this is not the hub resolution lease.
 const workClaimMs = 600000;
 /**
@@ -407,25 +405,35 @@ const make = Effect.gen(function* () {
                 modelSelection,
               },
             };
-            const chunk = yield* readSource(candidate).pipe(
-              Effect.catchTags({
-                MemoryWorkerError: (error) =>
-                  error.code === "source_invalidated"
-                    ? Effect.succeed(null)
-                    : Effect.succeed({
-                        messages: [],
-                        // Persist a work item so execute owns failure reporting and retry policy.
-                        watermark: {
-                          fromEventId: M.EventId.make(source[0]!.event_id),
-                          toEventId: M.EventId.make(row.event_id),
-                          throughSequence: row.sequence,
-                        },
-                      }),
+            const scheduledOnly = yield* query(
+              Policy.isScheduledOnlySource(sql, {
+                threadId: row.stream_id,
+                userMessageId: run.userMessageId,
+                afterSequence: fromSequence,
+                throughSequence: row.sequence,
               }),
             );
+            const chunk = scheduledOnly
+              ? null
+              : yield* readSource(candidate).pipe(
+                  Effect.catchTags({
+                    MemoryWorkerError: (error) =>
+                      error.code === "source_invalidated"
+                        ? Effect.succeed(null)
+                        : Effect.succeed({
+                            messages: [],
+                            // Persist a work item so execute owns failure reporting and retry policy.
+                            watermark: {
+                              fromEventId: M.EventId.make(source[0]!.event_id),
+                              toEventId: M.EventId.make(row.event_id),
+                              throughSequence: row.sequence,
+                            },
+                          }),
+                  }),
+                );
             if (candidate.metadata.kind !== "summary") continue;
             if (!chunk) {
-              // Events only append, so an invalidated run stays invalidated; settle it or scans reread it.
+              // An invalidated or scheduled run never becomes eligible; settle it or scans reread it.
               if (continuationSequences.has(row.sequence))
                 work.push({
                   ...candidate,
@@ -512,7 +520,7 @@ const make = Effect.gen(function* () {
             else
               yield* store.retryWork(
                 work,
-                (yield* Clock.currentTimeMillis) + memoryRetryDelay(work.attempt),
+                (yield* Clock.currentTimeMillis) + Policy.memoryRetryDelay(work.attempt),
               );
           }),
         );
@@ -776,26 +784,19 @@ const make = Effect.gen(function* () {
               return;
             }
             if (work.metadata.kind === "summary") {
+              const heldNow = yield* hold.isHeld(yield* hold.keyFor(work.metadata.modelSelection));
               const recorded = yield* store.failGenerationAttempt({
                 work: owned,
                 environmentId,
                 failureCode: code,
                 now,
-                retryAt:
-                  [
-                    "generation_failed",
-                    "unavailable",
-                    "route_unavailable",
-                    "storage_failed",
-                  ].includes(code) &&
-                  !(code === "generation_failed" && work.attempt >= MEMORY_GENERATION_MAX_ATTEMPTS)
-                    ? now + memoryRetryDelay(work.attempt)
-                    : null,
+                retryAt: Policy.summaryRetryAt(code, work.attempt, now, heldNow),
               });
               // A lapsed claim cannot record a report, but while no one reclaimed the row it
               // still gets a backoff instead of being picked up again immediately.
-              if (!recorded) yield* store.retryWork(owned, now + memoryRetryDelay(work.attempt));
-            } else yield* store.retryWork(owned, now + memoryRetryDelay(work.attempt));
+              if (!recorded)
+                yield* store.retryWork(owned, now + Policy.memoryRetryDelay(work.attempt));
+            } else yield* store.retryWork(owned, now + Policy.memoryRetryDelay(work.attempt));
           }),
         ),
       )
@@ -921,8 +922,7 @@ const make = Effect.gen(function* () {
         const work = yield* sweepStage("read-work", store.readWork(candidate.id));
         if (!work) continue;
         yield* sweepStage("execute", execute(work));
-        // A finished chunk can leave the rest of its run for the recovery scan.
-        if (work.kind !== "rebuild") continuationScanDueAt = 0;
+        if (Policy.leavesSourceBehind(work)) continuationScanDueAt = 0;
       }
       if (now >= nextReportPassAt) {
         const page = yield* sweepStage(

@@ -22,14 +22,16 @@ import {
 
 const DEFAULT_CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({});
 
-export const wp4Memory = () => {
+export const wp4Memory = (revision = 2) => {
   const snapshot = MemoryContext.packMemoryContext({
     memorySpaceId: M.MemorySpaceId.make("00000000-0000-4000-8000-000000000099"),
     projectionWatermark: 1,
     items: [
       {
         memoryId: M.MemoryId.make("00000000-0000-4000-8000-000000000001"),
-        revisionId: M.MemoryRevisionId.make("00000000-0000-4000-8000-000000000002"),
+        revisionId: M.MemoryRevisionId.make(
+          `00000000-0000-4000-8000-${String(revision).padStart(12, "0")}`,
+        ),
         scope: { kind: "user" },
         provenance: { environmentId: M.EnvironmentId.make("fixture") },
         assertionKind: "fact",

@@ -125,16 +125,19 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           promptAccepted,
           event("session.execution.succeeded", { sessionID: SESSION }),
         ];
-        const { runtime, thread } = yield* resumed([...oneTurn, ...oneTurn, ...oneTurn], {
-          external,
-          memoryInstructions: (value) => {
-            values.push(value);
-            return new Response(null, { status: 204 });
+        const { runtime, thread } = yield* resumed(
+          [...oneTurn, ...oneTurn, ...oneTurn, ...oneTurn],
+          {
+            external,
+            memoryInstructions: (value) => {
+              values.push(value);
+              return new Response(null, { status: 204 });
+            },
           },
-        });
+        );
         let refreshes = 0;
-        for (let index = 0; index < 3; index++) {
-          memory = index === 1 ? undefined : snapshot;
+        for (const [index, has] of [true, true, false, true].entries()) {
+          memory = has ? snapshot : undefined;
           const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
           yield* runtime.startTurn({
             ...turnInput(thread),
@@ -149,8 +152,9 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           });
           assert.equal((yield* Fiber.join(terminal))?.status, "completed");
         }
+        // The unchanged second turn writes nothing, which keeps the cached prompt valid.
         assert.deepEqual(values, [memoryContextText(snapshot), "", memoryContextText(snapshot)]);
-        assert.equal(refreshes, 3);
+        assert.equal(refreshes, 4);
       }).pipe(Effect.scoped),
   );
 
@@ -247,14 +251,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           );
         } else assert.notInclude(systems().at(-1) ?? "", "NTPO memory tools:");
       }
-      assert.deepEqual(values, [
-        "",
-        memoryContextText(snapshot),
-        "",
-        "",
-        memoryContextText(snapshot),
-        memoryContextText(snapshot),
-      ]);
+      assert.deepEqual(values, ["", memoryContextText(snapshot), "", memoryContextText(snapshot)]);
       assert.equal(systems().length, external ? 1 : 5, "unchanged instructions need no put");
       assert.deepEqual([...new Set(puts.map(([key]) => key))].sort(), ["ntpo", "ntpo_memory"]);
       yield* runtime.unloadThread!({ providerThread: thread });

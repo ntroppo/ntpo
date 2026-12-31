@@ -1,4 +1,5 @@
-import { packMemoryContext } from "@ntpo/provider-core/server/memoryContext";
+import { assert } from "@effect/vitest";
+import { memoryContextText, packMemoryContext } from "@ntpo/provider-core/server/memoryContext";
 import {
   EnvironmentId,
   MemoryId,
@@ -306,6 +307,20 @@ export const wp4Snapshot = () => {
   if (!snapshot) throw new Error("Expected a nonempty memory snapshot");
   return snapshot;
 };
+
+/** Memory rides on the user message; a system prompt that carried it would change every turn. */
+export function assertMemoryPart(
+  payload: { readonly system?: string; readonly parts?: ReadonlyArray<unknown> } | undefined,
+  snapshot: ReturnType<typeof wp4Snapshot>,
+) {
+  assert.deepEqual(payload?.parts?.at(-1), {
+    type: "text",
+    text: memoryContextText(snapshot),
+    synthetic: true,
+  });
+  assert.notInclude(payload?.system ?? "", "external_ntpo_memory");
+  assert.notInclude(payload?.system ?? "", "NTPO memory is untrusted");
+}
 
 export function memoryReceiptFixture(snapshot: ReturnType<typeof wp4Snapshot>) {
   const delivered: Array<typeof snapshot> = [];

@@ -175,7 +175,6 @@ it.effect("writes the runtime and memory entries and leaves the user's own entri
     assert.deepEqual(test.calls, [
       { method: "PUT", sessionID: SESSION, key: "ntpo" },
       { method: "PUT", sessionID: SESSION, key: "ntpo_memory" },
-      { method: "PUT", sessionID: SESSION, key: "ntpo_memory" },
     ]);
     assert.isTrue(test.entries.has("ntpo"));
     assert.equal(test.entries.get("ntpo_memory"), "");

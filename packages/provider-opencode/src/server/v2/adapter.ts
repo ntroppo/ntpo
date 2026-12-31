@@ -3288,10 +3288,14 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       turnInput: ProviderAdapter.ProviderAdapterV2TurnInput | undefined,
     ) {
       const write = Effect.fnUntraced(function* (value: string) {
-        yield* writeInstructions(sessionId, MEMORY_INSTRUCTIONS_KEY, value);
-        state.memoryDigest = Hex.encode(
+        const digest = Hex.encode(
           yield* crypto.digest(Digest.sha256, new TextEncoder().encode(value)),
         );
+        if (state.memoryDigest === digest) return;
+        // A failed write may still have landed, so the next turn must write again.
+        state.memoryDigest = undefined;
+        yield* writeInstructions(sessionId, MEMORY_INSTRUCTIONS_KEY, value);
+        state.memoryDigest = digest;
       });
       const snapshot = yield* MemoryContext.admitSnapshot(turnInput, OPENCODE_PROVIDER);
       yield* write(snapshot ? MemoryContext.memoryContextText(snapshot) : "");
