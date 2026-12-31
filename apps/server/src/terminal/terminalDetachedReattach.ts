@@ -136,6 +136,8 @@ export const shutdownTerminalSessions = Effect.fn("terminal.shutdownSessions")(f
     DesktopStopIntentReader.DesktopStopIntentReader["Service"]
   >;
   readonly restartMarkerOption: Option.Option<RuntimeDrain.RuntimeRestartMarker["Service"]>;
+  /** A service restart arrives as a plain SIGTERM; only its files tell it from a stop. */
+  readonly checkServiceRestartPending?: Effect.Effect<boolean>;
   readonly ptyAdapter: PtyAdapter.PtyAdapter["Service"];
   readonly drainSessions: Effect.Effect<ReadonlyArray<S>>;
   readonly persistHistory: (
@@ -158,7 +160,20 @@ export const shutdownTerminalSessions = Effect.fn("terminal.shutdownSessions")(f
   const marked = Option.isSome(input.restartMarkerOption)
     ? yield* input.restartMarkerOption.value.isRestart
     : false;
-  const isRestart = RuntimeDrain.stopKind(marked, intent) === "restart";
+  let isRestart = RuntimeDrain.stopKind(marked, intent) === "restart";
+  if (!isRestart && input.checkServiceRestartPending !== undefined) {
+    // A failed check must not skip terminal cleanup.
+    isRestart = yield* input.checkServiceRestartPending.pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not check for a pending service restart", { cause }).pipe(
+          Effect.as(false),
+        ),
+      ),
+    );
+    if (isRestart && Option.isSome(input.restartMarkerOption)) {
+      yield* input.restartMarkerOption.value.markRestart;
+    }
+  }
   const sessions = yield* input.drainSessions;
 
   yield* Effect.forEach(

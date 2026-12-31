@@ -114,6 +114,7 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 import * as ServerConfig from "../config.ts";
 import * as DesktopStopIntentReader from "../desktopStopIntent.ts";
 import * as RuntimeDrain from "../runtimeDrain.ts";
+import { serviceRestartPending } from "../cloud/updateHandoff.ts";
 import { mergeProviderInstanceEnvironment } from "@ntpo/provider-core/server/instanceEnvironment";
 import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
 import { makeClaudeEnvironment } from "../provider/Drivers/ClaudeHome.ts";
@@ -697,6 +698,7 @@ interface TerminalManagerOptions {
     TerminalProviderInstanceNotFoundError | TerminalProviderEnvironmentError
   >;
   threadWorktree?: TerminalThreadWorktree["Service"];
+  checkServiceRestartPending?: Effect.Effect<boolean>;
 }
 
 export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
@@ -746,6 +748,9 @@ export const make = Effect.fn("TerminalManager.make")(function* (
   deriveConfigMap: typeof deriveProviderInstanceConfigMap,
 ) {
   const { terminalLogsDir } = yield* ServerConfig.ServerConfig;
+  const runtimeFiles = yield* Effect.context<
+    ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path
+  >();
   const ptyAdapter = yield* PtyAdapter.PtyAdapter;
   const portDiscovery = yield* PortScanner.PortDiscovery;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -768,6 +773,7 @@ export const make = Effect.fn("TerminalManager.make")(function* (
     unregisterTerminal: portDiscovery.unregisterTerminal,
     resolveProviderInstanceEnvironment,
     threadWorktree: yield* TerminalThreadWorktree,
+    checkServiceRestartPending: serviceRestartPending.pipe(Effect.provide(runtimeFiles)),
   });
 });
 
@@ -2084,6 +2090,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       shutdownTerminalSessions({
         intentReaderOption,
         restartMarkerOption,
+        ...(options.checkServiceRestartPending === undefined
+          ? {}
+          : { checkServiceRestartPending: options.checkServiceRestartPending }),
         ptyAdapter: options.ptyAdapter,
         drainSessions: modifyManagerState(
           (state) => [[...state.sessions.values()], { ...state, sessions: new Map() }] as const,

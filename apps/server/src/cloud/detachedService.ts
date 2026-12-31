@@ -5,6 +5,7 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeSea from "node:sea";
+import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@ntpo/contracts";
 import { guardChild } from "@ntpo/shared/errorGuards";
 import * as HostProcess from "@ntpo/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
@@ -246,6 +247,23 @@ async function stopRecordedProcess(
   }
 }
 
+/** The marker tells the stopping server that a restart follows, so it leaves its terminals running. */
+async function stopRecordedProcessForRestart(
+  record: DetachedServiceRecord,
+  platform: NodeJS.Platform,
+  baseDir: string,
+): Promise<void> {
+  const runtimeDir = NodePath.join(baseDir, "runtime");
+  const marker = NodePath.join(runtimeDir, DESKTOP_UPDATE_RESTART_MARKER_FILE);
+  await NodeFSP.mkdir(runtimeDir, { recursive: true, mode: 0o700 });
+  try {
+    await NodeFSP.writeFile(marker, "", { mode: 0o600 });
+    await stopRecordedProcess(record, platform);
+  } finally {
+    await NodeFSP.unlink(marker).catch(() => {});
+  }
+}
+
 export interface DetachedServiceConfig {
   readonly baseDir: string;
   readonly logsDir: string;
@@ -292,7 +310,12 @@ export const getDetachedServiceStatus = Effect.fn("detachedService.status")(func
 
 export const installDetachedService = Effect.fn("detachedService.install")(function* (
   config: DetachedServiceConfig,
-  options?: { readonly preferTmuxBridge?: boolean; readonly start?: boolean },
+  options?: {
+    readonly preferTmuxBridge?: boolean;
+    readonly start?: boolean;
+    /** @internal */
+    readonly preserveRestartMarker?: boolean;
+  },
 ) {
   const platform = yield* HostProcess.Platform;
   const startedAt = DateTime.formatIso(yield* DateTime.now);
@@ -304,7 +327,9 @@ export const installDetachedService = Effect.fn("detachedService.install")(funct
       const recordPath = detachedServiceRecordPath(config.baseDir);
       const logPath = detachedServiceLogPath(config.logsDir);
       const existing = await readRecord(recordPath);
-      if (existing) {
+      if (existing && options?.preserveRestartMarker === true) {
+        await stopRecordedProcessForRestart(existing, platform, config.baseDir);
+      } else if (existing) {
         await stopRecordedProcess(existing, platform);
       }
 
@@ -413,6 +438,7 @@ export const restartDetachedService = Effect.fn("detachedService.restart")(funct
   if (!existing) return null;
   return yield* installDetachedService(config, {
     preferTmuxBridge: existing.mode === "tmux",
+    preserveRestartMarker: true,
   });
 });
 
