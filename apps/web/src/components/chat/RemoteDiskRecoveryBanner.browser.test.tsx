@@ -197,7 +197,7 @@ it("explains a runtime failure on one line and opens a shell on that server", as
     context.ui({ connection: failed("ssh exited with code 1\nremote launch failed") }),
   );
   const alert = screen.getByRole("alert");
-  await expect.element(screen.getByText("gpu-01 · Connection failed")).toBeVisible();
+  await expect.element(screen.getByText("gpu-01 · 연결 실패")).toBeVisible();
   const text = alert.getByText(/원격 런타임에 연결하지 못했어요/);
   await expect.element(text).toMatchTextContent(/remote launch failed/);
   // One line of text: a second line or a block child would make the row taller.

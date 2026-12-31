@@ -1,5 +1,7 @@
 import { assert, it } from "@effect/vitest";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import { interruptedResumeOptions } from "./ClaudeInterruptedResume.ts";
 
 it.effect.each([true, false])(
@@ -57,4 +59,51 @@ it.effect(
       assert.equal(options.env?.CLAUDE_CODE_RESUME_INTERRUPTED_TURN, undefined);
       assert.equal(options.env?.CLAUDE_CODE_RESUME_REASON, undefined);
     }),
+);
+
+const savedOptions = {
+  resume: "session",
+  resumeSessionAt: "saved",
+  model: "claude",
+  tools: [],
+  permissionMode: "default" as const,
+  env: { HOME: "/home/user" },
+};
+
+it.effect.each<[string, Effect.Effect<string, string>]>([
+  ["a failed read", Effect.fail("history unavailable")],
+  ["a defect", Effect.die("worker crashed")],
+  ["malformed JSON", Effect.succeed("{not json")],
+])("restart continuation resumes with unchanged options after %s", ([, history]) =>
+  Effect.gen(function* () {
+    const options = yield* interruptedResumeOptions(
+      savedOptions,
+      () => history,
+      "restart_continuation",
+    );
+    assert.deepEqual(options, savedOptions);
+    assert.notProperty(options.env, "CLAUDE_CODE_RESUME_INTERRUPTED_TURN");
+  }),
+);
+
+it.effect("restart continuation stays interrupted when the history read is interrupted", () =>
+  Effect.gen(function* () {
+    const exit = yield* Effect.exit(
+      interruptedResumeOptions(savedOptions, () => Effect.interrupt, "restart_continuation"),
+    );
+    assert.isTrue(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause));
+  }),
+);
+
+it.effect("native resume fails when the history read fails", () =>
+  Effect.gen(function* () {
+    const error = yield* Effect.flip(
+      interruptedResumeOptions(
+        savedOptions,
+        () => Effect.fail("history unavailable"),
+        "native_resume",
+      ),
+    );
+    assert.equal(error, "history unavailable");
+  }),
 );

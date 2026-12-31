@@ -1,3 +1,4 @@
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
@@ -74,7 +75,22 @@ export const interruptedResumeOptions = Effect.fn("ClaudeAgentSdkQueryRunner.int
     mode: ClaudeInterruptedResumeMode = "native_resume",
   ) {
     if (options.resume === undefined) return options;
-    const messages = yield* readHistory(options.resume).pipe(Effect.flatMap(decodeHistory));
+    const readMessages = readHistory(options.resume).pipe(Effect.flatMap(decodeHistory));
+    // The rewind only tidies a restarted transcript, so unreadable history must not block the open.
+    const messages =
+      mode === "restart_continuation"
+        ? yield* readMessages.pipe(
+            Effect.catchCauseIf(
+              (cause) => !Cause.hasInterruptsOnly(cause),
+              (cause) =>
+                Effect.logWarning(
+                  "Failed to read Claude session history for restart continuation; resuming without rewind",
+                  { sessionId: options.resume, cause },
+                ).pipe(Effect.as(undefined)),
+            ),
+          )
+        : yield* readMessages;
+    if (messages === undefined) return options;
     const savedBoundary = options.resumeSessionAt;
     const boundary =
       savedBoundary === undefined
