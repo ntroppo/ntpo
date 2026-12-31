@@ -538,7 +538,6 @@ const english: Record<string, string> = {
   "일부 계정의 사용량을 새로고침하지 못했어요.": "Could not refresh usage for some accounts.",
   "마지막 확인": "Last checked",
   "이어 보기": "Continue",
-  "무엇을 알아볼까요?": "What would you like to explore?",
   "작업 목록": "Task list",
   "목록 접기": "Hide list",
   "실행 화면": "Open run",

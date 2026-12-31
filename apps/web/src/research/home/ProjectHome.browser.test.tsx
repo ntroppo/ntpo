@@ -280,3 +280,24 @@ it("keeps the linked report reachable beside a primary execution", async () => {
   expect(go).toHaveBeenLastCalledWith(run, { panel: "run" });
   expect(go).toHaveBeenCalledTimes(2);
 });
+
+it("greets with the ntpo logo on the start screen", async () => {
+  using _locale = researchLocaleScope("ko");
+  using _hours = vi.spyOn(Date.prototype, "getHours").mockReturnValue(23);
+  await using screen = await render(
+    <ProjectHome
+      resumeReport={vi.fn()}
+      watches={new Map()}
+      previewWatch={vi.fn()}
+      orbits={[]}
+      entries={[]}
+      chats={[]}
+      composer={null}
+      go={vi.fn()}
+    />,
+  );
+  await expect
+    .element(screen.getByRole("heading", { name: "늦은 밤이네요. 천천히 진행해요." }))
+    .toBeVisible();
+  expect(screen.container.querySelector("[data-ntpo-dot-logo]")).not.toBeNull();
+});

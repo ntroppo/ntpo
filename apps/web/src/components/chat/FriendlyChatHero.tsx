@@ -1,27 +1,22 @@
-import { useState } from "react";
-
-import { getNtpoHeroGreeting } from "./ntpoAsciiLogo";
-import { NtpoAsciiLogoHero } from "./NtpoAsciiLogoHero";
+import { useNtpoHeroGreeting } from "./heroGreeting";
+import { NtpoDotLogo } from "./NtpoDotLogo";
 
 export type FriendlyAgentDriver = "claudeAgent" | "codex" | null;
 
 export interface FriendlyChatHeroProps {
   readonly driver: FriendlyAgentDriver;
   readonly ko: boolean;
-  /** Optional hour override (0-23) for deterministic tests and previews. */
-  readonly hour?: number | undefined;
   readonly children?: React.ReactNode;
 }
 
-export function FriendlyChatHero({ ko, hour, children }: FriendlyChatHeroProps) {
-  const [currentHour] = useState(() => new Date().getHours());
-  const greeting = getNtpoHeroGreeting(hour ?? currentHour, ko);
+export function FriendlyChatHero({ ko, children }: FriendlyChatHeroProps) {
+  const greeting = useNtpoHeroGreeting(ko);
   return (
     <div
       data-friendly-chat-hero
       className="mx-auto mb-3 flex w-full max-w-(--chat-content-max-width) flex-col items-center gap-3 text-center"
     >
-      <NtpoAsciiLogoHero />
+      <NtpoDotLogo width={160} />
       <h1 className="text-lg font-medium tracking-tight text-foreground/90 @md/chat-lane:text-xl">
         {greeting}
       </h1>
