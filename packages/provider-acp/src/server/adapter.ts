@@ -11,6 +11,7 @@ import {
   chunkOutput,
 } from "./autoAcceptEdits.ts";
 import { makeRecordWakeReport } from "./recordWakeReport.ts";
+import { ContextLedger } from "@ntpo/provider-core/server/contextLedger";
 import { confirmPromptMemory, preparePromptMemory } from "./promptMemory.ts";
 import {
   closeAcpAgentRequest,
@@ -539,7 +540,19 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         });
         // Unique markers keep delayed prompt completions from clearing later compactions.
         const compactionMarkers = yield* Ref.make(new Map<string, symbol>());
-        const appContextDelivery = createAcpAppContext();
+        const contextLedger = new ContextLedger();
+        const appContext = createAcpAppContext();
+        const appContextDelivery = {
+          ...appContext,
+          invalidate: (id: string) => {
+            contextLedger.reset(id);
+            appContext.invalidate(id);
+          },
+          clear: () => {
+            contextLedger.clear();
+            appContext.clear();
+          },
+        };
         const advertisedCommandsBySession = yield* SubscriptionRef.make(AdvertisedCommands.empty);
         const compactsContext =
           flavor.supportsCompaction === true || flavor.compactViaAdvertisedCommand === true;
@@ -5974,6 +5987,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           yield* refreshRuntimeMcpBridge(mcpContext).pipe(
             Effect.onError(() => Ref.set(loadingSessionId, null)),
           );
+          contextLedger.clear();
           rememberTerminalEnvironment(activated.sessionId, mcpContext);
           yield* Effect.uninterruptible(
             Ref.set(activeSessionId, activated.sessionId).pipe(
@@ -6769,21 +6783,19 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             driver,
           );
           prompt.unshift(...appContext.blocks);
-          if (!isNativeSlashCommand) {
-            prompt.push({
-              type: "text",
-              text: buildAcpRuntimeInstructions(mcpContext, {
+          const runtimeInstructions = isNativeSlashCommand
+            ? undefined
+            : buildAcpRuntimeInstructions(mcpContext, {
                 harness: flavor.runtimeHarness ?? driver,
                 model: turnInput.modelSelection.model,
                 // The server list is fixed when a session is activated, so a
                 // driver enabled later reaches the agent on its next activation.
                 computerUse:
                   computerUseKeyBySessionId.has(sessionId) && mcpContext.computerUseSkill !== false,
-              }),
-            });
-          }
+              });
           return {
             prompt,
+            runtimeInstructions,
             instructionState: text === messageText ? undefined : instructionState,
             compactionMarker,
             appContextCommit: appContext.commit,
@@ -7208,6 +7220,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               appContext: _appContext,
               ...turnOwner
             } = turnInput;
+            const outgoingPrompt: EffectAcpSchema.ContentBlock[] | undefined =
+              (yield* Ref.get(activeSessionSetup))?.initializeResult.protocolVersion === 2 &&
+              promptParts
+                ? []
+                : undefined;
             const context: ActiveAcpTurn = {
               input: turnOwner,
               providerTurnId,
@@ -7217,10 +7234,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               completed,
               itemOrdinals: new Map(),
               appContextCommit: promptParts?.appContextCommit,
-              outgoingPrompt:
-                (yield* Ref.get(activeSessionSetup))?.initializeResult.protocolVersion === 2
-                  ? promptParts?.prompt
-                  : undefined,
+              outgoingPrompt,
               user: { current: null, nextSegment: 0, closedNamedSegments: new Map() },
               assistant: { current: null, nextSegment: 0, closedNamedSegments: new Map() },
               closingAssistantSegments: [],
@@ -7417,6 +7431,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             const withMemory = yield* preparePromptMemory(
               skipMemory ? undefined : turnInput,
               driver,
+              contextLedger,
+              promptParts?.runtimeInstructions,
             ).pipe(Effect.tapError(() => finalizeTurn(context, "failed")));
             const sendPrompt = Effect.fnUntraced(function* () {
               const config = yield* mcpSessions.read(turnInput.threadId);
@@ -7434,19 +7450,15 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 hasMemoryTools || memoryToolClaims.has(requestedSessionId);
               if (hasMemoryTools) memoryToolClaims.add(requestedSessionId);
               else memoryToolClaims.delete(requestedSessionId);
-              const base = [
-                ...promptParts!.prompt,
-                ...(announceMemoryTools
-                  ? [
-                      {
-                        type: "text" as const,
-                        text: `NTPO memory tools: read=${availability.read}, write=${availability.write}, source=${availability.source}. Unavailable or denied tools must not be claimed.`,
-                      },
-                    ]
-                  : []),
-              ];
-              return yield* withMemory(context, (memory, beforeDispatch) =>
-                runtime.prompt(
+              return yield* withMemory(context, (memory, beforeDispatch, instructions) => {
+                const base = [...promptParts!.prompt, ...instructions];
+                outgoingPrompt?.splice(0, outgoingPrompt.length, ...base);
+                if (announceMemoryTools)
+                  base.push({
+                    type: "text",
+                    text: `NTPO memory tools: read=${availability.read}, write=${availability.write}, source=${availability.source}. Unavailable or denied tools must not be claimed.`,
+                  });
+                return runtime.prompt(
                   { prompt: [...base, ...memory] },
                   {
                     dispatched: context.promptDispatched,
@@ -7455,8 +7467,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       Effect.map((blocks) => [...base, ...blocks]),
                     ),
                   },
-                ),
-              );
+                );
+              });
             });
             const settle = { generation: promptGeneration, checkPromptOutcome };
             yield* startInactivityWatchdog(context, settle);
@@ -8274,6 +8286,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     yield* refreshRuntimeMcpBridge(mcpContext).pipe(
                       Effect.onError(() => Ref.set(loadingSessionId, null)),
                     );
+                    contextLedger.clear();
                     rememberTerminalEnvironment(activated.sessionId, mcpContext);
                     yield* Ref.set(activeSessionId, activated.sessionId);
                     yield* Ref.set(loadingSessionId, null);
@@ -8415,6 +8428,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     acpMcpActivation(mcpContext),
                   );
                   yield* refreshRuntimeMcpBridge(mcpContext);
+                  contextLedger.clear();
                   memoryToolClaims.delete(forked.sessionId);
                   rememberTerminalEnvironment(forked.sessionId, mcpContext);
                   yield* Ref.set(activeSessionId, forked.sessionId);

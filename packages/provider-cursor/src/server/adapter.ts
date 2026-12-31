@@ -37,6 +37,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as ProviderHost from "@ntpo/provider-core/server/ProviderHost";
+import { ContextLedger, memoryContextSignature } from "@ntpo/provider-core/server/contextLedger";
 import * as MemoryContext from "@ntpo/provider-core/server/memoryContext";
 import * as McpProviderSessions from "@ntpo/provider-core/server/McpProviderSessions";
 import * as McpProviderSession from "@ntpo/provider-core/server/mcpSession";
@@ -192,6 +193,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
         } | null>(null);
         const warnedUnsupportedSandbox = yield* Ref.make(false);
         const activeTurn = yield* Ref.make<ActiveCursorTurn | null>(null);
+        const contextLedger = new ContextLedger();
         let deliveredRuntime: { agent: string; instructions: string } | undefined;
         const planIds = yield* Ref.make(new Map<string, OrchestrationV2PlanArtifact["id"]>());
 
@@ -814,6 +816,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             case "summary-completed":
               if (update.failed !== true) {
                 context.compacted = true;
+                contextLedger.reset(context.run.agentId);
                 deliveredRuntime = undefined;
               }
               return;
@@ -961,6 +964,8 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               ).pipe(Effect.orElseSucceed(() => false)));
             if (checkpointed) yield* input.context.input.inputDelivery?.accepted() ?? Effect.void;
           }
+          if (input.context.compacted || input.status !== "completed")
+            contextLedger.reset(input.context.run.agentId);
           const delivered = input.context.runtimeInstructions.value;
           if (input.context.compacted) deliveredRuntime = undefined;
           else if (delivered !== undefined) {
@@ -1166,6 +1171,10 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               providerSessionId: input.providerSessionId,
             })
             .pipe(Effect.mapError(classifyCursorModelRejection(openInput.modelSelection)));
+          if (openInput.operation === "create" || existing?.nativeThreadId !== sdkSession.agentId) {
+            contextLedger.clear();
+            deliveredRuntime = undefined;
+          }
           if (openInput.operation === "create") memoryToolClaims.delete(sdkSession.agentId);
           const next = {
             cwd: openInput.runtimePolicy.cwd,
@@ -1185,7 +1194,6 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
         const resolveUserMessage = Effect.fnUntraced(function* (
           turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
           config: McpProviderSession.McpProviderSessionConfig | undefined,
-          memoryClaim: { claimed: boolean },
           interrupted: CursorRunPrompt | undefined,
           runtimeDelivery: { value: string | undefined },
         ) {
@@ -1256,12 +1264,13 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           const availability = McpProviderSession.memoryToolAvailability(config);
           const hasMemoryTools = availability.read || availability.write || availability.source;
           const nativeId = agent!.nativeThreadId;
-          const announceMemoryTools = hasMemoryTools || memoryClaim.claimed;
-          // Record admission, including attempts whose native response later fails.
-          if (hasMemoryTools) {
-            memoryClaim.claimed = true;
-            memoryToolClaims.add(nativeId);
-          } else memoryToolClaims.delete(nativeId);
+          const current = contextLedger.beginDelivery(nativeId);
+          const notice =
+            hasMemoryTools || memoryToolClaims.has(nativeId)
+              ? `NTPO memory tools: read=${availability.read}, write=${availability.write}, source=${availability.source}. Unavailable or denied tools must not be claimed.`
+              : null;
+          // A failed or retried attempt can still leave a claim that needs correcting.
+          if (hasMemoryTools) memoryToolClaims.add(nativeId);
           const runtimeInstructions = buildCursorRuntimeInstructions(config, {
             harness: "Cursor",
             model: turnInput.modelSelection.model,
@@ -1278,9 +1287,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           const base = [
             userText,
             runtimeDelivery.value,
-            announceMemoryTools
-              ? `NTPO memory tools: read=${availability.read}, write=${availability.write}, source=${availability.source}. Unavailable or denied tools must not be claimed.`
-              : undefined,
+            contextLedger.shouldDeliver(nativeId, "memoryToolNotice", notice) ? notice : undefined,
           ]
             .filter((part) => part !== undefined)
             .join("\n\n");
@@ -1288,18 +1295,30 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             turnInput,
             CursorAgentSdk.CURSOR_PROVIDER,
           );
+          const signature = memoryContextSignature(snapshot);
+          if (!snapshot && current()) contextLedger.clearKey(nativeId, "memory");
           const message = () => {
-            const text = snapshot
-              ? `${base}\n\n${MemoryContext.memoryContextText(snapshot)}`
-              : base;
+            const text =
+              snapshot && contextLedger.shouldDeliver(nativeId, "memory", signature)
+                ? `${base}\n\n${MemoryContext.memoryContextText(snapshot)}`
+                : base;
             return images.length === 0 ? text : ({ text, images } satisfies SDKUserMessage);
           };
           return {
-            receipt: Effect.suspend(() => MemoryContext.deliveryReceipt(turnInput, snapshot)),
+            receipt: Effect.suspend(() => {
+              if (current()) {
+                if (snapshot && signature)
+                  contextLedger.markDelivered(nativeId, "memory", signature);
+                if (notice) contextLedger.markDelivered(nativeId, "memoryToolNotice", notice);
+                if (!hasMemoryTools) memoryToolClaims.delete(nativeId);
+              }
+              return MemoryContext.deliveryReceipt(turnInput, snapshot);
+            }),
             beforeDispatch:
               snapshot && turnInput.canDeliverMemory
                 ? Effect.gen(function* () {
                     snapshot = yield* MemoryContext.recheckSnapshot(turnInput, snapshot);
+                    if (!snapshot && current()) contextLedger.clearKey(nativeId, "memory");
                     return message();
                   })
                 : undefined,
@@ -1332,8 +1351,6 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             // read again each turn from mcp.json and mcp-disabled.json; both merge with settingSources.
             const workspaceMcpServers = yield* resolveWorkspaceMcpServers(turnInput.runtimePolicy);
             const mcpServers = { ...workspaceMcpServers, ...cursorMcpServers(mcpSession) };
-            // Keep the correction owed by this turn across native active-run recovery.
-            const memoryClaim = { claimed: memoryToolClaims.has(agent.nativeThreadId) };
             const interrupted = yield* Ref.get(interruptedPrompt);
             const previous =
               interrupted?.agent === agent.nativeThreadId ? interrupted.prompt : undefined;
@@ -1341,7 +1358,6 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             const { message, prompt, receipt, beforeDispatch } = yield* resolveUserMessage(
               turnInput,
               mcpSession,
-              memoryClaim,
               previous,
               runtimeDelivery,
             );
@@ -1351,6 +1367,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               Effect.suspend(() => {
                 if (memorySettled) return Effect.void;
                 memorySettled = true;
+                if (!accepted) contextLedger.reset(agent.nativeThreadId);
                 return accepted ? delivery : Effect.void;
               });
             const pendingUpdates: Array<InteractionUpdate> = [];
@@ -1366,7 +1383,6 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                     const prepared = yield* resolveUserMessage(
                       turnInput,
                       config,
-                      memoryClaim,
                       previous,
                       runtimeDelivery,
                     );
@@ -1871,14 +1887,16 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               ),
           ),
           rollbackThread: (rollbackInput) =>
-            Effect.fail(
-              new ProviderAdapter.ProviderAdapterRollbackThreadError({
+            Effect.failSync(() => {
+              const id = rollbackInput.providerThread.nativeThreadRef?.nativeId;
+              if (id) contextLedger.reset(id);
+              return new ProviderAdapter.ProviderAdapterRollbackThreadError({
                 driver: CursorAgentSdk.CURSOR_PROVIDER,
                 providerThreadId: rollbackInput.providerThread.id,
                 checkpointId: rollbackInput.target.checkpointId,
                 cause: "Cursor Agent SDK does not expose conversation rollback.",
-              }),
-            ),
+              });
+            }),
           forkThread: (forkInput) =>
             Effect.fail(
               new ProviderAdapter.ProviderAdapterForkThreadError({

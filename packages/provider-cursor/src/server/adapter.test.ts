@@ -948,7 +948,7 @@ describe("CursorAdapterV2", () => {
           Stream.filter((event) => event.type === "turn.terminal"),
           Stream.runHead,
         );
-        assert.include(sentMessages[index + 4]!, memoryContextText(snapshot));
+        assert.equal(sentMessages[index + 4]!.includes(memoryContextText(snapshot)), index === 0);
         assert.equal(receipts.delivered, index + 1);
         assert.include(
           sentMessages[index + 4]!,
@@ -990,13 +990,12 @@ describe("CursorAdapterV2", () => {
         assert.equal(opened.operation, "resume");
         assert.equal(opened.agentId, "native-cursor-error");
         assert.deepEqual(opened.options.mcpServers, cursorMcpServers(attachment));
-        assert.include(sentMessages[index + 6]!, memoryContextText(snapshot));
-        assert.include(
-          sentMessages[index + 6]!,
-          attachment === undefined
-            ? "read=false, write=false, source=false"
-            : "read=true, write=true, source=true",
-        );
+        const text = sentMessages[index + 6]!;
+        assert.notInclude(text, "external_ntpo_memory");
+        if (index === 0) assert.include(text, "read=false, write=false, source=false");
+        else if (index === 1) assert.include(text, "read=true, write=true, source=true");
+        else assert.notInclude(text, "NTPO memory tools:");
+        assert.equal(receipts.delivered, index + 3);
       }
       assert.equal(refreshes, 10);
       assert.deepEqual(connections, [
@@ -1025,7 +1024,7 @@ describe("CursorAdapterV2", () => {
       assert.equal(closes, 5);
       assert.equal(opens[5]!.agentId, "native-cursor-error");
       assert.equal(opens[5]!.options.local?.cwd, movedPolicy.cwd);
-      assert.include(sentMessages[11]!, "read=true, write=true, source=true");
+      assert.notInclude(sentMessages[11]!, "NTPO memory tools:");
       // Servers are fixed when the agent opens: enabling computer use reopens the
       // same agent with the driver, and only then does the prompt describe it.
       const cuaDriver = {

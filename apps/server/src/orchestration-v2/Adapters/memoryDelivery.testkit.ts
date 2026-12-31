@@ -306,6 +306,7 @@ export const acpMemoryDelivery = (
       ["memory:read"],
       ["memory:read", "memory:write", "orchestration:read"],
     ];
+    let memoryDelivered = false;
     for (const [index, grant] of transitions.entries()) {
       scopes = grant;
       if (attached) yield* sessions.set(config(grant));
@@ -323,7 +324,9 @@ export const acpMemoryDelivery = (
       );
       const prompt = prompts.at(-1)!;
       const memory = prompt.filter((part) => part.text?.startsWith("<external_ntpo_memory>"));
-      assert.equal(memory.length, !attached || grant.includes("memory:read") ? 1 : 0);
+      const wantsMemory = !attached || grant.includes("memory:read");
+      assert.equal(memory.length, wantsMemory && !memoryDelivered ? 1 : 0);
+      memoryDelivered = wantsMemory;
       if (memory.length) assert.equal(memory[0]?.text, memoryContextText(snapshot));
       const availability = prompt.find((part) => part.text?.startsWith("NTPO memory tools:"))?.text;
       if (attached && (grant.includes("memory:read") || index === 2)) {

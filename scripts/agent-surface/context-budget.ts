@@ -193,28 +193,21 @@ const harnesses: ReadonlyArray<Harness> = [
         MEMORY_TOOLS_LINE,
       ].join("\n\n"),
     laterTurn: (b) =>
-      [
-        "",
-        b.runtime.buildRuntimeInstructions({ harness: "Cursor", model: MODEL }),
-        MEMORY_TOOLS_LINE,
-      ].join("\n\n"),
+      ["", b.runtime.buildRuntimeInstructions({ harness: "Cursor", model: MODEL })].join("\n\n"),
   },
   {
     name: "ACP",
     carrier:
-      "prepended to the first prompt and after mode change or compaction; runtime block on every prompt",
+      "prepended to the first prompt and after mode change or compaction; runtime block deduplicated per session",
     delivery: "listed",
     composedIn: "packages/provider-acp/src/server/adapter.ts",
-    mustContain: [
-      "ntpoAcpPromptWithInstructions({",
-      "text: buildAcpRuntimeInstructions(mcpContext, {",
-    ],
+    mustContain: ["ntpoAcpPromptWithInstructions({", "buildAcpRuntimeInstructions(mcpContext, {"],
     firstTurn: (b) =>
       b.orchestration.ntpoAcpPromptWithInstructions({
         prompt: PROMPT,
         state: { interactionMode: "default", hasNtpoMcp: true, browser: true },
       }) + b.runtime.buildRuntimeInstructions({ harness: "ACP", model: MODEL }),
-    laterTurn: (b) => b.runtime.buildRuntimeInstructions({ harness: "ACP", model: MODEL }),
+    laterTurn: () => "",
   },
   {
     name: "Pi",

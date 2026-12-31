@@ -14,7 +14,6 @@ export const acpInstructionState = (
     screenCodeSkill: mcpContext.screenCodeSkill === true,
   }) satisfies NtpoAcpInstructionState;
 
-/** ACP resends the compact screen code guide on every turn whose MCP session carries the skill. */
 export const buildAcpRuntimeInstructions = (
   mcpContext: AcpMcpContext,
   runtime: Parameters<typeof buildRuntimeInstructions>[0],
