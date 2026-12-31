@@ -1,15 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@ntpo/contracts";
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { ProviderLogo } from "~/components/chat/ProviderLogo";
-import { agentKeywords, useConnectedAgents } from "~/components/quickChatAgents";
 import { useDeviceTerminalTabs } from "~/components/fleet/deviceTerminalTabs";
+import { agentKeywords, serverChatLabel, useConnectedAgents } from "~/components/quickChatAgents";
 import {
-  ChevronRightIcon,
-  CompassIcon,
   FileTextIcon,
-  MessageSquareIcon,
+  LinkIcon,
   PlusIcon,
   ServerIcon,
   SettingsIcon,
@@ -19,52 +17,72 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { useOpenServerChat, type QuickChatDriver } from "~/hooks/useOpenServerChat";
+import { useOpenServerChat } from "~/hooks/useOpenServerChat";
 import { cn } from "~/lib/utils";
 import { useResearchLocale } from "~/research/i18n";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { fleetEnvironmentsAtom } from "~/state/fleet";
 
-export interface QuickLaunchTarget {
-  readonly environmentId: EnvironmentId;
-  readonly label: string;
-  readonly sshAliases: ReadonlyArray<string>;
+interface LaunchRow {
+  readonly key: string;
+  readonly text: string;
+  readonly label?: string;
+  readonly icon: ReactNode;
+  readonly disabled?: boolean;
+  readonly run: () => void;
 }
 
-export function QuickLaunchPopover() {
+export function QuickLaunchPopover({ onNewChat }: { readonly onNewChat: () => void }) {
   const ko = useResearchLocale() === "ko";
   const navigate = useNavigate();
   const params = useParams({ strict: false });
   const primaryId = usePrimaryEnvironmentId();
-  const fleetEnvironments = useAtomValue(fleetEnvironmentsAtom);
+  const servers = useAtomValue(fleetEnvironmentsAtom);
   const terminals = useDeviceTerminalTabs();
   const { openServerChat, opening } = useOpenServerChat();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [chosenEnvId, setChosenEnvId] = useState<EnvironmentId | null>(null);
-
-  const servers: QuickLaunchTarget[] = fleetEnvironments.map((env) => ({
-    environmentId: env.environmentId,
-    label: env.label,
-    sshAliases: env.sshAliases,
-  }));
-
-  const routeEnvId =
-    typeof params.environmentId === "string" ? (params.environmentId as EnvironmentId) : null;
-  const activeServer =
-    servers.find((s) => s.environmentId === chosenEnvId) ??
-    servers.find((s) => s.environmentId === routeEnvId) ??
-    servers.find((s) => s.environmentId === primaryId) ??
-    servers[0] ??
-    null;
+  const [chosenId, setChosenId] = useState<EnvironmentId | null>(null);
 
   const needle = query.trim().toLowerCase();
-  const matches = (text: string) => needle.length === 0 || text.toLowerCase().includes(needle);
-  const agents = useConnectedAgents(activeServer?.environmentId ?? null);
-  const matchingAgents = (agents ?? []).filter((agent) =>
-    matches(`${agentKeywords(agent)} ${activeServer?.label ?? ""}`),
-  );
-  const connectLabel = !activeServer
+  const matches = (text: string) => text.toLowerCase().includes(needle);
+  const byId = (id: unknown) => servers.find((server) => server.environmentId === id);
+  const typedServer =
+    needle.length > 1 ? servers.find((server) => matches(server.label)) : undefined;
+  const server =
+    typedServer ??
+    byId(chosenId) ??
+    byId(params.environmentId) ??
+    byId(primaryId) ??
+    servers[0] ??
+    null;
+  const agents = useConnectedAgents(server?.environmentId ?? null);
+
+  const change = (next: boolean) => {
+    setOpen(next);
+    if (!next) setQuery("");
+  };
+  const leaveTo = (go: () => void) => () => {
+    change(false);
+    go();
+  };
+
+  const agentSettings = () =>
+    void (server
+      ? navigate({ to: "/settings/providers", search: { machine: server.environmentId } })
+      : navigate({ to: "/settings/connections" }));
+  const openTerminal = () => {
+    const alias = server?.sshAliases[0];
+    if (server && alias && terminals && window.desktopBridge?.openDeviceTerminal)
+      terminals.open({
+        target: { alias, mode: "shell" },
+        title: `${server.label} · ${ko ? "터미널" : "Terminal"}`,
+      });
+    else void navigate({ to: "/fleet" });
+  };
+
+  const newChat = ko ? "새 대화" : "New chat";
+  const connect = !server
     ? ko
       ? "서버 연결"
       : "Connect a server"
@@ -73,54 +91,52 @@ export function QuickLaunchPopover() {
         ? "에이전트 연결"
         : "Connect an agent"
       : null;
-  const showConnect = connectLabel !== null && matches(connectLabel);
-  const showStudy = matches(ko ? "새 연구 설계 research study" : "new study design research");
-  const showSettings = matches(
-    ko ? "에이전트 연결 설정 settings agents" : "agent connection settings",
-  );
-
-  const connect = () => {
-    setOpen(false);
-    setQuery("");
-    if (activeServer)
-      void navigate({
-        to: "/settings/providers",
-        search: { machine: activeServer.environmentId },
+  const rows: LaunchRow[] = [];
+  if (matches(newChat))
+    rows.push({ key: "new", text: newChat, icon: <PlusIcon aria-hidden />, run: onNewChat });
+  if (server)
+    for (const agent of agents ?? []) {
+      if (!matches(`${agentKeywords(agent)} ${server.label}`)) continue;
+      rows.push({
+        key: agent.driver,
+        text: agent.name,
+        label: serverChatLabel(server.label, agent.name, ko),
+        icon: <ProviderLogo driver={agent.driver} className="size-4" />,
+        disabled: opening,
+        run: () =>
+          void openServerChat({ environmentId: server.environmentId, driver: agent.driver }),
       });
-    else void navigate({ to: "/settings/connections" });
-  };
-
-  const startAgentChat = (driver: QuickChatDriver) => {
-    if (!activeServer) return;
-    setOpen(false);
-    setQuery("");
-    void openServerChat({ environmentId: activeServer.environmentId, driver });
-  };
-
-  const openTerminalOrFleet = () => {
-    setOpen(false);
-    setQuery("");
-    const alias = activeServer?.sshAliases[0];
-    if (alias && terminals && window.desktopBridge?.openDeviceTerminal) {
-      terminals.open({
-        target: { alias, mode: "shell" },
-        title: `${activeServer.label} · ${ko ? "터미널" : "Terminal"}`,
-      });
-      return;
     }
-    void navigate({ to: "/fleet" });
-  };
+  if (connect && (matches(connect) || typedServer))
+    rows.push({
+      key: "connect",
+      text: connect,
+      icon: <LinkIcon aria-hidden />,
+      run: agentSettings,
+    });
 
-  const triggerLabel = ko ? "빠른 실행" : "Quick launch";
+  const shortcuts = [
+    { label: ko ? "터미널 열기" : "Open terminal", Icon: TerminalIcon, run: openTerminal },
+    {
+      label: ko ? "보고서 목록" : "Reports",
+      Icon: FileTextIcon,
+      run: () => void navigate({ to: "/review", search: { intent: "list" } }),
+    },
+    {
+      label: ko ? "서버 현황" : "Servers",
+      Icon: ServerIcon,
+      run: () => void navigate({ to: "/fleet" }),
+    },
+    {
+      label: ko ? "연결 설정" : "Connection settings",
+      Icon: SettingsIcon,
+      run: () => void navigate({ to: "/settings/connections" }),
+    },
+  ];
 
+  const triggerLabel = ko ? "새로 열기" : "Open new";
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) setQuery("");
-      }}
-    >
+    <Popover open={open} onOpenChange={change}>
       <Tooltip>
         <TooltipTrigger
           render={
@@ -140,184 +156,106 @@ export function QuickLaunchPopover() {
         />
         <TooltipPopup>{triggerLabel}</TooltipPopup>
       </Tooltip>
-      <PopoverPopup align="end" className="w-80 max-w-[92vw]">
-        <div className="space-y-2">
+      <PopoverPopup align="end" padding="none" className="w-60 max-w-[92vw]">
+        <div className="border-b border-border/60 px-1 py-1 text-sm">
           <Input
             type="search"
+            unstyled
             size="sm"
-            aria-label={ko ? "빠른 실행 검색" : "Search quick launch"}
-            placeholder={ko ? "서버, 에이전트, 작업 검색…" : "Search servers, agents, actions…"}
+            aria-label={ko ? "서버와 에이전트 검색" : "Search servers and agents"}
+            placeholder={ko ? "서버, 에이전트 검색…" : "Search servers, agents…"}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+              const first = rows.find((row) => !row.disabled);
+              if (first) leaveTo(first.run)();
+            }}
           />
-
-          <div className="flex items-center gap-1 border-b border-border/60 pb-2">
+        </div>
+        <div className="flex items-center gap-1 border-b border-border/60 px-1.5 py-1">
+          {shortcuts.map(({ label, Icon, run }) => (
             <Button
+              key={label}
               type="button"
               size="icon-sm"
               variant="ghost-muted"
-              aria-label={ko ? "터미널 열기" : "Open terminal"}
-              onClick={openTerminalOrFleet}
+              className="last:ml-auto"
+              aria-label={label}
+              title={label}
+              onClick={leaveTo(run)}
             >
-              <TerminalIcon aria-hidden className="size-4" />
+              <Icon aria-hidden />
             </Button>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="secondary"
-              aria-label={ko ? "에이전트 대화" : "Agent chat"}
-              disabled={opening || (activeServer !== null && agents === null)}
-              onClick={() => (agents?.[0] ? startAgentChat(agents[0].driver) : connect())}
-            >
-              <MessageSquareIcon aria-hidden className="size-4" />
-            </Button>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost-muted"
-              aria-label={ko ? "보고서 목록" : "Reports"}
-              onClick={() => {
-                setOpen(false);
-                void navigate({ to: "/review", search: { intent: "list" } });
-              }}
-            >
-              <FileTextIcon aria-hidden className="size-4" />
-            </Button>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost-muted"
-              aria-label={ko ? "기기 현황" : "Devices"}
-              onClick={() => {
-                setOpen(false);
-                void navigate({ to: "/fleet" });
-              }}
-            >
-              <ServerIcon aria-hidden className="size-4" />
-            </Button>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost-muted"
-              className="ml-auto"
-              aria-label={ko ? "연결 설정" : "Connection settings"}
-              onClick={() => {
-                setOpen(false);
-                void navigate({ to: "/settings/connections" });
-              }}
-            >
-              <SettingsIcon aria-hidden className="size-4" />
-            </Button>
-          </div>
-
-          {servers.length > 0 && (
-            <div
-              role="group"
-              aria-label={ko ? "대상 서버 선택" : "Target server"}
-              className="flex items-center gap-1 overflow-x-auto pb-1 [scrollbar-width:none]"
-            >
-              {servers.map((server) => {
-                const selected = activeServer?.environmentId === server.environmentId;
-                return (
-                  <button
-                    key={server.environmentId}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setChosenEnvId(server.environmentId)}
-                    className={cn(
-                      "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-2xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                      selected
-                        ? "border-foreground/25 bg-accent text-foreground"
-                        : "border-border/70 bg-transparent text-muted-foreground hover:bg-accent/50 hover:text-foreground",
-                    )}
-                  >
-                    <span aria-hidden className="size-1.5 rounded-full bg-success" />
-                    <span className="max-w-28 truncate">{server.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          <div className="space-y-0.5">
-            {matchingAgents.map((agent) => {
+          ))}
+        </div>
+        {servers.length > 1 && (
+          <div
+            role="group"
+            aria-label={ko ? "대상 서버 선택" : "Target server"}
+            className="flex items-center gap-1 overflow-x-auto px-2 pt-2 [scrollbar-width:none]"
+          >
+            {servers.map((option) => {
+              const selected = server?.environmentId === option.environmentId;
               return (
                 <button
-                  key={agent.driver}
+                  key={option.environmentId}
                   type="button"
-                  disabled={opening}
-                  onClick={() => startAgentChat(agent.driver)}
-                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-60"
+                  aria-pressed={selected}
+                  onClick={() => {
+                    setChosenId(option.environmentId);
+                    setQuery("");
+                  }}
+                  className={cn(
+                    "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-2xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                    selected
+                      ? "border-foreground/25 bg-accent font-medium text-foreground"
+                      : "border-border/70 text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                  )}
                 >
-                  <ProviderLogo driver={agent.driver} className="size-5" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium text-foreground">{agent.name}</span>
-                    <span className="block truncate text-2xs text-muted-foreground">
-                      {ko
-                        ? `${activeServer?.label}에서 대화 시작`
-                        : `Start chat on ${activeServer?.label}`}
-                    </span>
-                  </span>
-                  <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                  <span aria-hidden className="size-1.5 rounded-full bg-success" />
+                  <span className="max-w-28 truncate">{option.label}</span>
                 </button>
               );
             })}
-
-            {showConnect && (
-              <button
-                type="button"
-                onClick={connect}
-                className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-              >
-                <PlusIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1 text-sm text-foreground">{connectLabel}</span>
-                <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-              </button>
-            )}
-
-            {showStudy && (
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  void navigate({ to: "/" });
-                }}
-                className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-              >
-                <CompassIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1 text-sm text-foreground">
-                  {ko ? "새 연구 설계" : "New study design"}
-                </span>
-                <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-              </button>
-            )}
-
-            {showSettings && (
-              <div className="border-t border-border/60 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpen(false);
-                    void navigate({ to: "/settings/connections" });
-                  }}
-                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                >
-                  <SettingsIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1 text-sm text-foreground">
-                    {ko ? "에이전트 · 연결 설정…" : "Agent & connection settings…"}
-                  </span>
-                </button>
-              </div>
-            )}
-
-            {matchingAgents.length === 0 && !showConnect && !showStudy && !showSettings && (
-              <p className="px-2.5 py-3 text-center text-detail text-muted-foreground">
-                {ko ? "일치하는 항목이 없어요." : "No matching actions."}
-              </p>
-            )}
           </div>
+        )}
+        <div className="p-1">
+          {rows.map((row) => (
+            <LaunchItem key={row.key} row={{ ...row, run: leaveTo(row.run) }} />
+          ))}
+          {rows.length === 0 && (
+            <p className="px-2 py-2 text-detail text-muted-foreground">
+              {ko ? "일치하는 항목이 없어요." : "No matches."}
+            </p>
+          )}
+        </div>
+        <div className="border-t border-border/60 p-1">
+          <LaunchItem
+            row={{
+              key: "settings",
+              text: ko ? "에이전트 설정…" : "Agent settings…",
+              icon: <SettingsIcon aria-hidden />,
+              run: leaveTo(agentSettings),
+            }}
+          />
         </div>
       </PopoverPopup>
     </Popover>
+  );
+}
+
+function LaunchItem({ row }: { readonly row: LaunchRow }) {
+  return (
+    <button
+      type="button"
+      aria-label={row.label}
+      disabled={row.disabled}
+      onClick={row.run}
+      className="flex h-7.5 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm text-foreground transition-colors outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-60 [&_svg]:size-4 [&_svg]:shrink-0"
+    >
+      {row.icon}
+      <span className="truncate">{row.text}</span>
+    </button>
   );
 }

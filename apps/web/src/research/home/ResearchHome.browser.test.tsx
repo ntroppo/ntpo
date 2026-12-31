@@ -474,7 +474,7 @@ it("navigates the visible tab strip and closes to the adjacent workspace", async
   await vi.waitFor(() => expect(app.router.state.location.pathname).toBe("/"));
 });
 
-it("starts a chat in the selected project in one click without opening a menu", async () => {
+it("starts a chat in the selected project from the plus list", async () => {
   using _locale = researchLocaleScope("ko");
   state.create.mockClear();
   state.read.mockReset().mockResolvedValue({ ok: true, value: { study: null } });
@@ -482,13 +482,14 @@ it("starts a chat in the selected project in one click without opening a menu", 
   await screen.getByRole("button", { name: /^프로젝트, / }).click();
   await page.getByRole("menuitemradio", { name: "분류 정확도" }).click();
   const strip = screen.getByRole("navigation", { name: "열린 작업" });
-  const add = strip.getByRole("button", { name: "새 대화", exact: true });
+  const add = strip.getByRole("button", { name: "새로 열기" });
   await expect.element(add).toBeVisible();
   const key = scopedThreadKey(
     scopeThreadRef(EnvironmentId.make("local"), ThreadId.make("home-thread")),
   );
   setWorkspaceView(key, "report");
   await add.click();
+  await page.getByRole("button", { name: "새 대화", exact: true }).last().click();
   expect(state.create).toHaveBeenCalledExactlyOnceWith({ environmentId: "local", projectId: "p0" });
   expect(page.getByRole("menu").elements()).toHaveLength(0);
   await vi.waitFor(() => expect(chosenWorkspaceView(key)).toBe("chat"));

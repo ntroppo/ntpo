@@ -816,24 +816,7 @@ export function OpenWorkspaces({
         )}
       </div>
       <div className="flex shrink-0 items-center @min-[29rem]/workspace-strip:px-1 [-webkit-app-region:no-drag]">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost-muted"
-                size="icon-xs"
-                aria-label={newChatLabel}
-                className={design ? "@max-[10rem]/workspace-strip:hidden" : undefined}
-                onClick={newChat}
-              >
-                <PlusIcon aria-hidden />
-              </Button>
-            }
-          />
-          <TooltipPopup>{newChatLabel}</TooltipPopup>
-        </Tooltip>
-        <QuickLaunchPopover />
+        <QuickLaunchPopover onNewChat={newChat} />
         {(dualPane || hasTabs || closed.length > 0 || reopen.length > 0) && (
           <Menu>
             <MenuTrigger

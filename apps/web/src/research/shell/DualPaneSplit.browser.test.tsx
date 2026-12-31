@@ -356,6 +356,6 @@ it("offers no split without a second conversation", async () => {
   using _locale = setup();
   fixture.shells = fixture.shells.slice(0, 1);
   await using screen = await launch();
-  await expect.element(screen.getByRole("button", { name: "새 대화", exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "새로 열기" })).toBeVisible();
   await expect.element(screen.menu).not.toBeInTheDocument();
 });

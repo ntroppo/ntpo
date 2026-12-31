@@ -8,12 +8,13 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { researchLocaleScope } from "../harness.testkit";
 import { QuickLaunchPopover } from "./QuickLaunchPopover";
 
 const state = vi.hoisted(() => ({
+  newChat: vi.fn(),
   openServerChat: vi.fn(async () => true),
   environments: [
     { environmentId: "desk" as EnvironmentId, label: "이 기기", sshAliases: [] as string[] },
@@ -48,7 +49,7 @@ async function mountPopover() {
       createRoute({
         getParentRoute: () => root,
         path: "/",
-        component: () => <QuickLaunchPopover />,
+        component: () => <QuickLaunchPopover onNewChat={state.newChat} />,
       }),
       createRoute({ getParentRoute: () => root, path: "/fleet", component: () => null }),
       createRoute({ getParentRoute: () => root, path: "/review", component: () => null }),
@@ -73,15 +74,15 @@ it("switches target server pills and launches Claude chat on the selected SSH se
   state.openServerChat.mockClear();
   await using screen = await mountPopover();
 
-  await screen.getByRole("button", { name: "빠른 실행" }).click();
+  await screen.getByRole("button", { name: "새로 열기" }).click();
   await expect.element(page.getByRole("button", { name: /Cursor/ })).toBeVisible();
   expect(page.getByRole("button", { name: /Claude/ }).query()).toBeNull();
 
-  await page.getByRole("button", { name: "gpu-01" }).click();
+  await page.getByRole("button", { name: "gpu-01", exact: true }).click();
   await expect.element(page.getByRole("button", { name: /Antigravity/ })).toBeVisible();
   await expect.element(page.getByRole("button", { name: /Codex/ })).toBeVisible();
   expect(page.getByRole("button", { name: /Cursor/ }).query()).toBeNull();
-  await page.getByRole("button", { name: /Claude.*gpu-01에서 대화 시작/ }).click();
+  await page.getByRole("button", { name: "gpu-01 Claude 대화 시작" }).click();
 
   expect(state.openServerChat).toHaveBeenCalledExactlyOnceWith({
     environmentId: "gpu-01",
@@ -93,9 +94,9 @@ it("filters agent launch rows live with the search box", async () => {
   using _locale = researchLocaleScope("ko");
   await using screen = await mountPopover();
 
-  await screen.getByRole("button", { name: "빠른 실행" }).click();
-  await page.getByRole("button", { name: "gpu-01" }).click();
-  await page.getByRole("searchbox", { name: "빠른 실행 검색" }).fill("codex");
+  await screen.getByRole("button", { name: "새로 열기" }).click();
+  await page.getByRole("button", { name: "gpu-01", exact: true }).click();
+  await page.getByRole("searchbox", { name: "서버와 에이전트 검색" }).fill("codex");
 
   await expect.element(page.getByRole("button", { name: /Codex/ })).toBeVisible();
   expect(page.getByRole("button", { name: /Claude/ }).query()).toBeNull();
@@ -107,10 +108,10 @@ it("finds Antigravity by its CLI name and starts it on the selected server", asy
   state.openServerChat.mockClear();
   await using screen = await mountPopover();
 
-  await screen.getByRole("button", { name: "Quick launch" }).click();
-  await page.getByRole("button", { name: "gpu-01" }).click();
+  await screen.getByRole("button", { name: "Open new" }).click();
+  await page.getByRole("button", { name: "gpu-01", exact: true }).click();
   await page.getByRole("searchbox").fill("agy");
-  await page.getByRole("button", { name: /Antigravity.*Start chat on gpu-01/ }).click();
+  await page.getByRole("button", { name: "Start Antigravity chat on gpu-01" }).click();
   expect(state.openServerChat).toHaveBeenCalledExactlyOnceWith({
     environmentId: "gpu-01",
     driver: "antigravity",
@@ -121,9 +122,35 @@ it("offers to connect an agent on a server that has none", async () => {
   using _locale = researchLocaleScope("ko");
   await using screen = await mountPopover();
 
-  await screen.getByRole("button", { name: "빠른 실행" }).click();
-  await page.getByRole("button", { name: "bare" }).click();
+  await screen.getByRole("button", { name: "새로 열기" }).click();
+  await page.getByRole("button", { name: "bare", exact: true }).click();
   expect(page.getByRole("button", { name: /대화 시작/ }).query()).toBeNull();
   await page.getByRole("button", { name: "에이전트 연결", exact: true }).click();
   await expect.element(screen.getByText("agent settings")).toBeVisible();
+});
+
+it("starts a new chat with Enter and finds a server by name", async () => {
+  using _locale = researchLocaleScope("ko");
+  state.newChat.mockClear();
+  state.openServerChat.mockClear();
+  await using screen = await mountPopover();
+  const trigger = screen.getByRole("button", { name: "새로 열기" });
+  const search = page.getByRole("searchbox");
+
+  await trigger.click();
+  await expect.element(search).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  expect(state.newChat).toHaveBeenCalledOnce();
+  await expect.element(search).not.toBeInTheDocument();
+
+  await trigger.click();
+  await search.fill("gpu");
+  await expect
+    .element(page.getByRole("button", { name: "gpu-01", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "gpu-01 Codex 대화 시작" }).click();
+  expect(state.openServerChat).toHaveBeenCalledExactlyOnceWith({
+    environmentId: "gpu-01",
+    driver: "codex",
+  });
 });
