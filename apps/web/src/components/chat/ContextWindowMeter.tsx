@@ -1,3 +1,4 @@
+import { contextWindowCacheUsage } from "@ntpo/client-runtime/state/context-window";
 import { useResearchLocale } from "~/research/i18n";
 import { Button } from "../ui/button";
 import { cn } from "~/lib/utils";
@@ -48,6 +49,7 @@ export function ContextWindowMeter(props: {
   const dashOffset = circumference * (1 - normalizedPercentage / 100);
   const totalProcessedTokens = usage?.totalProcessedTokens ?? null;
   const showTotalProcessed = totalProcessedTokens !== null && totalProcessedTokens > 0;
+  const cacheUsage = contextWindowCacheUsage(usage);
   const isOverloaded = nearContextLimit(usage);
   const tokenUnit = ko ? "토큰 사용" : "tokens used";
   const usageLabel =
@@ -140,6 +142,20 @@ export function ContextWindowMeter(props: {
               </div>
             )}
           </div>
+          {cacheUsage !== null ? (
+            <div className="flex items-center justify-between gap-3 text-2xs leading-4">
+              <span className="text-secondary-label">{ko ? "캐시됨" : "Cached"}</span>
+              <span className="font-medium tabular-nums text-secondary-label">
+                {ko
+                  ? formatContextWindowTokens(cacheUsage.inputTokens) +
+                    " 중 " +
+                    formatContextWindowTokens(cacheUsage.cachedTokens)
+                  : formatContextWindowTokens(cacheUsage.cachedTokens) +
+                    " of " +
+                    formatContextWindowTokens(cacheUsage.inputTokens)}
+              </span>
+            </div>
+          ) : null}
           {showTotalProcessed ? (
             <div className="flex items-center justify-between gap-3 text-2xs leading-4">
               <span className="text-secondary-label">{ko ? "누적 처리량" : "Total processed"}</span>

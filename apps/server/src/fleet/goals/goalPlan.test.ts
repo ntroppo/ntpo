@@ -175,6 +175,25 @@ describe("planGoal", () => {
     ]);
   });
 
+  it.each([
+    ["permission_error", null, "needs_human"],
+    ["validation_error", null, "needs_human"],
+    ["validation_error", "backup", "needs_human"],
+    ["permission_error", "backup", "running"],
+  ] as const)("leaves a %s with fallback chain %s in %s", (failureClass, fallbackChain, state) => {
+    const spec = testSpec({ workers: { ...testSpec().workers, fallbackChain } });
+    const goal = testGoal("goal_blocked", { spec });
+    const health = { _tag: "failed", failureClass, runId: RunId.make("run:1") } as const;
+    const failed = seen({ runStatus: "failed", health, failureMessage: "Model refused." });
+    const plan = planGoal(goal, [running(goal, 0)], observe({ workers: new Map([[0, failed]]) }));
+    const asks = state === "needs_human";
+    expect(plan.actions).toHaveLength(asks ? 0 : 1);
+    expect(plan.workers[0]).toMatchObject({
+      state,
+      note: asks ? "Model refused." : "The run failed.",
+    });
+  });
+
   it("steers a stall once, then asks for a reschedule", () => {
     const goal = testGoal("goal_e");
     const stalled = seen({
@@ -950,13 +969,8 @@ describe("drain moves attempts idle between runs off a draining host (#1130)", (
       note: expect.stringMatching(/cannot move/),
     });
     const onA = running(goal, 0, { host: "A" });
-    const refused = planGoal(
-      goal,
-      [onA],
-      draining(["A"], [[0, idle()]], {
-        refusedReschedules: new Set(["goal:goal_dr:s0:a1:run:5:reschedule"]),
-      }),
-    );
+    const refusedReschedules = new Set(["goal:goal_dr:s0:a1:run:5:reschedule"]);
+    const refused = planGoal(goal, [onA], draining(["A"], [[0, idle()]], { refusedReschedules }));
     expect(refused.actions).toEqual([]);
     expect(refused.workers[0]).toMatchObject({ state: "needs_human" });
     // Uncordoned: the worker carries on where it is.

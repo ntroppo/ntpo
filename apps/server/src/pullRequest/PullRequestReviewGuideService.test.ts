@@ -642,6 +642,52 @@ it.layer(layerBase, { excludeTestServices: true })("PullRequestReviewGuideServic
     ),
   );
 
+  it.effect("interrupts the run for an older head when a guide starts for a newer one", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const repositories = yield* makeRepositories;
+        const stored = yield* Deferred.make<void>();
+        const currentHead = yield* Ref.make(repositories.headSha);
+        const olderStarted = yield* Deferred.make<void>();
+        const olderInterrupted = yield* Deferred.make<void>();
+        const starts = yield* Ref.make(0);
+        const context = yield* Layer.build(
+          makeLayer({
+            ...repositories,
+            stored,
+            currentHead,
+            generate: () =>
+              Ref.getAndUpdate(starts, (count) => count + 1).pipe(
+                Effect.flatMap((earlier) =>
+                  earlier > 0
+                    ? Effect.succeed({ stops: [] })
+                    : Deferred.succeed(olderStarted, undefined).pipe(
+                        Effect.andThen(Effect.never),
+                        Effect.onInterrupt(() => Deferred.succeed(olderInterrupted, undefined)),
+                      ),
+                ),
+              ),
+          }),
+        );
+        const service = Context.get(
+          context,
+          PullRequestReviewGuideService.PullRequestReviewGuideService,
+        );
+        yield* service.generate(reference);
+        yield* Deferred.await(olderStarted);
+        // The same head joins the run already writing its guide.
+        assert.isFalse((yield* service.generate(reference)).started);
+        assert.isFalse(yield* Deferred.isDone(olderInterrupted));
+
+        yield* Ref.set(currentHead, repositories.upperSha);
+        assert.isTrue((yield* service.generate(reference)).started);
+        yield* Deferred.await(olderInterrupted);
+        yield* Deferred.await(stored);
+        assert.strictEqual((yield* service.get(reference)).guide?.headSha, repositories.upperSha);
+      }),
+    ),
+  );
+
   it.effect("refuses generation when the verified remote disappeared despite a usable origin", () =>
     Effect.scoped(
       Effect.gen(function* () {

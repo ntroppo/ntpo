@@ -71,6 +71,8 @@ export type SlotObservation =
       readonly lastActivityAt: string | null;
       /** When a usage limit on the latest run resets; null when unknown or not limited. */
       readonly usageLimitResetAt?: string | null;
+      /** The latest run's error as its provider reported it; absent when the runtime has none. */
+      readonly failureMessage?: string | null;
       /** The thread's model as its host reports it; absent for a local worker. */
       readonly modelSelection?: ModelSelection | null;
       readonly result: {
@@ -474,6 +476,21 @@ export function planGoal(
               : "Waits for its usage limit to reset at " + resetAt + ".",
         };
       }
+      // The same request fails the same way on a new worker. No fallback trigger covers a validation
+      // error; a chain the goal names may cover a permission error, so that one still asks it.
+      if (
+        failureClass === "validation_error" ||
+        (failureClass === "permission_error" && spec.workers.fallbackChain === null)
+      )
+        return {
+          ...worker,
+          state: "needs_human",
+          note:
+            seen.failureMessage?.trim() ||
+            (failureClass === "permission_error"
+              ? "The run failed with a permission error."
+              : "The run failed with a validation error."),
+        };
       recover("failed", failureClass);
       return { ...worker, state: "running", note: "The run failed." };
     }

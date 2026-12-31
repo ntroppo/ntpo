@@ -106,7 +106,16 @@ function lookup(root: unknown, segments: ReadonlyArray<string>): unknown {
 function stringify(value: unknown): string | undefined {
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
-  return JSON.stringify(value, null, 2);
+  return JSON.stringify(value);
+}
+
+const MAX_PLACEHOLDER_CHARS = 16_384;
+const TRUNCATED = "\n...[truncated]";
+
+function truncate(text: string): string {
+  if (text.length <= MAX_PLACEHOLDER_CHARS) return text;
+  // Drops a surrogate pair the cut would split.
+  return text.slice(0, MAX_PLACEHOLDER_CHARS).replace(/[\uD800-\uDBFF]$/, "") + TRUNCATED;
 }
 
 function formatWebhookRequest(request: WebhookRequest): string {
@@ -176,9 +185,10 @@ export function renderWebhookPrompt(
       return "";
     }
     if (text === "") return "";
+    // Dedupe hashes raw values: cutting one would give different requests the same key.
     if (raw) return text;
     framed = true;
-    return `<${tag}>${text.replace(MENTION, "$&\u2060")}</${tag}>`;
+    return `<${tag}>${truncate(text).replace(MENTION, "$&\u2060")}</${tag}>`;
   });
   if (!framed) return { prompt, missing };
   return {

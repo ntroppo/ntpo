@@ -177,8 +177,46 @@ describe("renderWebhookPrompt", () => {
       "id",
       true,
     );
-    assert.equal(rendered.prompt, 'Labels: [\n  "bug",\n  "ui"\n] Names: [\n  "ada",\n  "bob"\n]');
+    assert.equal(rendered.prompt, 'Labels: ["bug","ui"] Names: ["ada","bob"]');
     assert.deepEqual(rendered.missing, []);
+  });
+
+  it("expands objects as compact JSON", () => {
+    const rendered = renderWebhookPrompt("{{body.pull_request}}", githubPullRequest, "id");
+    assert.equal(
+      rendered.prompt,
+      `<webhook-data-id>{"url":"https://github.com/org/repo/pull/45","number":45,"labels":["bug"]}</webhook-data-id>${NOTE}`,
+    );
+  });
+
+  it("cuts each oversized value at 16,384 characters and says so", () => {
+    const render = (bodyText: string) =>
+      renderWebhookPrompt("{{body}}", { ...githubPullRequest, bodyText }, "id").prompt;
+    const limit = 16_384;
+    assert.equal(
+      render("a".repeat(limit)),
+      `<webhook-data-id>${"a".repeat(limit)}</webhook-data-id>${NOTE}`,
+    );
+    assert.equal(
+      render("a".repeat(limit + 1)),
+      `<webhook-data-id>${"a".repeat(limit)}\n...[truncated]</webhook-data-id>${NOTE}`,
+    );
+    // An emoji across the cut goes whole instead of leaving half a surrogate pair.
+    assert.equal(
+      render("a".repeat(limit - 1) + "🚀"),
+      `<webhook-data-id>${"a".repeat(limit - 1)}\n...[truncated]</webhook-data-id>${NOTE}`,
+    );
+  });
+
+  it("keeps raw values whole, so large requests that differ late get different dedupe keys", () => {
+    const render = (ending: string) =>
+      renderWebhookPrompt(
+        "{{body}}",
+        { ...githubPullRequest, bodyText: "a".repeat(20_000) + ending },
+        "",
+        true,
+      ).prompt;
+    assert.notEqual(render("first"), render("second"));
   });
 
   it("does not resolve inherited object properties", () => {

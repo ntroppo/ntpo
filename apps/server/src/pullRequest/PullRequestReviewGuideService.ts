@@ -4,6 +4,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FiberMap from "effect/FiberMap";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -73,7 +74,8 @@ const make = Effect.gen(function* () {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fileSystem = yield* FileSystem.FileSystem;
   const config = yield* ServerConfig.ServerConfig;
-  const serviceScope = yield* Effect.scope;
+  // One fiber per pull request: a run for a newer head interrupts the one it replaces.
+  const fibers = yield* FiberMap.make<string, void>();
   const runs = yield* Ref.make<ReadonlyMap<string, PullRequestReviewGuideRun>>(new Map());
   let runCounter = 0;
   // Serialize claims and guide writes so a newer claim cannot steal ownership between checking and storing.
@@ -524,7 +526,7 @@ const make = Effect.gen(function* () {
         return updated;
       });
     const runId = `${runCounter++}`;
-    yield* write(input, key, workspaceRoot, locator, detail, currentHeadSha, runId, owns).pipe(
+    const run = write(input, key, workspaceRoot, locator, detail, currentHeadSha, runId, owns).pipe(
       Effect.andThen(finish(null)),
       Effect.catchCause((cause) =>
         Cause.hasInterruptsOnly(cause)
@@ -544,7 +546,12 @@ const make = Effect.gen(function* () {
               ),
             ),
       ),
-      Effect.forkIn(serviceScope),
+    );
+    // A newer head may have claimed since; starting now would interrupt its run instead.
+    yield* ownership.withPermits(1)(
+      Effect.gen(function* () {
+        if (yield* owns) yield* FiberMap.run(fibers, runKey, run);
+      }),
     );
     return { guide: stored, run: running, currentHeadSha, started: true };
   });

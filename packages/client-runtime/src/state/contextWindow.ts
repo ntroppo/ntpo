@@ -42,6 +42,21 @@ export type ContextWindowSnapshot = NullableContextWindowUsage & {
   readonly updatedAt: string;
 };
 
+/** How much of the latest request's input came from the prompt cache; null when none did. */
+export function contextWindowCacheUsage(
+  snapshot: Pick<ContextWindowSnapshot, "usedTokens" | "inputTokens" | "cachedInputTokens"> | null,
+): { readonly cachedTokens: number; readonly inputTokens: number } | null {
+  const cachedTokens = snapshot?.cachedInputTokens ?? null;
+  if (snapshot === null || cachedTokens === null || cachedTokens <= 0) return null;
+  // Input below its cached part means the provider reports only the uncached rest.
+  const reportedInput = snapshot.inputTokens ?? null;
+  const inputTokens =
+    reportedInput !== null && reportedInput >= cachedTokens
+      ? reportedInput
+      : Math.max(snapshot.usedTokens, cachedTokens);
+  return { cachedTokens, inputTokens };
+}
+
 /** Newest report by timestamp; snapshots order turns by provider thread. */
 export function latestProviderTurnTokenUsage(
   turns: ReadonlyArray<Pick<OrchestrationV2ProviderTurn, "tokenUsage">>,

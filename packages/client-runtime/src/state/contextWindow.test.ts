@@ -14,7 +14,11 @@ import {
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { compactBeforeSendTokens } from "./contextWindow.ts";
+import {
+  compactBeforeSendTokens,
+  contextWindowCacheUsage,
+  deriveLatestContextWindowSnapshot,
+} from "./contextWindow.ts";
 import type { ThreadStructure } from "./models.ts";
 import { v2Projection } from "./orchestrationV2TestFixtures.ts";
 
@@ -180,6 +184,39 @@ function sendInput(
     now: overrides.now ?? returnedAt,
   };
 }
+
+describe("contextWindowCacheUsage", () => {
+  it.each([
+    {
+      name: "the cached part of the live report's input",
+      usage: { inputTokens: 40_000, cachedInputTokens: 38_000 },
+      expected: { cachedTokens: 38_000, inputTokens: 40_000 },
+    },
+    {
+      name: "used tokens as the total when input is not reported",
+      usage: { cachedInputTokens: 38_000 },
+      expected: { cachedTokens: 38_000, inputTokens: 42_000 },
+    },
+    {
+      name: "used tokens as the total when input leaves out the cached part",
+      usage: { inputTokens: 2_000, cachedInputTokens: 38_000 },
+      expected: { cachedTokens: 38_000, inputTokens: 42_000 },
+    },
+    {
+      name: "nothing when no input was cached",
+      usage: { inputTokens: 40_000, cachedInputTokens: 0 },
+      expected: null,
+    },
+    { name: "nothing when caching is not reported", usage: {}, expected: null },
+  ])("gives $name", ({ usage, expected }) => {
+    const snapshot = deriveLatestContextWindowSnapshot([], {
+      usedTokens: 42_000,
+      ...usage,
+      updatedAt: lastTurnAt,
+    });
+    expect(contextWindowCacheUsage(snapshot)).toEqual(expected);
+  });
+});
 
 describe("compactBeforeSendTokens", () => {
   it.each([
