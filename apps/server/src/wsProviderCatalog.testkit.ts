@@ -21,6 +21,7 @@ import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as ProjectService from "./project/ProjectService.ts";
 import * as ScratchThreadPromotion from "./project/ScratchThreadPromotion.ts";
+import * as ProcessRunner from "./processRunner.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
@@ -75,6 +76,7 @@ export function makeProviderCatalogRpc(options: {
             layerUnusedConfigRpcServices,
             layerConfigEnvironment,
             Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+            Layer.mock(ProcessRunner.ProcessRunner)({}),
             Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
               listInstances: Effect.succeed(instances),
               getInstance: (id) =>

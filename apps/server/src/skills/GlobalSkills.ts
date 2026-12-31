@@ -13,7 +13,7 @@ import { parseSkillFrontmatter } from "./SkillFrontmatter.ts";
 
 class GlobalSkillError extends Data.TaggedError("GlobalSkillError")<{ readonly cause: unknown }> {}
 
-const FOLDER = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const SKILL_FOLDER = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const MAX_SCAN = 200;
 const MAX_FILE = 128 * 1024;
 const MAX_SKILL = 24_000;
@@ -22,7 +22,7 @@ const MAX_TOTAL = 48_000;
 const readInFull = (root: string, names: ReadonlyArray<string>) =>
   `Read these skills in full from ${root}/<name-without-ntpo-prefix>/SKILL.md: ${names.join(", ")}`;
 
-async function readEntries(root: string): Promise<string[]> {
+export async function readSkillEntries(root: string): Promise<string[]> {
   const entries: string[] = [];
   let directory: Awaited<ReturnType<typeof NodeFSP.opendir>>;
   try {
@@ -43,7 +43,7 @@ async function readEntries(root: string): Promise<string[]> {
   return entries;
 }
 
-async function readHead(file: string, max: number): Promise<string> {
+export async function readSkillHead(file: string, max: number): Promise<string> {
   const info = await NodeFSP.stat(file);
   if (!info.isFile()) throw new Error("Skill is not a regular file");
   const handle = await NodeFSP.open(file, "r");
@@ -60,7 +60,7 @@ async function readHead(file: string, max: number): Promise<string> {
 
 function directoryName(name: string): string | undefined {
   const folder = isNtpoSkillName(name) ? name.slice(NTPO_SKILL_NAME_PREFIX.length) : "";
-  return FOLDER.test(folder) ? folder : undefined;
+  return SKILL_FOLDER.test(folder) ? folder : undefined;
 }
 
 export function makeGlobalSkills(input: {
@@ -71,15 +71,15 @@ export function makeGlobalSkills(input: {
   const list = Effect.fn("GlobalSkills.list")(function* () {
     const disabled = new Set(yield* input.disabled);
     const entries = yield* Effect.tryPromise({
-      try: () => readEntries(root),
+      try: () => readSkillEntries(root),
       catch: (cause) => new GlobalSkillError({ cause }),
     });
     const skills: ServerProviderSkill[] = [];
     for (const folder of entries) {
-      if (!FOLDER.test(folder)) continue;
+      if (!SKILL_FOLDER.test(folder)) continue;
       const dir = NodePath.join(root, folder);
       const contents = yield* Effect.tryPromise({
-        try: () => readHead(NodePath.join(dir, "SKILL.md"), 16 * 1024),
+        try: () => readSkillHead(NodePath.join(dir, "SKILL.md"), 16 * 1024),
         catch: (cause) => new GlobalSkillError({ cause }),
       }).pipe(Effect.orElseSucceed(() => undefined));
       if (contents === undefined) continue;
@@ -130,7 +130,7 @@ export function makeGlobalSkills(input: {
     for (const name of selected) {
       const dir = NodePath.join(root, directoryName(name) ?? "");
       const text = yield* Effect.tryPromise({
-        try: () => readHead(NodePath.join(dir, "SKILL.md"), MAX_FILE),
+        try: () => readSkillHead(NodePath.join(dir, "SKILL.md"), MAX_FILE),
         catch: (cause) => new GlobalSkillError({ cause }),
       }).pipe(Effect.orElseSucceed(() => undefined));
       if (text === undefined) {

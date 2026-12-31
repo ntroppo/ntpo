@@ -3,8 +3,8 @@ import { AtomRegistry } from "effect/reactivity";
 import type { EnvironmentProject } from "@ntpo/client-runtime/state/models";
 import { EnvironmentId, ProjectId } from "@ntpo/contracts";
 import { expect, it, vi } from "vite-plus/test";
-import { render } from "../../../test/render";
-import { formatStudyLoadFailure, useHomeStudies } from "./useHomeStudies";
+import { act, fakeTimers, render } from "../../../test/render";
+import { formatStudyLoadFailure, useHomeStudies, type StudyLoadFailure } from "./useHomeStudies";
 
 const readMock = vi.hoisted(() => vi.fn());
 vi.mock("../environmentClient", () => ({
@@ -29,15 +29,23 @@ function makeProject(env: string, id: string): EnvironmentProject {
 
 function Probe({ projects }: { projects: ReadonlyArray<EnvironmentProject> }) {
   const result = useHomeStudies(projects);
+  const { retry } = result;
+  const details = (items: ReadonlyArray<StudyLoadFailure>) =>
+    items.map((d) => `${d.environmentId}:${d.kind}:${d.detail}`).join("|");
   return (
     <div>
       <span data-testid="loading">{String(result.loading)}</span>
       <span data-testid="failures">{result.failures}</span>
       <span data-testid="failed-envs">{result.failedEnvironmentIds.join(",")}</span>
       <span data-testid="entries">{result.entries.length}</span>
-      <span data-testid="failed-details">
-        {result.failedDetails.map((d) => `${d.environmentId}:${d.kind}:${d.detail}`).join("|")}
+      <span data-testid="warnings">{details(result.warnings)}</span>
+      <span data-testid="retry">
+        {retry &&
+          `${retry.attempt} ${retry.at === null ? "running" : "waiting"} ${details(retry.failures)}`}
       </span>
+      <button type="button" onClick={result.retryNow}>
+        now
+      </button>
     </div>
   );
 }
@@ -68,9 +76,10 @@ it("tracks failing environment IDs and does not refetch when projects array iden
   expect(screen.getByTestId("entries").element().textContent).toBe("1");
   expect(screen.getByTestId("failures").element().textContent).toBe("1");
   expect(screen.getByTestId("failed-envs").element().textContent).toBe("ssh-lab");
-  expect(screen.getByTestId("failed-details").element().textContent).toBe(
-    "ssh-lab:unavailable:offline",
+  expect(screen.getByTestId("retry").element().textContent).toBe(
+    "1 waiting ssh-lab:unavailable:offline",
   );
+  expect(screen.getByTestId("warnings").element().textContent).toBe("");
   expect(readMock).toHaveBeenCalledTimes(2);
 
   // New array identity with identical active project keys must NOT re-trigger reads.
@@ -96,7 +105,90 @@ it("ignores interrupted reads instead of counting them as host failures", async 
   );
   await expect.element(screen.getByTestId("loading")).toHaveTextContent("false");
   expect(screen.getByTestId("failures").element().textContent).toBe("0");
-  expect(screen.getByTestId("failed-details").element().textContent).toBe("");
+  expect(screen.getByTestId("retry").element().textContent).toBe("");
+});
+
+const loaded = { ok: true, value: { study: null, questions: [], runs: [] } };
+const offline = { ok: false, failure: { kind: "unavailable", message: "offline" } };
+
+/** Mounts with no projects, so the fake clock owns every read and retry timer. */
+async function mountProbe(projects: ReadonlyArray<EnvironmentProject>) {
+  const registry = AtomRegistry.make();
+  const view = (list: ReadonlyArray<EnvironmentProject>) => (
+    <RegistryContext value={registry}>
+      <Probe projects={list} />
+    </RegistryContext>
+  );
+  await using stack = new AsyncDisposableStack();
+  // The probe only exercises the read and timer lifecycle.
+  const screen = stack.use(await render(view([]), { router: false }));
+  stack.use(fakeTimers());
+  const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const text = (id: string) => screen.getByTestId(id).element().textContent;
+  await screen.rerender(view(projects));
+  await tick(0);
+  const owned = stack.move();
+  return {
+    tick,
+    text,
+    retryNow: () =>
+      act(async () => {
+        (screen.getByRole("button", { name: "now" }).element() as HTMLElement).click();
+        await vi.advanceTimersByTimeAsync(0);
+      }),
+    [Symbol.asyncDispose]: () => owned.disposeAsync(),
+  };
+}
+const readIds = () => readMock.mock.calls.map(([input]) => input.projectId);
+
+it("retries only the failed project after 2, 5, 15 and 30 seconds, then warns", async () => {
+  readMock
+    .mockReset()
+    .mockImplementation(async ({ projectId }) => (projectId === "p-remote" ? offline : loaded));
+  await using probe = await mountProbe([
+    makeProject("local", "p-local"),
+    makeProject("ssh-lab", "p-remote"),
+  ]);
+  const failure = "ssh-lab:unavailable:offline";
+  expect(probe.text("retry")).toBe(`1 waiting ${failure}`);
+  for (const [index, delay] of [2_000, 5_000, 15_000].entries()) {
+    await probe.tick(delay - 1);
+    expect(probe.text("retry")).toBe(`${index + 1} waiting ${failure}`);
+    await probe.tick(1);
+    expect(probe.text("retry")).toBe(`${index + 2} waiting ${failure}`);
+    expect(probe.text("warnings")).toBe("");
+  }
+  await probe.tick(30_000);
+  expect(probe.text("retry")).toBe("");
+  expect(probe.text("warnings")).toBe(failure);
+  expect(readIds().filter((id) => id === "p-remote")).toHaveLength(5);
+  expect(readIds().filter((id) => id === "p-local")).toHaveLength(1);
+});
+
+it("shows a running attempt after an early retry and clears once the device answers", async () => {
+  readMock.mockReset().mockResolvedValueOnce(offline);
+  const answer = Promise.withResolvers<typeof loaded>();
+  readMock.mockReturnValueOnce(answer.promise);
+  await using probe = await mountProbe([makeProject("ssh-lab", "p-remote")]);
+  await probe.retryNow();
+  expect(probe.text("retry")).toBe("1 running ssh-lab:unavailable:offline");
+  answer.resolve(loaded);
+  await probe.tick(0);
+  expect(probe.text("retry")).toBe("");
+  expect(probe.text("failures")).toBe("0");
+  await probe.tick(2_000);
+  expect(readMock).toHaveBeenCalledTimes(2);
+});
+
+it("warns at once about failures that a retry cannot fix", async () => {
+  readMock
+    .mockReset()
+    .mockResolvedValue({ ok: false, failure: { kind: "authorization", message: "Denied" } });
+  await using probe = await mountProbe([makeProject("ssh-lab", "p-remote")]);
+  expect(probe.text("retry")).toBe("");
+  expect(probe.text("warnings")).toBe("ssh-lab:authorization:Denied");
+  await probe.tick(50_000);
+  expect(readMock).toHaveBeenCalledTimes(1);
 });
 
 it("formats distinct honest failure messages without blaming connection for session/version errors", () => {
@@ -131,7 +223,7 @@ it("formats distinct honest failure messages without blaming connection for sess
     true,
   );
   expect(timeout).toBe(
-    "일부 작업을 불러오지 못했어요 (SNU2 · 응답 시간 초과). 원격 ntpo 서버 상태를 확인해 주세요.",
+    "일부 작업을 불러오지 못했어요 (SNU2 · 응답 시간 초과). 1분마다 다시 확인해요.",
   );
 
   const disconnected = formatStudyLoadFailure(
@@ -140,7 +232,7 @@ it("formats distinct honest failure messages without blaming connection for sess
     true,
   );
   expect(disconnected).toBe(
-    "일부 작업을 불러오지 못했어요 (SNU2 · 원격 ntpo 서버 미연결). 원격 ntpo 서버 상태를 확인해 주세요.",
+    "일부 작업을 불러오지 못했어요 (SNU2 · 원격 ntpo 서버 미연결). 1분마다 다시 확인해요.",
   );
 
   const raw = formatStudyLoadFailure(
@@ -148,7 +240,5 @@ it("formats distinct honest failure messages without blaming connection for sess
     hosts,
     true,
   );
-  expect(raw).toBe(
-    "일부 작업을 불러오지 못했어요 (SNU2 · SQLITE_BUSY). 원격 ntpo 서버 상태를 확인해 주세요.",
-  );
+  expect(raw).toBe("일부 작업을 불러오지 못했어요 (SNU2 · SQLITE_BUSY). 1분마다 다시 확인해요.");
 });

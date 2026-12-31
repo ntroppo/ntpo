@@ -74,7 +74,7 @@ describe("quota meter", () => {
 describe("formatQuotaWindowLabel", () => {
   it("localizes known quota windows in Korean and preserves English or unknown labels", () => {
     expect(formatQuotaWindowLabel("Weekly", true)).toBe("주간");
-    expect(formatQuotaWindowLabel("Session", true)).toBe("세션");
+    expect(formatQuotaWindowLabel("Session", true)).toBe("5h");
     expect(formatQuotaWindowLabel("Weekly", false)).toBe("Weekly");
     expect(formatQuotaWindowLabel("Session", false)).toBe("Session");
     expect(formatQuotaWindowLabel("Daily", true)).toBe("Daily");

@@ -128,7 +128,7 @@ export const researchDraftFlow = ({ page, iframe }: { page: Page; iframe: FrameL
           yield* Effect.promise(async () => {
             await iframe.getByRole("button", { name: "Split with chat", exact: true }).waitFor();
             await iframe.getByRole("button", { name: "More study tools" }).click();
-            await iframe.getByRole("menuitem", { name: "Study stages" }).click();
+            await iframe.getByRole("menuitem", { name: "Pipeline & decision flow" }).click();
             await iframe
               .getByRole("navigation", { name: "Study stages" })
               .getByText("Plan approval", { exact: true })

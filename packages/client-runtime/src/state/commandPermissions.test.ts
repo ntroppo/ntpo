@@ -82,6 +82,8 @@ describe("command permissions", () => {
         registry.set(sessions(env), AsyncResult.success(grant(true)));
         expect(registry.get(commands.rescan.permissionAtom(env))).toBe(false);
         expect(registry.get(commands.remove.permissionAtom(env))).toBe(false);
+        expect(registry.get(commands.inspect.permissionAtom(env))).toBe(false);
+        expect(registry.get(commands.install.permissionAtom(env))).toBe(false);
         registry.set(
           sessions(env),
           AsyncResult.success({
@@ -92,6 +94,7 @@ describe("command permissions", () => {
         );
         expect(registry.get(commands.rescan.permissionAtom(env))).toBe(true);
         expect(registry.get(commands.remove.permissionAtom(env))).toBe(true);
+        expect(registry.get(commands.install.permissionAtom(env))).toBe(true);
       }),
     ),
   );

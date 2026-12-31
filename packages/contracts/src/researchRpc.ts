@@ -12,6 +12,10 @@ import {
   ExperimentLogSettingsSetInput,
   ExperimentLogSettingsSetResult,
 } from "./researchExperimentLog.ts";
+import {
+  ResearchStudyAutoReviewSetInput,
+  ResearchStudyReviewStartInput,
+} from "./researchRunReview.ts";
 import { StudyRead, StudyKey } from "./researchStudy.ts";
 import {
   ResearchQuestionV2AnswerInput,
@@ -128,6 +132,8 @@ export const RESEARCH_WS_METHODS = {
   studyInterviewStep: "research.studyInterviewStep",
   studyStateGet: "research.studyStateGet",
   studyEntryAdd: "research.studyEntryAdd",
+  studyReviewStart: "research.studyReviewStart",
+  studyAutoReviewSet: "research.studyAutoReviewSet",
   questionV2Answer: "research.questionV2Answer",
   studyPolicySet: "research.studyPolicySet",
   studyCoordinatorSet: "research.studyCoordinatorSet",
@@ -557,6 +563,12 @@ export const ResearchRpcs = RpcGroup.make(
     ResearchStudyState,
   ),
   method(RESEARCH_WS_METHODS.studyEntryAdd, ResearchStudyEntryInput, ResearchStudyState),
+  method(RESEARCH_WS_METHODS.studyReviewStart, ResearchStudyReviewStartInput, ResearchStudyState),
+  method(
+    RESEARCH_WS_METHODS.studyAutoReviewSet,
+    ResearchStudyAutoReviewSetInput,
+    ResearchStudyState,
+  ),
   method(
     RESEARCH_WS_METHODS.questionV2Answer,
     ResearchQuestionV2AnswerInput,

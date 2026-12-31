@@ -5,7 +5,12 @@ import { matchFleetHostEntries } from "@ntpo/client-runtime/state/fleet-heat";
 import { useRef, useState } from "react";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 
-import { lastCheckedLabel, useHomeStudies, type HomeStudy } from "~/research/home/useHomeStudies";
+import {
+  lastCheckedLabel,
+  STUDY_RETRY_LIMIT,
+  useHomeStudies,
+  type HomeStudy,
+} from "~/research/home/useHomeStudies";
 import { useOpenStudy } from "~/research/home/useOpenStudy";
 import { useResearchLocale } from "~/research/i18n";
 import { useProjects } from "~/state/entities";
@@ -70,6 +75,7 @@ export function FleetExperiments({
     initialLoading,
     failures,
     failedEnvironmentIds,
+    retry,
     refresh,
   } = useHomeStudies(projects);
   const [filter, setFilter] = useState<FleetWorkFilter>("all");
@@ -352,10 +358,17 @@ export function FleetExperiments({
         </p>
       )}
       {failures > 0 ? (
-        <p className="text-xs text-warning" role="alert">
-          {ko
-            ? `프로젝트 ${failures}개의 작업 상태를 읽지 못했어요. 일부 작업이 표시되지 않을 수 있어요.`
-            : `Could not read ${failures} projects. Some tasks may be missing.`}
+        <p
+          className={`text-xs ${retry ? "text-muted-foreground" : "text-warning"}`}
+          role={retry ? "status" : "alert"}
+        >
+          {retry
+            ? ko
+              ? `프로젝트 ${failures}개의 작업 상태를 다시 읽고 있어요 (${retry.attempt}/${STUDY_RETRY_LIMIT})`
+              : `Reading ${failures} projects again (${retry.attempt}/${STUDY_RETRY_LIMIT})`
+            : ko
+              ? `프로젝트 ${failures}개의 작업 상태를 읽지 못했어요. 일부 작업이 표시되지 않을 수 있어요.`
+              : `Could not read ${failures} projects. Some tasks may be missing.`}
           {lastComplete && (
             <span className="block text-xs text-muted-foreground">
               {lastCheckedLabel(lastComplete, ko)}

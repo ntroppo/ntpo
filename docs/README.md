@@ -23,7 +23,7 @@
 - [Visual replies](./user/html-renders.md)
 - [Secrets](./user/secrets.md)
 - [Outside agents (MCP)](./user/outside-agents.md)
-- [ntpo MCP servers and skills](./user/global-mcp-and-skills.md)
+- [External tools (MCP) and skills](./user/global-mcp-and-skills.md)
 - [Source control](./user/source-control.md)
 - [Devices](./user/devices.md)
 - [Hub](./user/hub.md)

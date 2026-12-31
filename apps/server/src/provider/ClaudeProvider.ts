@@ -51,7 +51,7 @@ import {
   type ServerProviderDraft,
   resolveProviderProbeTimeoutMs,
 } from "@ntpo/provider-core/server/snapshotProbe";
-import { claudeReportedModels } from "./ClaudeReportedModels.ts";
+import { claudeReportedModels, withClaudeReportedModels } from "./ClaudeReportedModels.ts";
 import { resolveClaudeSdkExecutablePath } from "./Drivers/ClaudeExecutable.ts";
 import {
   claudeSignedOutMessage,
@@ -820,7 +820,10 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   const models = capClaudeCatalogEffort(
     modelCatalog,
     claudeProviderModels(
-      [...resolveClaudeModelsForVersion(modelCatalog, parsedVersion), ...reportedModels],
+      withClaudeReportedModels(
+        resolveClaudeModelsForVersion(modelCatalog, parsedVersion),
+        reportedModels,
+      ),
       claudeSettings.customModels,
     ),
     capabilities?.effortCapSources ?? [],

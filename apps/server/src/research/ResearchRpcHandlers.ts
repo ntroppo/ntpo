@@ -2,6 +2,7 @@ import { runIndependentStudyReview } from "./ResearchIndependentReview.ts";
 import { makeMaster } from "./ResearchMaster.ts";
 import { makeStudyInterview } from "./ResearchInterview.ts";
 import { appendEntryForSession } from "./ResearchStudyEntries.ts";
+import { setAutoReviewForSession, startRunReview } from "./ResearchRunReview.ts";
 import {
   ResearchError,
   AuthOrchestrationReadScope,
@@ -13,6 +14,8 @@ import {
   type ResearchReportSearchInput,
   type ResearchReportSearchResult,
   type ResearchStudyRun,
+  type ResearchStudyAutoReviewSetInput,
+  type ResearchStudyReviewStartInput,
   type ResearchStudyState,
   type ResearchStudyTargetPreflightInput,
   type ResearchStudyTargetPreflightResult,
@@ -84,6 +87,12 @@ const makeHandlers = (
     ) => Effect.Effect<ResearchStudyState, ResearchError>;
     readonly entryAdd: (
       input: Parameters<typeof appendEntryForSession>[1],
+    ) => Effect.Effect<ResearchStudyState, ResearchError>;
+    readonly reviewStart: (
+      input: ResearchStudyReviewStartInput,
+    ) => Effect.Effect<ResearchStudyState, ResearchError>;
+    readonly autoReviewSet: (
+      input: ResearchStudyAutoReviewSetInput,
     ) => Effect.Effect<ResearchStudyState, ResearchError>;
     readonly stateGet: (input: {
       studyId?: string;
@@ -168,6 +177,8 @@ const makeHandlers = (
     [RESEARCH_WS_METHODS.studyConfigure]: study.configure,
     [RESEARCH_WS_METHODS.studyStateGet]: study.stateGet,
     [RESEARCH_WS_METHODS.studyEntryAdd]: study.entryAdd,
+    [RESEARCH_WS_METHODS.studyReviewStart]: study.reviewStart,
+    [RESEARCH_WS_METHODS.studyAutoReviewSet]: study.autoReviewSet,
     [RESEARCH_WS_METHODS.questionV2Answer]: study.questionAnswer,
     [RESEARCH_WS_METHODS.studyPolicySet]: study.policySet,
     [RESEARCH_WS_METHODS.studyCoordinatorSet]: study.coordinatorSet,
@@ -307,6 +318,9 @@ export const makeResearchRpcHandlers = Effect.fn("Research.handlers")(function* 
     {
       configure: (input) => provideStudyDeps(configureStudyForSession(session, input)),
       entryAdd: (input) => provideStudyDeps(appendEntryForSession(session, input)),
+      reviewStart: (input) =>
+        provideStudyDeps(startRunReview(session, master, input, { trigger: "person" })),
+      autoReviewSet: (input) => provideStudyDeps(setAutoReviewForSession(session, input)),
       stateGet: (input) =>
         provideStudyDeps(
           Effect.gen(function* () {

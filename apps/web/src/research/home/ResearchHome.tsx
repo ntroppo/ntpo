@@ -1,4 +1,4 @@
-import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
+import { Toggle } from "~/components/ui/toggle";
 import { useHomeModel } from "./useHomeModel";
 import { PastResearch } from "./PastResearch";
 import { startInChat } from "~/hooks/useStartChatNew";
@@ -68,6 +68,7 @@ import { useLoopBridge } from "./useLoopBridge";
 import { ResearchLoopHome } from "./ResearchLoopHome";
 import { refreshOrbits } from "./useUnifiedOrbits";
 import { useHomeLaunch } from "./useHomeLaunch";
+import { StudyRetryText } from "./StudyLoadStrips";
 import { formatStudyLoadFailure, lastCheckedLabel, useHomeStudies } from "./useHomeStudies";
 import {
   HypothesisInterviewStage,
@@ -81,7 +82,6 @@ const copy = {
   ko: {
     home: "홈",
     workspace: "작업 공간",
-    general: "일반 작업",
     guided: "연구 설계",
     task: "무엇을 도와드릴까요?",
     taskHint: "질문이나 할 일을 적어 주세요.",
@@ -104,7 +104,6 @@ const copy = {
     error: "대화를 열지 못했어요. 프로젝트와 연결을 확인한 뒤 다시 시도해 주세요.",
     refresh: "새로고침",
     loading: "작업 확인 중…",
-    failed: "일부 작업을 불러오지 못했어요. 연결 상태를 확인해 주세요.",
     current: "작업 현황",
     action: "검토 필요",
     live: "진행 중",
@@ -114,7 +113,6 @@ const copy = {
   en: {
     home: "Home",
     workspace: "Workspace",
-    general: "General",
     guided: "Research",
     task: "What can I help with?",
     taskHint: "Enter a question or task.",
@@ -137,7 +135,6 @@ const copy = {
     error: "Could not open the chat. Check the project and connection and try again.",
     refresh: "Refresh",
     loading: "Checking work…",
-    failed: "Some tasks could not be loaded. Check your connection.",
     current: "Overview",
     action: "Needs review",
     live: "In progress",
@@ -151,11 +148,10 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
   const t = copy[locale];
   const all = useProjects();
   const projects = all.filter((p) => !p.isScratch && p.archivedAt == null);
-  const { lastComplete, entries, failures, failedDetails, loading, refresh } = useHomeStudies(all);
+  const studies = useHomeStudies(all);
+  const { lastComplete, entries, failures, loading, refresh } = studies;
   const hosts = new Map(useEnvironmentIdentities().map((h) => [h.environmentId, h.label]));
-  const loadError = failures
-    ? (formatStudyLoadFailure(failedDetails, hosts, locale === "ko") ?? t.failed)
-    : null;
+  const loadError = formatStudyLoadFailure(studies.warnings, hosts, locale === "ko");
   const [layout, applyLayout] = useState(readLayout);
   const threads = useQuietThreadShells();
   const navigate = useNavigate();
@@ -227,7 +223,6 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
     })),
   ];
   const target = targets.find((item) => item.value === selected);
-  const TargetIcon = target?.icon ?? FolderIcon;
   const addProject = () => openCommandPalette({ open: "add-project" });
   const targetKey = selected === "scratch" ? scratchKey : selected;
   const [lastTargetKey, setLastTargetKey] = useState(targetKey);
@@ -447,7 +442,7 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
           />
         }
       >
-        <TargetIcon aria-hidden className="hidden size-4 @xs/composer:block" />
+        <FolderIcon aria-hidden className="hidden size-4 @xs/composer:block" />
         {target?.value === "scratch" ? (
           <span className="min-w-0 truncate text-sm">
             <span className="@min-[17rem]/composer:hidden">{t.unset}</span>
@@ -589,38 +584,21 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
           }}
         />
         <div className="flex items-center gap-1 pt-2 @max-[34rem]/composer:flex-wrap @max-3xs/composer:-mx-1 @xs/composer:gap-2">
-          <div className="shrink-0 @max-[34rem]/composer:w-full">
-            <ToggleGroup
-              aria-label={locale === "ko" ? "작업 방식" : "Task mode"}
-              size="mode"
-              disabled={busy || !!reviewProject}
-              value={[guided ? "research" : "general"]}
-              onValueChange={([next]) => {
-                if (next) setQuestion({ ...draftQuestion, guided: next === "research" });
-              }}
-            >
-              <Toggle
-                value="general"
-                onClick={(event) => {
-                  if (event.detail > 0) input.current?.focus();
-                }}
-              >
-                <MessageSquareIcon aria-hidden className="size-4" />
-                {t.general}
-              </Toggle>
-              <Toggle
-                value="research"
-                id={unified ? "design-study" : undefined}
-                onClick={(event) => {
-                  if (event.detail > 0) input.current?.focus();
-                }}
-              >
-                <CompassIcon aria-hidden className="size-4" />
-                {t.guided}
-              </Toggle>
-            </ToggleGroup>
-          </div>
           {targetMenu}
+          <Toggle
+            id={unified ? "design-study" : undefined}
+            variant="quiet"
+            size="mode"
+            disabled={busy || !!reviewProject}
+            pressed={guided}
+            onPressedChange={(next) => setQuestion({ ...draftQuestion, guided: next })}
+            onClick={(event) => {
+              if (event.detail > 0) input.current?.focus();
+            }}
+          >
+            <CompassIcon aria-hidden className="size-4" />
+            {t.guided}
+          </Toggle>
           <div className="ml-auto flex min-w-0 items-center gap-1 @xs/composer:gap-1.5 @max-[28rem]/composer:w-full @max-[28rem]/composer:justify-end">
             {question && (
               <Tooltip>
@@ -900,6 +878,8 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
             refresh();
             refreshOrbits();
           }}
+          retrying={studies.retry}
+          retryNow={studies.retryNow}
           error={errorMessage || loadError}
           checked={lastComplete}
           open={(row, id, panel) => void run(() => open(row, id, panel))}
@@ -926,16 +906,19 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
                 }}
               />
             )}
-            {loadError ? (
-              <p role="alert" className="text-sm text-muted-foreground">
-                {loadError}
-                {lastComplete && (
-                  <span className="block text-sm text-muted-foreground">
-                    {lastCheckedLabel(lastComplete, locale === "ko")}
+            {(studies.retry || loadError) && (
+              <p className="text-sm text-muted-foreground tabular-nums">
+                {studies.retry && <StudyRetryText retrying={studies.retry} />}
+                {loadError && (
+                  <span role="alert" className="block">
+                    {loadError}
                   </span>
                 )}
+                {lastComplete && (
+                  <span className="block">{lastCheckedLabel(lastComplete, locale === "ko")}</span>
+                )}
               </p>
-            ) : null}
+            )}
             {errorMessage ? (
               <p role="alert" className="text-sm text-destructive">
                 {errorMessage}

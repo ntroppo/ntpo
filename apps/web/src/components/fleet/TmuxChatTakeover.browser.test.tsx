@@ -87,6 +87,7 @@ function setup(over: Partial<Parameters<typeof TmuxSessions>[0]> = {}) {
   const onContinueInChat = vi.fn();
   const ui = (
     <TmuxSessions
+      alias="lab"
       rows
       expandIdle
       ko

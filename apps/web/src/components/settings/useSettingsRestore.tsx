@@ -156,7 +156,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? ["Response streaming"]
       : []),
     ...(settings.chatVisualizationMode !== DEFAULT_UNIFIED_SETTINGS.chatVisualizationMode
-      ? ["Auto visualization"]
+      ? ["Charts and diagrams in answers"]
       : []),
     ...(settings.enableProviderUpdateChecks !== DEFAULT_UNIFIED_SETTINGS.enableProviderUpdateChecks
       ? ["Provider update checks"]

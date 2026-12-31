@@ -12,7 +12,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { EnvironmentId, ProjectId, ThreadId } from "@ntpo/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
-import { act, render } from "../../../test/render";
+import { act, render, stubGlobal } from "../../../test/render";
 import { researchLocaleScope } from "~/research/harness.testkit";
 import { ResearchHome } from "~/research/home/ResearchHome";
 import { SidebarProvider } from "../ui/sidebar";
@@ -178,6 +178,33 @@ it("keeps a scratch question local when switching to a project on another machin
   await page.getByRole("menuitemradio", { name: "프로젝트 없이 시작" }).click();
   await expect.element(question).toHaveValue("기존 질문");
   await screen.getByRole("button", { name: "질문 지우기" }).click();
+});
+
+it("keeps research on when a new study starts from the sidebar twice", async () => {
+  using _locale = researchLocaleScope("ko");
+  using _bridge = stubGlobal("reviewBridge", {
+    onClose: () => () => {},
+    call: async () => ({ ok: true, revision: 1, data: [] }),
+  });
+  await page.viewport(1280, 720);
+  setup();
+  await using screen = await render(
+    <SidebarProvider>
+      <SidebarResearchProjects groups={groups} scope={[]} onScope={() => {}} onAdd={() => {}} />
+      <ResearchHome onDefaultChat={() => {}} />
+    </SidebarProvider>,
+  );
+  const design = screen.getByRole("button", { name: "연구 설계", exact: true });
+  const add = screen.getByRole("button", { name: "연구 추가" });
+  const field = screen.getByRole("textbox", { name: "무엇이 궁금하세요?" });
+  await design.click();
+  await expect.element(design).toHaveAttribute("aria-pressed", "false");
+  for (const _ of [1, 2]) {
+    await add.click();
+    await page.getByRole("menuitem", { name: "새 연구 설계" }).click();
+    await expect.element(field).toHaveFocus();
+    await expect.element(design).toHaveAttribute("aria-pressed", "true");
+  }
 });
 
 it("opens project and study context menus without activating the row", async () => {

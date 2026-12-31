@@ -41,6 +41,7 @@ function createSettingsRouter(initialEntry = "/settings/general") {
     path: "integrations",
     beforeLoad: (context) => IntegrationsRoute.options.beforeLoad?.(context as never),
   });
+  const skills = createRoute({ getParentRoute: () => settings, path: "skills" });
   const ntpoBot = createRoute({ getParentRoute: () => settings, path: "ntpo-bot" });
   const sourceControl = createRoute({ getParentRoute: () => settings, path: "source-control" });
   const providers = createRoute({
@@ -83,6 +84,7 @@ function createSettingsRouter(initialEntry = "/settings/general") {
         general,
         projects,
         integrations,
+        skills,
         ntpoBot,
         sourceControl,
         providers,
@@ -103,6 +105,18 @@ describe("settings scope navigation", () => {
       expect(router.state.redirect).not.toBeUndefined();
       await router.navigate(router.state.redirect!.options);
       expect(router.state.location.pathname).toBe("/settings/ntpo-bot");
+      expect(router.state.location.hash).toBe(hash);
+      expect(router.state.location.search).toEqual({ machine: "remote-server" });
+    },
+  );
+
+  it.each(["ntpo-skills", "ntpo-docs-skill", "ntpo-discipline-skill"])(
+    "sends the old Integrations link #%s to the skills page",
+    async (hash) => {
+      const router = createSettingsRouter(`/settings/integrations?machine=remote-server#${hash}`);
+      await router.load();
+      await router.navigate(router.state.redirect!.options);
+      expect(router.state.location.pathname).toBe("/settings/skills");
       expect(router.state.location.hash).toBe(hash);
       expect(router.state.location.search).toEqual({ machine: "remote-server" });
     },

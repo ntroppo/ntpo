@@ -7,14 +7,7 @@ import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import {
-  EllipsisIcon,
-  PlusIcon,
-  ServerIcon,
-  TerminalIcon,
-  RefreshCwIcon,
-  SettingsIcon,
-} from "../solar";
+import { EllipsisIcon, PlusIcon, ServerIcon, TerminalIcon, RefreshCwIcon } from "../solar";
 import { useDeviceTerminalTabs } from "./deviceTerminalTabs";
 import { deviceTerminalErrors as errors } from "./deviceTerminalErrors";
 import { ObservationPin, useObservationPin } from "./ObservationPin";
@@ -33,6 +26,7 @@ export function FleetTmux({
   heading,
   settings,
   secondary = false,
+  controlsOnly = false,
   expandIdle = false,
   gpuOptions,
   paneFilter,
@@ -45,6 +39,8 @@ export function FleetTmux({
   heading?: ReactNode;
   settings?: (() => void) | undefined;
   secondary?: boolean;
+  /** Leaves out the panes, for a list of devices that only connects and disconnects them. */
+  controlsOnly?: boolean;
   expandIdle?: boolean;
   gpuOptions?: FleetGpuOptions | undefined;
   paneFilter?: ((pane: DesktopTmuxPane) => boolean) | undefined;
@@ -75,6 +71,7 @@ export function FleetTmux({
       settings={settings}
       paneFilter={paneFilter}
       secondary={secondary}
+      controlsOnly={controlsOnly}
       expandIdle={expandIdle}
       gpuOptions={gpuOptions}
       ko={ko}
@@ -98,16 +95,15 @@ export function ConfiguredSshHost({
   alias: string;
   inConnectionList?: boolean;
   ko: boolean;
-  onAddSsh: ((alias: string) => void) | undefined;
+  onAddSsh?: ((alias: string) => void) | undefined;
 }) {
   const { devices, refresh } = useDeviceTasks();
   const status = devices.get(alias);
-  if (inConnectionList) {
-    const settings = ko ? "연결 설정" : "Connection settings";
+  if (inConnectionList)
     return (
       <div className="min-w-0 px-3 py-2.5 sm:px-4">
         <div className="flex items-center gap-2 sm:gap-3">
-          <TerminalIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <ServerIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
             <h3 className="text-sm font-medium wrap-anywhere">{alias}</h3>
             <Badge variant="secondary">{ko ? "SSH 설정" : "SSH config"}</Badge>
@@ -123,34 +119,10 @@ export function ConfiguredSshHost({
               </Button>
             )
           )}
-          {onAddSsh && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    type="button"
-                    aria-label={settings}
-                    size="icon-sm"
-                    variant="ghost-muted"
-                    onClick={() => onAddSsh(alias)}
-                  />
-                }
-              >
-                <SettingsIcon aria-hidden className="size-4" />
-              </TooltipTrigger>
-              <TooltipPopup>{settings}</TooltipPopup>
-            </Tooltip>
-          )}
         </div>
-        {status && <FleetTmux ko={ko} aliases={[alias]} />}
-        <p className="mt-2 text-2xs text-muted-foreground">
-          {ko
-            ? "ntpo 서버를 연결하면 에이전트 대화와 시각화 보고서를 바로 열 수 있어요."
-            : "Connect an ntpo server to open agent chats and visual reports."}
-        </p>
+        {status && <FleetTmux ko={ko} aliases={[alias]} controlsOnly />}
       </div>
     );
-  }
   return (
     <FleetTmux
       ko={ko}
@@ -174,6 +146,7 @@ export function ConfiguredSshHost({
 function PaneList({
   paneFilter,
   secondary,
+  controlsOnly,
   expandIdle,
   gpuOptions,
   ko,
@@ -189,6 +162,7 @@ function PaneList({
 }: {
   ko: boolean;
   secondary: boolean;
+  controlsOnly: boolean;
   expandIdle: boolean;
   gpuOptions: FleetGpuOptions | undefined;
   paneFilter: ((pane: DesktopTmuxPane) => boolean) | undefined;
@@ -207,6 +181,7 @@ function PaneList({
   const snapshot = devices.get(target);
   const panes = readablePanes(snapshot);
   const items = panes && paneFilter ? panes.filter(paneFilter) : panes;
+  const listed = controlsOnly ? null : items;
   const pin = useObservationPin(target, ko);
   const terminals = useDeviceTerminalTabs();
   const open =
@@ -355,27 +330,29 @@ function PaneList({
               </Tooltip>
             </>
           )}
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant={compactRefresh ? "ghost-muted" : "outline"}
-                  size={compactRefresh ? "icon-sm" : "compact"}
-                  aria-busy={loading}
-                  aria-label={refreshLabel}
-                  disabled={busy}
-                  onClick={reload}
-                >
-                  <RefreshCwIcon
-                    aria-hidden
-                    className={loading ? "motion-safe:animate-spin" : undefined}
-                  />
-                  {!compactRefresh && refreshLabel}
-                </Button>
-              }
-            />
-            <TooltipPopup>{refreshLabel}</TooltipPopup>
-          </Tooltip>
+          {!(controlsOnly && items) && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant={compactRefresh ? "ghost-muted" : "outline"}
+                    size={compactRefresh ? "icon-sm" : "compact"}
+                    aria-busy={loading}
+                    aria-label={refreshLabel}
+                    disabled={busy}
+                    onClick={reload}
+                  >
+                    <RefreshCwIcon
+                      aria-hidden
+                      className={loading ? "motion-safe:animate-spin" : undefined}
+                    />
+                    {!compactRefresh && refreshLabel}
+                  </Button>
+                }
+              />
+              <TooltipPopup>{refreshLabel}</TooltipPopup>
+            </Tooltip>
+          )}
           {items && heading ? (
             <Menu>
               <MenuTrigger
@@ -442,19 +419,20 @@ function PaneList({
         </p>
       )}
       {!secondary &&
-        items?.length === 0 &&
+        listed?.length === 0 &&
         snapshot?.kind === "list" &&
         snapshot.panes.length === 0 && (
           <p className="text-sm text-muted-foreground">
             {ko ? "열려 있는 터미널 작업이 없어요." : "No open sessions."}
           </p>
         )}
-      {items?.length ? (
+      {listed?.length ? (
         <TmuxSessions
+          alias={target}
           rows={secondary}
           expandIdle={expandIdle}
           gpuOptions={gpuOptions}
-          panes={items}
+          panes={listed}
           ko={ko}
           view={view}
           busy={busy}
@@ -474,9 +452,9 @@ function PaneList({
           resumingKey={resumingKey}
         />
       ) : null}
-      {!secondary && items?.length && pin.available ? (
+      {!secondary && listed?.length && pin.available ? (
         pin.shown ? (
-          <ObservationPin pin={pin} alias={target} panes={items.filter((p) => !p.dead)} ko={ko} />
+          <ObservationPin pin={pin} alias={target} panes={listed.filter((p) => !p.dead)} ko={ko} />
         ) : (
           <div>
             <Button size="compact" variant="ghost-muted" onClick={pin.open}>

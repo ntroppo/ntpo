@@ -19,6 +19,7 @@ import type { DesktopDiscoveredSshHost } from "@ntpo/contracts";
 import { formatDesktopSshTarget, isNtpoConnectUnavailable } from "./EnvironmentRow.logic";
 import * as DateTime from "effect/DateTime";
 import type { PendingSshAdd } from "./pendingSshAdds";
+import { preparationKo } from "../connectionProgressKo";
 
 // known_hosts can list one host on several ports. Its own bracketed form keeps an IPv6
 // host's port separate from the address; no portless known_hosts entry has that form.
@@ -107,14 +108,7 @@ export function savedConnectionSshRoute(environment: EnvironmentPresentation) {
   return undefined;
 }
 
-const preparationKo = {
-  connecting: "SSH 호스트에 연결 중",
-  checking: "ntpo 런타임 확인 중",
-  uploading: "ntpo 런타임 설치 중. 처음에는 몇 분 걸릴 수 있어요.",
-  starting: "ntpo 시작 중",
-} as const;
-
-function koreanRuntimeStatus(runtime: SshHostStatus) {
+export function koreanRuntimeStatus(runtime: SshHostStatus) {
   switch (runtime.state) {
     case "auth_failed":
       return "SSH 키 인증 실패";

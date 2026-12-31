@@ -1,6 +1,7 @@
 import { BETA_SETTINGS_SEARCH_ITEMS } from "./settingsSearchBetaItems";
 import { CLONE_SETTINGS_SEARCH_ITEMS } from "./settingsSearchCloneItems";
 import { NTPO_BOT_SEARCH_ITEMS } from "./settingsSearchNtpoBotItems";
+import { RESEARCH_REVIEW_SETTINGS_SEARCH_ITEMS } from "./settingsSearchResearchReviewItems";
 import { UPDATES_SETTINGS_SEARCH_ITEMS } from "./settingsSearchUpdatesItems";
 import { isNtpoConnectEnabled } from "@ntpo/shared/ntpoConnect";
 import { isElectron } from "~/env";
@@ -32,6 +33,8 @@ export type SettingsPath =
   | "/settings/memory"
   | "/settings/projects"
   | "/settings/models"
+  | "/settings/visualization"
+  | "/settings/skills"
   | "/settings/advanced"
   | "/settings/workspace"
   | "/settings/general"
@@ -101,6 +104,8 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/diagnostics": msg("Diagnostics"),
   "/settings/projects": msg("Project"),
   "/settings/models": msg("Models and permissions"),
+  "/settings/visualization": msg("Visualization"),
+  "/settings/skills": msg("Skills"),
   "/settings/advanced": msg("Advanced"),
   "/settings/workspace": msg("Projects and threads"),
   "/settings/general": msg("General"),
@@ -486,11 +491,11 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "chat-visualization",
-    title: msg("Auto visualization"),
-    to: "/settings/general",
+    title: msg("Charts and diagrams in answers"),
+    to: "/settings/visualization",
     scope: "project-defaults",
     searchTerms: [
-      "chart graph diagram svg kpi mermaid visual compare before after 자동 시각화 차트",
+      "auto visualization chart graph diagram svg kpi mermaid compare before after report 자동 시각화 그래프 보고서",
     ],
   },
   {
@@ -547,6 +552,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/general",
     searchTerms: ["queue steer running turn send default behavior composer"],
   },
+  {
+    id: "agent-authority",
+    title: msg("What agents may do on their own"),
+    to: "/settings/models",
+    scope: "environment-defaults",
+    searchTerms: ["agent permission profiles capabilities limits supervisor worker manager 권한"],
+  },
+  ...RESEARCH_REVIEW_SETTINGS_SEARCH_ITEMS,
   ...UPDATES_SETTINGS_SEARCH_ITEMS,
   {
     id: "codex-turn-survival",
@@ -630,12 +643,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/general",
     searchTerms: ["ntpo t3 cli terminal shell path install command line"],
     desktopOnly: true,
-  },
-  {
-    id: "mobile-app",
-    title: msg("Mobile app"),
-    to: "/settings/general",
-    searchTerms: ["phone tablet iPhone iPad iOS Android App Store Google Play TestFlight"],
   },
   {
     id: "privacy-policy",
@@ -1066,6 +1073,8 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/diagnostics": "environment",
   "/settings/projects": "project",
   "/settings/models": null,
+  "/settings/visualization": null,
+  "/settings/skills": null,
   "/settings/advanced": null,
   "/settings/workspace": null,
   "/settings/general": null,

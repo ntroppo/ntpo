@@ -2,6 +2,7 @@ import {
   ResearchError,
   type MasterModelOutput,
   type MasterRequest,
+  type MasterRoute,
   type ResearchIndependentReviewInput,
   type ResearchIndependentReviewResult,
   type StudyMaterial,
@@ -323,12 +324,39 @@ export function buildStudyMasterBundle({
   };
 }
 
+export interface StudyReviewer {
+  readonly request: (input: MasterRequest) => Effect.Effect<MasterModelOutput, ResearchError>;
+}
+
+/** Sends one study revision to the reviewer and drops citations the evidence does not contain. */
+export const requestStudyAnalysis = Effect.fn("ResearchIndependentReview.analyze")(function* (
+  master: StudyReviewer,
+  route: MasterRoute,
+  study: StudyBundleInput,
+) {
+  const bundle = buildStudyMasterBundle(study);
+  const confirmedBytes = Buffer.byteLength(masterPrompt(bundle));
+  if (confirmedBytes > 131072)
+    return yield* new ResearchError({
+      reason: "too_large",
+      message: "The study exceeds the review prompt limit.",
+    });
+  const verified = verifyMasterAnalysis(
+    bundle,
+    yield* master.request({ route, bundle, confirmedBytes }),
+  );
+  if (verified.interrupted)
+    return yield* new ResearchError({
+      reason: "worker_failed",
+      message: "The independent review was incomplete.",
+    });
+  return verified;
+});
+
 interface StudyReviewDeps {
   readonly reportRead: ResearchReviewMethods["reportRead"];
   readonly review: Pick<ResearchReviewMethods, "reviewGet" | "reviewCommentAdd">;
-  readonly master: {
-    readonly request: (input: MasterRequest) => Effect.Effect<MasterModelOutput, ResearchError>;
-  };
+  readonly master: StudyReviewer;
 }
 
 export const runIndependentStudyReview = Effect.fn("ResearchIndependentReview.run")(function* (
@@ -382,29 +410,16 @@ export const runIndependentStudyReview = Effect.fn("ResearchIndependentReview.ru
     evidence.push({ id, text });
   }
 
-  const bundle = buildStudyMasterBundle({
+  const verified = yield* requestStudyAnalysis(master, route, {
     reportId,
     version,
     studyMaterial: study.material,
     evidence,
     blind,
   });
-  const prompt = masterPrompt(bundle);
-  const confirmedBytes = Buffer.byteLength(prompt);
-  if (confirmedBytes > 131072)
-    return yield* new ResearchError({
-      reason: "too_large",
-      message: "The study exceeds the review prompt limit.",
-    });
-  const output = yield* master.request({ route, bundle, confirmedBytes });
-  const verified = verifyMasterAnalysis(bundle, output);
-  if (verified.interrupted)
-    return yield* new ResearchError({
-      reason: "worker_failed",
-      message: "The independent review was incomplete.",
-    });
 
-  const { observations, interpretations, counterarguments, questions, droppedCitations } = verified;
+  const { observations, interpretations, counterarguments, questions, droppedCitations, verdict } =
+    verified;
   const unverifiedNumberCount = [
     ...observations,
     ...interpretations,
@@ -443,6 +458,7 @@ export const runIndependentStudyReview = Effect.fn("ResearchIndependentReview.ru
     questions,
     droppedCitations,
     unverifiedNumberCount,
+    ...(verdict ? { verdict } : {}),
     summaryComment,
     commentRecorded: target !== undefined,
   };

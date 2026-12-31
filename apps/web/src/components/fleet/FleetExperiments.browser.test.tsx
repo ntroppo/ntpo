@@ -45,6 +45,15 @@ vi.mock("~/hooks/useOpenServerChat", async (original) => ({
   ...(await original<typeof import("~/hooks/useOpenServerChat")>()),
   useOpenServerChat: () => ({ openServerChat: state.openServerChat, opening: false }),
 }));
+vi.mock("~/state/server", async (original) =>
+  (await import("~/components/connectedAgents.testkit")).serverStateWithAgents(
+    await original<typeof import("~/state/server")>(),
+    (id) =>
+      id === "b"
+        ? ["claudeAgent", "codex", "grok", "cursor", "pi"]
+        : ["antigravity", "claudeAgent", "codex"],
+  ),
+);
 vi.mock("~/state/entities", async (original) => ({
   ...(await original<typeof import("~/state/entities")>()),
   useProjects: () => state.projects,
@@ -222,7 +231,7 @@ it("separates identical aliases across dispatchers and port overrides, and signa
     id === "p2" ? { ok: false } : study(id, "gpu-east", id === "p0" ? 2222 : null),
   );
   await using screen = await render(<RouterProvider router={launch()} />);
-  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await expect.element(screen.getByText(/작업 상태를 다시 읽고 있어요/)).toBeVisible();
   await expect
     .element(screen.getByRole("region", { name: "gpu-east:2222" }).getByText("이미지 분류"))
     .toBeVisible();
@@ -238,7 +247,7 @@ it("separates identical aliases across dispatchers and port overrides, and signa
     .not.toBeInTheDocument();
   state.read.mockResolvedValue({ ok: true, value: { study: null } });
   await screen.getByRole("button", { name: "새로고침" }).click();
-  await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+  await expect.element(screen.getByText(/작업 상태를 다시 읽고 있어요/)).not.toBeInTheDocument();
   await expect.element(screen.getByText("이미지 분류")).not.toBeInTheDocument();
 });
 
@@ -248,7 +257,7 @@ it("shows a server with a failed project read under connection checks until reco
     projectId === "p1" ? { ok: false } : { ok: true, value: { study: null } },
   );
   await using screen = await render(<RouterProvider router={launch()} />);
-  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await expect.element(screen.getByText(/작업 상태를 다시 읽고 있어요/)).toBeVisible();
   await screen.getByRole("searchbox").fill("gpu-west");
   await expect.element(screen.getByText("연결 확인 필요 1")).toBeVisible();
   await expect.element(screen.getByText(/작업 없음/)).not.toBeInTheDocument();
@@ -600,6 +609,22 @@ it("starts Antigravity on the chosen connected device from the sidebar", async (
   expect(state.openServerChat).toHaveBeenCalledExactlyOnceWith({
     environmentId: "a",
     driver: "antigravity",
+  });
+});
+
+it("keeps further agents of a sidebar device in a menu, so its name stays readable", async () => {
+  using _locale = researchLocaleScope("ko");
+  state.openServerChat.mockClear();
+  await using screen = await render(<RouterProvider router={launch("/")} />);
+  await screen.getByRole("link", { name: /GPU 서버 02 · 연결됨/ }).hover();
+  const direct = screen.getByRole("button", { name: /^GPU 서버 02 .* 대화 시작$/ });
+  await expect.element(direct.nth(2)).toBeVisible();
+  expect(direct.elements()).toHaveLength(3);
+  await screen.getByRole("button", { name: "GPU 서버 02 다른 에이전트" }).click();
+  await page.getByRole("menuitem", { name: "Cursor 대화" }).click();
+  expect(state.openServerChat).toHaveBeenCalledExactlyOnceWith({
+    environmentId: "b",
+    driver: "cursor",
   });
 });
 

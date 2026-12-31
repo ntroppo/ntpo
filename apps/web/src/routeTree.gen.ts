@@ -28,9 +28,11 @@ import { Route as ChatDecisionsRouteImport } from './routes/_chat.decisions'
 import { Route as ChatBotRouteImport } from './routes/_chat.bot'
 import { Route as ChatTerminalTerminalIdRouteImport } from './routes/_chat.terminal.$terminalId'
 import { Route as ChatSettingsWorkspaceRouteImport } from './routes/_chat.settings.workspace'
+import { Route as ChatSettingsVisualizationRouteImport } from './routes/_chat.settings.visualization'
 import { Route as ChatSettingsStorageRouteImport } from './routes/_chat.settings.storage'
 import { Route as ChatSettingsSourceControlRouteImport } from './routes/_chat.settings.source-control'
 import { Route as ChatSettingsSnapShotRouteImport } from './routes/_chat.settings.snap-shot'
+import { Route as ChatSettingsSkillsRouteImport } from './routes/_chat.settings.skills'
 import { Route as ChatSettingsScheduledTasksRouteImport } from './routes/_chat.settings.scheduled-tasks'
 import { Route as ChatSettingsProvidersRouteImport } from './routes/_chat.settings.providers'
 import { Route as ChatSettingsProjectsRouteImport } from './routes/_chat.settings.projects'
@@ -147,6 +149,12 @@ const ChatSettingsWorkspaceRoute = ChatSettingsWorkspaceRouteImport.update({
   path: '/workspace',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
+const ChatSettingsVisualizationRoute =
+  ChatSettingsVisualizationRouteImport.update({
+    id: '/visualization',
+    path: '/visualization',
+    getParentRoute: () => ChatSettingsRoute,
+  } as any)
 const ChatSettingsStorageRoute = ChatSettingsStorageRouteImport.update({
   id: '/storage',
   path: '/storage',
@@ -161,6 +169,11 @@ const ChatSettingsSourceControlRoute =
 const ChatSettingsSnapShotRoute = ChatSettingsSnapShotRouteImport.update({
   id: '/snap-shot',
   path: '/snap-shot',
+  getParentRoute: () => ChatSettingsRoute,
+} as any)
+const ChatSettingsSkillsRoute = ChatSettingsSkillsRouteImport.update({
+  id: '/skills',
+  path: '/skills',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
 const ChatSettingsScheduledTasksRoute =
@@ -312,9 +325,11 @@ export interface FileRoutesByFullPath {
   '/settings/projects': typeof ChatSettingsProjectsRoute
   '/settings/providers': typeof ChatSettingsProvidersRoute
   '/settings/scheduled-tasks': typeof ChatSettingsScheduledTasksRoute
+  '/settings/skills': typeof ChatSettingsSkillsRoute
   '/settings/snap-shot': typeof ChatSettingsSnapShotRoute
   '/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/settings/storage': typeof ChatSettingsStorageRoute
+  '/settings/visualization': typeof ChatSettingsVisualizationRoute
   '/settings/workspace': typeof ChatSettingsWorkspaceRoute
   '/terminal/$terminalId': typeof ChatTerminalTerminalIdRoute
 }
@@ -356,9 +371,11 @@ export interface FileRoutesByTo {
   '/settings/projects': typeof ChatSettingsProjectsRoute
   '/settings/providers': typeof ChatSettingsProvidersRoute
   '/settings/scheduled-tasks': typeof ChatSettingsScheduledTasksRoute
+  '/settings/skills': typeof ChatSettingsSkillsRoute
   '/settings/snap-shot': typeof ChatSettingsSnapShotRoute
   '/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/settings/storage': typeof ChatSettingsStorageRoute
+  '/settings/visualization': typeof ChatSettingsVisualizationRoute
   '/settings/workspace': typeof ChatSettingsWorkspaceRoute
   '/terminal/$terminalId': typeof ChatTerminalTerminalIdRoute
 }
@@ -402,9 +419,11 @@ export interface FileRoutesById {
   '/_chat/settings/projects': typeof ChatSettingsProjectsRoute
   '/_chat/settings/providers': typeof ChatSettingsProvidersRoute
   '/_chat/settings/scheduled-tasks': typeof ChatSettingsScheduledTasksRoute
+  '/_chat/settings/skills': typeof ChatSettingsSkillsRoute
   '/_chat/settings/snap-shot': typeof ChatSettingsSnapShotRoute
   '/_chat/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/_chat/settings/storage': typeof ChatSettingsStorageRoute
+  '/_chat/settings/visualization': typeof ChatSettingsVisualizationRoute
   '/_chat/settings/workspace': typeof ChatSettingsWorkspaceRoute
   '/_chat/terminal/$terminalId': typeof ChatTerminalTerminalIdRoute
 }
@@ -448,9 +467,11 @@ export interface FileRouteTypes {
     | '/settings/projects'
     | '/settings/providers'
     | '/settings/scheduled-tasks'
+    | '/settings/skills'
     | '/settings/snap-shot'
     | '/settings/source-control'
     | '/settings/storage'
+    | '/settings/visualization'
     | '/settings/workspace'
     | '/terminal/$terminalId'
   fileRoutesByTo: FileRoutesByTo
@@ -492,9 +513,11 @@ export interface FileRouteTypes {
     | '/settings/projects'
     | '/settings/providers'
     | '/settings/scheduled-tasks'
+    | '/settings/skills'
     | '/settings/snap-shot'
     | '/settings/source-control'
     | '/settings/storage'
+    | '/settings/visualization'
     | '/settings/workspace'
     | '/terminal/$terminalId'
   id:
@@ -537,9 +560,11 @@ export interface FileRouteTypes {
     | '/_chat/settings/projects'
     | '/_chat/settings/providers'
     | '/_chat/settings/scheduled-tasks'
+    | '/_chat/settings/skills'
     | '/_chat/settings/snap-shot'
     | '/_chat/settings/source-control'
     | '/_chat/settings/storage'
+    | '/_chat/settings/visualization'
     | '/_chat/settings/workspace'
     | '/_chat/terminal/$terminalId'
   fileRoutesById: FileRoutesById
@@ -689,6 +714,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatSettingsWorkspaceRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
+    '/_chat/settings/visualization': {
+      id: '/_chat/settings/visualization'
+      path: '/visualization'
+      fullPath: '/settings/visualization'
+      preLoaderRoute: typeof ChatSettingsVisualizationRouteImport
+      parentRoute: typeof ChatSettingsRoute
+    }
     '/_chat/settings/storage': {
       id: '/_chat/settings/storage'
       path: '/storage'
@@ -708,6 +740,13 @@ declare module '@tanstack/react-router' {
       path: '/snap-shot'
       fullPath: '/settings/snap-shot'
       preLoaderRoute: typeof ChatSettingsSnapShotRouteImport
+      parentRoute: typeof ChatSettingsRoute
+    }
+    '/_chat/settings/skills': {
+      id: '/_chat/settings/skills'
+      path: '/skills'
+      fullPath: '/settings/skills'
+      preLoaderRoute: typeof ChatSettingsSkillsRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
     '/_chat/settings/scheduled-tasks': {
@@ -891,9 +930,11 @@ interface ChatSettingsRouteChildren {
   ChatSettingsProjectsRoute: typeof ChatSettingsProjectsRoute
   ChatSettingsProvidersRoute: typeof ChatSettingsProvidersRoute
   ChatSettingsScheduledTasksRoute: typeof ChatSettingsScheduledTasksRoute
+  ChatSettingsSkillsRoute: typeof ChatSettingsSkillsRoute
   ChatSettingsSnapShotRoute: typeof ChatSettingsSnapShotRoute
   ChatSettingsSourceControlRoute: typeof ChatSettingsSourceControlRoute
   ChatSettingsStorageRoute: typeof ChatSettingsStorageRoute
+  ChatSettingsVisualizationRoute: typeof ChatSettingsVisualizationRoute
   ChatSettingsWorkspaceRoute: typeof ChatSettingsWorkspaceRoute
 }
 
@@ -916,9 +957,11 @@ const ChatSettingsRouteChildren: ChatSettingsRouteChildren = {
   ChatSettingsProjectsRoute: ChatSettingsProjectsRoute,
   ChatSettingsProvidersRoute: ChatSettingsProvidersRoute,
   ChatSettingsScheduledTasksRoute: ChatSettingsScheduledTasksRoute,
+  ChatSettingsSkillsRoute: ChatSettingsSkillsRoute,
   ChatSettingsSnapShotRoute: ChatSettingsSnapShotRoute,
   ChatSettingsSourceControlRoute: ChatSettingsSourceControlRoute,
   ChatSettingsStorageRoute: ChatSettingsStorageRoute,
+  ChatSettingsVisualizationRoute: ChatSettingsVisualizationRoute,
   ChatSettingsWorkspaceRoute: ChatSettingsWorkspaceRoute,
 }
 

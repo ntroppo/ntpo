@@ -60,6 +60,22 @@ describe("resolveServerChatModelSelection", () => {
     });
   });
 
+  it("starts with the provider's default model even when a newer one is listed first", () => {
+    const model = { isCustom: false, capabilities: null };
+    const selection = resolveServerChatModelSelection(
+      [
+        providerFixture({
+          models: [
+            { ...model, slug: "claude-opus-9-1", name: "Claude Opus 9.1" },
+            { ...model, slug: "claude-opus-5-6", name: "Claude Opus 5.6", isDefault: true },
+          ],
+        }),
+      ],
+      "claudeAgent",
+    );
+    expect(selection.model).toBe("claude-opus-5-6");
+  });
+
   it("uses the ready Antigravity instance and its advertised model on the target server", () => {
     const driver = ProviderDriverKind.make("antigravity");
     const selection = resolveServerChatModelSelection(
@@ -77,6 +93,25 @@ describe("resolveServerChatModelSelection", () => {
     expect(selection).toEqual({
       instanceId: ProviderInstanceId.make("antigravity-work"),
       model: "gemini-pro",
+    });
+  });
+
+  it("starts any connected agent, and prefers its working account over a failing one", () => {
+    const driver = ProviderDriverKind.make("cursor");
+    const failing = providerFixture({
+      driver,
+      instanceId: ProviderInstanceId.make("cursor"),
+      status: "error",
+    });
+    const working = providerFixture({
+      driver,
+      instanceId: ProviderInstanceId.make("cursor-work"),
+      status: "warning",
+      models: [{ slug: "auto", name: "Auto", isCustom: false, capabilities: null }],
+    });
+    expect(resolveServerChatModelSelection([failing, working], driver)).toEqual({
+      instanceId: ProviderInstanceId.make("cursor-work"),
+      model: "auto",
     });
   });
 

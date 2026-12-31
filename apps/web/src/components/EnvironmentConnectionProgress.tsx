@@ -4,6 +4,13 @@ import {
 } from "@ntpo/client-runtime/connection";
 import { useEffect, useState } from "react";
 
+import { useResearchLocale } from "~/research/i18n";
+import { connectionProgressKo } from "./connectionProgressKo";
+
+function useProgressLabel() {
+  return useResearchLocale() === "ko" ? connectionProgressKo : connectionProgressLabel;
+}
+
 /**
  * What an environment connection is doing right now ("Reconnecting",
  * "Retrying in 12s"). Only a countdown re-renders, once a second, and only
@@ -14,7 +21,8 @@ export function EnvironmentConnectionProgressLabel({
 }: {
   connection: EnvironmentConnectionPresentation;
 }) {
-  if (connection.retryAt == null) return connectionProgressLabel(connection, 0);
+  const progressLabel = useProgressLabel();
+  if (connection.retryAt == null) return progressLabel(connection, 0);
   // A new retry time remounts the countdown, so it starts from the current clock.
   return (
     <RetryCountdownLabel
@@ -32,6 +40,7 @@ function RetryCountdownLabel({
   connection: EnvironmentConnectionPresentation;
   retryAt: number;
 }) {
+  const progressLabel = useProgressLabel();
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
     const interval = window.setInterval(() => {
@@ -41,5 +50,5 @@ function RetryCountdownLabel({
     }, 1_000);
     return () => window.clearInterval(interval);
   }, [retryAt]);
-  return connectionProgressLabel(connection, nowMs);
+  return progressLabel(connection, nowMs);
 }

@@ -20,7 +20,7 @@ export type FleetWorkPhase = "waiting" | "experiment" | "iterating" | "reporting
 const PHASE_LABELS: Record<FleetWorkPhase, readonly [string, string]> = {
   waiting: ["답변 대기", "Waiting"],
   experiment: ["실험 중", "Experiment"],
-  iterating: ["개선 중", "Iterating"],
+  iterating: ["작업 중", "Working"],
   reporting: ["결과 보고", "Reporting"],
 };
 

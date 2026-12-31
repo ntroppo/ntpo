@@ -197,6 +197,7 @@ export function SettingsSection({
   icon,
   titleAction,
   headerAction,
+  description,
   variant = "grouped",
   children,
   className,
@@ -207,6 +208,7 @@ export function SettingsSection({
   icon?: ReactNode;
   titleAction?: ReactNode;
   headerAction?: ReactNode;
+  description?: ReactNode;
   variant?: "grouped" | "plain";
   children: ReactNode;
 }) {
@@ -238,6 +240,9 @@ export function SettingsSection({
           ) : null}
         </div>
       )}
+      {description ? (
+        <p className="px-3 text-xs text-pretty text-muted-foreground sm:px-4">{description}</p>
+      ) : null}
       <SettingsGroup data-settings-scroll-target={hideTitle ? "" : undefined} variant={variant}>
         {children}
       </SettingsGroup>

@@ -1,6 +1,6 @@
-import type { ResearchStudyState, StudyView } from "@ntpo/contracts";
+import type { ResearchStudyRun, ResearchStudyState, StudyView } from "@ntpo/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { buildNextRoundPrompt } from "./BoardResult";
+import { buildNextRoundPrompt, comparableRuns, lowerIsBetterFor } from "./BoardResult";
 
 const state = {
   study: {
@@ -146,5 +146,54 @@ describe("buildNextRoundPrompt", () => {
     } as StudyView;
     expect(buildNextRoundPrompt(view, state, true)).toContain("(보호 조건 >= 95% 측정값 없음)");
     expect(buildNextRoundPrompt(view, state, false)).toContain("(guardrail >= 95% not measured)");
+  });
+});
+
+describe("comparableRuns", () => {
+  const run = (runId: string, startedAt: number, change: Partial<ResearchStudyRun>) =>
+    ({
+      runId,
+      studyId: "s1",
+      status: "completed",
+      startedAt,
+      baselineValue: 100,
+      conditionValue: 75,
+      unit: "ms",
+      ...change,
+    }) as ResearchStudyRun;
+
+  it("restates runs in a convertible unit and leaves out the ones it cannot convert", () => {
+    const own = run("ms", 1, {});
+    const runs = [
+      own,
+      run("s", 2, { unit: "s", baselineValue: 0.5, conditionValue: 0.25, followUpValue: 0.125 }),
+      run("inherited", 3, { unit: null }),
+      run("%", 4, { unit: "%" }),
+      run("MB", 5, { unit: "MB" }),
+      run("unmeasured", 6, { unit: "s", conditionValue: null }),
+      run("other study", 7, { studyId: "s2" }),
+    ];
+    const listed = comparableRuns(baseView, { ...state, runs });
+    expect(listed.map((item) => item.runId)).toEqual(["inherited", "s", "ms"]);
+    expect(listed[1]).toMatchObject({
+      unit: "ms",
+      baselineValue: 500,
+      conditionValue: 250,
+      followUpValue: 125,
+    });
+    expect(listed[2]).toBe(own);
+  });
+
+  it("accepts a study declared in another convertible unit and keeps its direction", () => {
+    const study = { ...state.study!, metricUnit: "s" };
+    const runs = [run("ms", 1, {}), run("inherited", 2, { unit: null, conditionValue: 0.5 })];
+    const listed = comparableRuns(baseView, { ...state, study, runs });
+    expect(listed.map((item) => item.conditionValue)).toEqual([500, 75]);
+    const measured = baseView.material.comparison.baseline;
+    expect(lowerIsBetterFor(measured, study)).toBe(true);
+    expect(lowerIsBetterFor(measured, { ...study, metricUnit: "%" })).toBeUndefined();
+    expect(
+      comparableRuns(baseView, { ...state, study: { ...study, metricUnit: "%" }, runs }),
+    ).toEqual([]);
   });
 });

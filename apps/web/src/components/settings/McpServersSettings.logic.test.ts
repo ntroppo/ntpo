@@ -46,6 +46,6 @@ describe("NTPO MCP settings drafts", () => {
   });
   it("shows only providers supporting each transport", () => {
     expect(supportedProviders("http")).toBe("Codex, Claude, Cursor");
-    expect(supportedProviders("stdio")).toBe("Codex, Claude, Cursor, ACP agents");
+    expect(supportedProviders("stdio")).toBe("Codex, Claude, Cursor, Grok, Antigravity");
   });
 });

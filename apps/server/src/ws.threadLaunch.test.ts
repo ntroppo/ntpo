@@ -24,6 +24,7 @@ import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts"
 
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
+import * as ProcessRunner from "./processRunner.ts";
 import * as ScratchThreadPromotion from "./project/ScratchThreadPromotion.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
@@ -74,6 +75,7 @@ it.effect(
           namedProjectsRoot: process.cwd(),
         }),
         layerConfigEnvironment,
+        Layer.mock(ProcessRunner.ProcessRunner)({}),
         Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
         Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
       );

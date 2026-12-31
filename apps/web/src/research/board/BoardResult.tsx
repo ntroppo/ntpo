@@ -13,6 +13,11 @@ import { Button } from "~/components/ui/button";
 import { ArrowRightIcon } from "~/components/solar";
 import { createContext, type ReactNode } from "react";
 import type { ResearchStudyState, StudyView } from "@ntpo/contracts";
+import {
+  convert,
+  unitsComparable,
+} from "../../../../../packages/research-workbench-core/src/metricMath.ts";
+import { meanMismatches } from "../study/meanReaggregation";
 
 export const BoardResult = createContext<{
   target: HTMLDivElement | null;
@@ -85,20 +90,43 @@ export function resultChange(pair: ReturnType<typeof comparablePair>, ko: boolea
   return pair ? metricChange(pair.from, pair.to, pair.unit, ko) : null;
 }
 
-/** Completed runs of the current study that measure the same thing, newest first. */
+const sameScale = (from: string, to: string) => from === to || unitsComparable(from, to);
+
+/** The study's direction for a metric it measures, or undefined for any other metric. */
+export function lowerIsBetterFor(
+  measured: { readonly metric: string; readonly unit: string } | null | undefined,
+  study: ResearchStudyState["study"] | undefined,
+): boolean | undefined {
+  return measured &&
+    study &&
+    study.metric === measured.metric &&
+    sameScale(study.metricUnit, measured.unit)
+    ? study.metricDirection === "lower_is_better"
+    : undefined;
+}
+
+/**
+ * Completed runs of the current study that measure the same thing, newest first. Charts and tables
+ * draw them on one axis, so values in a convertible unit are restated in the comparison's unit.
+ */
 export function comparableRuns(view: StudyView, state: ResearchStudyState) {
   const pair = comparablePair(view);
   const { study, runs } = state;
-  if (!pair || !study || study.metric !== pair.metric || study.metricUnit !== pair.unit) return [];
+  if (!pair || !study || lowerIsBetterFor(pair, study) === undefined) return [];
   return runs
-    .filter(
-      (r) =>
-        r.studyId === study.studyId &&
-        r.status === "completed" &&
-        (r.unit ?? study.metricUnit) === pair.unit &&
-        Number.isFinite(r.baselineValue) &&
-        Number.isFinite(r.conditionValue),
-    )
+    .flatMap((run) => {
+      if (run.studyId !== study.studyId || run.status !== "completed") return [];
+      const unit = run.unit ?? study.metricUnit;
+      const restate = (value: number | null | undefined) =>
+        value == null ? null : unit === pair.unit ? value : convert(value, unit, pair.unit);
+      const baselineValue = restate(run.baselineValue);
+      const conditionValue = restate(run.conditionValue);
+      if (!Number.isFinite(baselineValue) || !Number.isFinite(conditionValue)) return [];
+      if (unit === pair.unit) return [run];
+      const followUp =
+        run.followUpValue === undefined ? {} : { followUpValue: restate(run.followUpValue) };
+      return [{ ...run, baselineValue, conditionValue, ...followUp, unit: pair.unit }];
+    })
     .toSorted((a, b) => b.startedAt - a.startedAt);
 }
 
@@ -209,6 +237,7 @@ export function ResultSummary({
   limits,
   suggestion,
   actions,
+  verification,
 }: {
   view: StudyView;
   ko: boolean;
@@ -220,25 +249,24 @@ export function ResultSummary({
   limits?: ReactNode;
   suggestion?: ReactNode;
   actions?: ReactNode;
+  verification?: ReactNode;
 }) {
   const { checks, synthetic } = view.material;
   const passed = checks.filter((c) => c.status === "passed").length;
   const pair = comparablePair(view);
   const delta = resultChange(pair, ko);
-  const goal =
-    state.study?.metric === pair?.metric && state.study?.metricUnit === pair?.unit
-      ? state.study?.metricDirection
-      : null;
+  const lowerIsBetter = lowerIsBetterFor(pair, state.study);
   const assessed =
     !synthetic &&
     view.material.execution === "completed" &&
     (view.assessment === "supported" || view.assessment === "contradicted") &&
     passed > 0 &&
-    passed === checks.length;
+    passed === checks.length &&
+    meanMismatches(view.material.comparison, ko).length === 0;
   const trend =
-    !assessed || !goal || !delta?.amount
+    !assessed || lowerIsBetter === undefined || !delta?.amount
       ? "neutral"
-      : delta.amount < 0 === (goal === "lower_is_better")
+      : delta.amount < 0 === lowerIsBetter
         ? "better"
         : "worse";
   const { explanation } = view.material.comparison;
@@ -312,6 +340,7 @@ export function ResultSummary({
           {ko ? "비교 가능한 측정값이 없어요." : "No comparable measurements."}
         </p>
       )}
+      {verification}
       {reading}
       {limits}
       <ResultUnderstandingCard

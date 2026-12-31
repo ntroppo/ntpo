@@ -161,14 +161,14 @@ it.each([1100, 390, 320])(
       const connect = button("기기 연결");
       await expect.element(connect).toBeVisible();
       await expect
-        .element(screen.getByRole("region", { name: "사용량과 작업 단계" }))
+        .element(screen.getByRole("region", { name: "사용량", exact: true }))
         .toBeVisible();
       await expect.element(screen.getByText("11%")).not.toBeInTheDocument();
       expect(readTmux).not.toHaveBeenCalled();
       await captureBoard("fleet-unconnected-" + width);
       await connect.click();
       await expect.element(button("dev SSH 요청 작성").first()).toBeVisible();
-      await expect.element(screen.getByText("Ready for next prompt.")).toBeVisible();
+      await expect.element(screen.getByText("Ready for next prompt.").first()).toBeVisible();
       await captureBoard("fleet-after-" + width);
       if (width < 900) {
         await screen.getByRole("combobox", { name: "작업 필터" }).click();
@@ -190,11 +190,11 @@ it.each([1100, 390, 320])(
       await expect.element(screen.getByRole("tab", { name: "연결" })).not.toBeInTheDocument();
       await screen.getByRole("tab", { name: "장비 구성도" }).click();
       await expect
-        .element(screen.getByRole("region", { name: "사용량과 작업 단계" }))
+        .element(screen.getByRole("region", { name: "사용량", exact: true }))
         .toBeVisible();
       const graph = screen.getByRole("region", { name: "장비 구성도" });
       await expect
-        .element(graph.getByRole("button", { name: alias + " 실험 중 1 개선 중 1 답변 대기 1" }))
+        .element(graph.getByRole("button", { name: alias + " 실험 중 1 작업 중 1 답변 대기 1" }))
         .toBeVisible();
       await expect.element(screen.getByText(/머신|작업이 없어요/)).not.toBeInTheDocument();
       await captureBoard("fleet-topology-" + width);

@@ -109,7 +109,7 @@ try {
     await home.click();
     const loop = shell.getByRole("region", { name: "Research Loop" });
     const homeButton = (name) => loop.getByRole("button", { name, exact: true });
-    await homeButton("일반 작업").click();
+    await homeButton("연구 설계").click();
     await homeButton("보고서 열기").waitFor({ state: "detached" });
     await homeButton("기존 연구 이어가기").waitFor({ state: "detached" });
     NodeAssert.equal(await loop.getByRole("button", { name: /비교 예제/u }).count(), 0);

@@ -15,6 +15,7 @@ const variables: Record<NtpoFeatureName, string> = {
   diagnostics: "NTPO_FEATURE_DIAGNOSTICS",
   advancedMemory: "NTPO_FEATURE_ADVANCED_MEMORY",
   phonePairing: "NTPO_FEATURE_PHONE_PAIRING",
+  hubSettings: "NTPO_FEATURE_HUB_SETTINGS",
   defenderNotice: "NTPO_FEATURE_DEFENDER_NOTICE",
 };
 
@@ -109,6 +110,7 @@ describe("NTPO feature defaults", () => {
       diagnostics: false,
       advancedMemory: false,
       phonePairing: false,
+      hubSettings: false,
       defenderNotice: false,
     });
   });

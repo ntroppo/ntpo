@@ -40,6 +40,7 @@ import { openTrustedJobLedger } from "./ResearchJobLedger.ts";
 import { JobIntent } from "./researchJobLedgerModel.ts";
 import { directPersonSession } from "./ResearchPersonAdmission.ts";
 import { ResearchService } from "./ResearchService.ts";
+import { listRunReviews } from "./ResearchRunReviewStore.ts";
 import { publishStudyRevision } from "./ResearchStudyReports.ts";
 import { studyCopy, type StudyLocale } from "./studyRuns/studyCopy.ts";
 import { localStudyShell } from "./studyRuns/studyTransport.ts";
@@ -206,6 +207,7 @@ export const getStudyStateForSession = Effect.fn("ResearchStudyFlow.getState")(f
   return yield* decodeState({
     study,
     journal,
+    reviews: yield* listRunReviews(study.studyId),
     ...(relatedActivity ? { relatedActivity } : {}),
     ...(ids.length > 1 ? { relatedStudyIds: ids.slice(1) } : {}),
     account,

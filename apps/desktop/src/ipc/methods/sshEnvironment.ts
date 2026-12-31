@@ -13,6 +13,7 @@ import {
   DeviceTerminalAction,
   DesktopTmuxCloseRequest,
   DesktopTmuxCloseResult,
+  DesktopTmuxCloseSessionRequest,
   DesktopTmuxLaunchResult,
   DesktopTmuxRequest,
   DesktopTmuxResult,
@@ -42,6 +43,7 @@ import { loopFile } from "../../loopSnapshot.ts";
 import { openTerminal, terminalAction } from "../../ssh/deviceTerminal.ts";
 import {
   closeTmuxPane as closeRemoteTmuxPane,
+  closeTmuxSession as closeRemoteTmuxSession,
   readRemoteTmux,
   validAlias,
 } from "../../ssh/tmux.ts";
@@ -224,6 +226,16 @@ export const closeTmuxPane = DesktopIpc.makeIpcMethod({
     const host = yield* tmuxHost(input);
     if (host.kind === "error") return host;
     return yield* Effect.promise(() => closeRemoteTmuxPane(host.ssh, input));
+  }),
+});
+export const closeTmuxSession = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.SSH_TMUX_CLOSE_SESSION_CHANNEL,
+  payload: DesktopTmuxCloseSessionRequest,
+  result: DesktopTmuxCloseResult,
+  handler: Effect.fn("desktop.ipc.sshEnvironment.closeTmuxSession")(function* (input) {
+    const host = yield* tmuxHost(input);
+    if (host.kind === "error") return host;
+    return yield* Effect.promise(() => closeRemoteTmuxSession(host.ssh, input));
   }),
 });
 export const resolveSshHost = DesktopIpc.makeIpcMethod({

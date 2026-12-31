@@ -22,7 +22,7 @@ const WORKSPACE_CHOICES = [
 const TERMINAL_CHOICES = [
   { value: "off", label: msg("Off") },
   { value: "read", label: msg("Read") },
-  { value: "operate", label: msg("Operate") },
+  { value: "operate", label: msg("Run commands") },
 ] as const;
 
 export function AgentWorkspaceTerminalSettings() {
@@ -75,12 +75,8 @@ function AccessSetting({
       settingKeys={[setting]}
       description={
         workspace
-          ? gt(
-              "Allow explicitly authorized agents to read or save workspace files. Projects can override this policy. Off blocks new calls.",
-            )
-          : gt(
-              "Operate permits shell execution with the server's OS file and network authority. The starting workspace directory is not a sandbox. Off blocks new calls but does not stop running terminals; close them in the terminal view.",
-            )
+          ? gt("Reads or changes files in the working folder of another thread or project.")
+          : gt("With “Run commands”, an agent can also reach other folders on that computer.")
       }
       resetAction={
         mixed || value !== DEFAULT_SERVER_SETTINGS[setting] ? (

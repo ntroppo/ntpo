@@ -37,7 +37,7 @@ import { DesktopWebLinkCoordinator } from "../components/desktop/DesktopWebLinkC
 import { DesktopTrayNewThread } from "../components/desktop/DesktopTrayNewThread";
 import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepAlive";
 import { WorktreeCleanupNotice } from "../components/WorktreeCleanupNotice";
-import { DiskPressureNotificationCoordinator } from "../components/DiskPressureNotificationCoordinator";
+import { DiskSpaceNotices } from "../components/DiskSpaceNotice";
 import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
 import { ProjectCloneToastCoordinator } from "../components/ProjectCloneToastCoordinator";
 import { SlowRpcRequestToastCoordinator } from "../components/SlowRpcRequestToastCoordinator";
@@ -259,7 +259,7 @@ function RootRouteBranch() {
         <ConnectOnboardingDialog />
         <SshPasswordPromptDialog />
         {isNtpoFeatureEnabled("snapShot") ? <SnapShotCoordinator /> : null}
-        <DiskPressureNotificationCoordinator />
+        <DiskSpaceNotices />
         <WorktreeCleanupNotice />
         <ReopenClosedViewShortcut />
         <ConfirmDialogHost />

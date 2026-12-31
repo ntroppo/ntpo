@@ -30,6 +30,7 @@ it.effect("upgrades a populated research database and records 199 once", () =>
       [216, "NtpoclawTableNames"],
       [217, "NtpoStoredNames"],
       [218, "ResearchExperimentLog"],
+      [219, "ResearchStudyReviews"],
     ]);
     assert.deepStrictEqual(yield* sql`SELECT report_id FROM research_reports`, [
       { report_id: "r" },

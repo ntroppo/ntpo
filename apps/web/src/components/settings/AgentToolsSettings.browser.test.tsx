@@ -89,10 +89,12 @@ vi.mock(import("./settingsLayout"), async (original) => ({
 }));
 
 import { AgentToolListingSetting, AgentToolsSettings } from "./AgentToolsSettings";
+import { BuiltInSkillSettings } from "./BuiltInSkillSettings";
 
 const shippedDefault = DEFAULT_SERVER_SETTINGS.agentToolListing;
 const otherListing: AgentToolListing = shippedDefault === "core" ? "full" : "core";
-const optionName = (listing: AgentToolListing) => (listing === "core" ? /^Core/ : /^All tools/);
+const optionName = (listing: AgentToolListing) =>
+  listing === "core" ? /^Look up when needed/ : /^Show all/;
 
 function setup(agentToolListing: AgentToolListing, mixed = false) {
   state.settings = { ...DEFAULT_SERVER_SETTINGS, agentToolListing };
@@ -110,7 +112,7 @@ it("writes the chosen listing to the environment and resets to the shipped defau
   await using screen = await render(<AgentToolListingSetting />);
   expect(screen.container.querySelector('[aria-label^="Reset"]')).toBeNull();
 
-  await userEvent.click(screen.getByRole("combobox", { name: "ntpo tools agents see" }));
+  await userEvent.click(screen.getByRole("combobox", { name: "Tool list" }));
   await userEvent.click(screen.getByRole("option", { name: optionName(otherListing) }));
   expect(state.updateSettings).toHaveBeenCalledExactlyOnceWith({
     environmentId: "env",
@@ -126,21 +128,21 @@ it("writes the chosen listing to the environment and resets to the shipped defau
   });
 });
 
-it("shows NTPO Docs only when the server advertises it", async () => {
+it("shows the ntpo guide only when the server advertises it", async () => {
   setup(shippedDefault);
   {
-    await using screen = await render(<AgentToolsSettings />);
-    expect(screen.getByRole("switch", { name: "ntpo Docs" }).query()).not.toBeNull();
+    await using screen = await render(<BuiltInSkillSettings />);
+    expect(screen.getByRole("switch", { name: "ntpo guide" }).query()).not.toBeNull();
   }
   state.capabilities = { devDisciplineSkill: true, builtInSkills: ["ntpo-discipline"] };
-  await using screen = await render(<AgentToolsSettings />);
-  expect(screen.getByRole("switch", { name: "ntpo Docs" }).query()).toBeNull();
+  await using screen = await render(<BuiltInSkillSettings />);
+  expect(screen.getByRole("switch", { name: "ntpo guide" }).query()).toBeNull();
 });
 
 it("leaves agent theme writes disabled until a person enables them", async () => {
   setup(shippedDefault);
   await using screen = await render(<AgentToolsSettings />);
-  const control = screen.getByRole("switch", { name: "Agent theme changes" });
+  const control = screen.getByRole("switch", { name: "Change the app's colors" });
   await expect.element(control).not.toBeChecked();
   control.element().focus();
   await userEvent.keyboard(" ");
@@ -160,7 +162,7 @@ it("writes Off to the selected project and removes that skill override with Inhe
     ...state.settings,
     projectSettingsOverrides: { [projectId]: { defaultAutoPull: true } },
   };
-  await using screen = await render(<AgentToolsSettings />);
+  await using screen = await render(<BuiltInSkillSettings />);
   await userEvent.click(screen.getByRole("combobox", { name: "Development discipline" }));
   await userEvent.click(screen.getByRole("option", { name: "Off", exact: true }));
   await vi.waitFor(() =>
@@ -187,7 +189,7 @@ it("writes Off to the selected project and removes that skill override with Inhe
       },
     },
   };
-  await screen.rerender(<AgentToolsSettings />);
+  await screen.rerender(<BuiltInSkillSettings />);
   await expect
     .element(screen.getByRole("combobox", { name: "Development discipline" }))
     .not.toBeDisabled();
@@ -210,7 +212,7 @@ it("offers reset when selected environments disagree even if the shown one uses 
   setup(shippedDefault, true);
   await using screen = await render(<AgentToolListingSetting />);
   await expect
-    .element(screen.getByRole("combobox", { name: "ntpo tools agents see" }))
+    .element(screen.getByRole("combobox", { name: "Tool list" }))
     .toHaveTextContent("Mixed");
   await userEvent.click(screen.getByRole("button", { name: /^Reset/ }));
   expect(state.updateSettings).toHaveBeenCalledExactlyOnceWith({

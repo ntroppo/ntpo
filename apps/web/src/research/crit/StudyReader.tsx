@@ -16,7 +16,7 @@ import {
   ResultSummary,
   comparablePair,
   comparableRuns,
-  resultChange,
+  lowerIsBetterFor,
   resultMetricLabel,
   resultConditionLabel,
   resultExplanation,
@@ -37,9 +37,13 @@ import { StudyProvenance } from "./StudyProvenance";
 import { StudyRunRow } from "../study/StudyRunRow";
 import { StudyRunMatrix } from "../study/StudyRunMatrix";
 import { StudySecondaryMetrics } from "../study/StudySecondaryMetrics";
+import { measurementSentence } from "./measurementSentence";
 import { StudyExecutiveStrip, trustedPair } from "../study/StudyExecutiveStrip";
 import { IndependentReviewPanel } from "../study/IndependentReviewPanel";
-import { VerificationProtocolPanel } from "../study/VerificationProtocolPanel";
+import {
+  VerificationProtocolBadge,
+  VerificationProtocolPanel,
+} from "../study/VerificationProtocolPanel";
 import { ExperimentMemoryTimeline } from "../memory/ExperimentMemoryTimeline";
 import { saveExperimentMemoryToProject } from "../memory/saveExperimentMemoryToProject";
 import { PinnedVisualsSection } from "./PinnedVisualsSection";
@@ -243,34 +247,6 @@ function formatTime(time: number, ko: boolean) {
       : "Time unknown";
 }
 
-function measurementSentence(view: StudyView, ko: boolean) {
-  const pair = trustedPair(view);
-  if (!pair) return null;
-  const { metric, from, to, unit } = pair;
-  const value = (n: number) => n + (unit === "%" ? "" : " ") + unit;
-  // Stock study reports already quote both values in a single baseline → condition sentence.
-  const original = view.material.interpretation;
-  if (
-    (original.includes(from + " →") || original.includes(value(from))) &&
-    (original.includes(value(to)) || original.includes(to + " " + unit))
-  )
-    return null;
-  const name = resultMetricLabel(metric, ko);
-  const delta = unit === "%" || (from > 0 && to >= 0) ? resultChange(pair, ko) : null;
-  const amount = delta?.amount ? delta.label.replace(/^[+-]/u, "") : "";
-  if (!ko) {
-    if (to === from) return `${name} stayed at ${value(from)}.`;
-    return `${name} ${to < from ? "fell" : "rose"}${amount ? " by " + amount + "," : ""} from ${value(from)} to ${value(to)}.`;
-  }
-  const final = (text: string) => (text.charCodeAt(text.length - 1) - 0xac00) % 28;
-  const subject = name + (/[가-힣]$/u.test(name) ? (final(name) ? "은" : "는") : " 값은");
-  const ending = /[가-힣]$/u.test(unit) ? final(unit) : 0;
-  if (from === to)
-    return `${subject} 두 조건 모두 ${value(from)}${ending ? "이었어요" : "였어요"}.`;
-  const suffix = ending && ending !== 8 ? "으로" : "로";
-  return `${subject} ${value(from)}에서 ${value(to)}${suffix} ${amount && amount + " "}${to < from ? "줄었어요" : "늘었어요"}.`;
-}
-
 type Inspected = { source: Source } | { run: ResearchStudyRun };
 function Comparison({
   view,
@@ -293,13 +269,9 @@ function Comparison({
       return <span className="text-warning-foreground">{ko ? "출처 누락" : "Source missing"}</span>;
     return sourceLink ? sourceLink(source) : source.name;
   };
-  const study = board?.state.study;
   const displayMetric = pair ? resultMetricLabel(pair.metric, ko) : undefined;
   const runs = board ? comparableRuns(view, board.state) : [];
-  const lowerIsBetter =
-    study && pair && study.metric === pair.metric && study.metricUnit === pair.unit
-      ? study.metricDirection === "lower_is_better"
-      : undefined;
+  const lowerIsBetter = lowerIsBetterFor(pair, board?.state.study);
   const secondaryMetrics = secondaryMetricsOf(view.material);
   const baseStats = measureStats(baseline);
   const condStats = measureStats(condition);
@@ -676,20 +648,18 @@ export function StudyReader({
   const otherSources = m.sources.filter((s) => !rows.some((r) => r.source === s.id));
   const secondaryMetrics = secondaryMetricsOf(m);
   const runsForExport = board ? comparableRuns(view, board.state) : [];
-  const lowerIsBetterForExport =
-    board?.state.study?.metric === m.comparison.baseline?.metric &&
-    board?.state.study?.metricUnit === m.comparison.baseline?.unit
-      ? board?.state.study?.metricDirection === "lower_is_better"
-      : undefined;
+  const lowerIsBetterForExport = lowerIsBetterFor(m.comparison.baseline, board?.state.study);
+  const evidence = { view, runs: runsForExport, lowerIsBetter: lowerIsBetterForExport, ko };
+  const inspectors = {
+    onInspectSource: (source: Source) => inspect({ source }),
+    onInspectRun: (run: ResearchStudyRun) => inspect({ run }),
+  };
   const exportBar = (
     <StudyExportBar
-      view={view}
-      runs={runsForExport}
+      {...evidence}
       secondaryMetrics={secondaryMetrics}
-      lowerIsBetter={lowerIsBetterForExport}
       markdown={document?.markdown}
       projectKey={locator.projectId}
-      ko={ko}
     />
   );
   return (
@@ -713,6 +683,7 @@ export function StudyReader({
             reading={reading}
             limits={limits}
             actions={exportBar}
+            verification={<VerificationProtocolBadge {...evidence} {...inspectors} />}
           >
             <Comparison view={view} board={board} sourceLink={sourceLink} inspect={inspect} />
           </ResultSummary>,
@@ -823,7 +794,7 @@ export function StudyReader({
       {!board && (
         <>
           <Comparison view={view} board={null} sourceLink={sourceLink} inspect={inspect} />
-          <VerificationProtocolPanel view={view} ko={ko} />
+          <VerificationProtocolPanel {...evidence} {...inspectors} />
           <IndependentReviewPanel reportId={locator.reportId} version={locator.version} ko={ko} />
         </>
       )}
@@ -917,7 +888,6 @@ export function StudyReader({
           )}
           {p.previous &&
             (p.previous.evaluation !== p.evaluation ||
-              p.previous.directionDigest !== p.directionDigest ||
               p.previous.direction !== p.direction ||
               p.previous.evaluationRevision !== p.evaluationRevision) && (
               <div>
@@ -971,7 +941,14 @@ export function StudyReader({
           </DialogHeader>
           <DialogPanel>
             {inspected && "run" in inspected ? (
-              <StudyRunRow run={inspected.run} unit={view.proposal.unit} onCancel={null} />
+              <StudyRunRow
+                // A listed run may be restated in the comparison's unit; show it as recorded.
+                run={
+                  board?.state.runs.find((r) => r.runId === inspected.run.runId) ?? inspected.run
+                }
+                unit={view.proposal.unit}
+                onCancel={null}
+              />
             ) : inspected ? (
               <EvidenceContent
                 locator={locator}

@@ -1,13 +1,14 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { ChatTask } from "./homeTasks";
 import { chatLabels } from "./HomeOverview";
 import { useNavigate } from "@tanstack/react-router";
 import { openCommandPalette } from "~/commandPaletteBus";
 import { Button } from "~/components/ui/button";
-import { FileTextIcon, SearchIcon, TriangleAlertIcon } from "~/components/solar";
+import { FileTextIcon, SearchIcon } from "~/components/solar";
 import { ProjectHome } from "./ProjectHome";
 import { useResearchLocale } from "../i18n";
-import type { HomeStudy } from "./useHomeStudies";
+import { StudyRetryStrip, StudyWarningStrip } from "./StudyLoadStrips";
+import type { HomeStudy, StudyRetry } from "./useHomeStudies";
 import { useLocalWatch } from "../workbench/useLocalWatch";
 import { openReport as chooseReport } from "../workbench/openReport";
 import { useUnifiedOrbits } from "./useUnifiedOrbits";
@@ -21,6 +22,8 @@ export function ResearchLoopHome({
   loading,
   error,
   retry,
+  retrying,
+  retryNow,
   chats,
   openChat,
   entries,
@@ -36,6 +39,8 @@ export function ResearchLoopHome({
   loading: boolean;
   error: string | null;
   retry: () => void;
+  retrying: StudyRetry | null;
+  retryNow: () => void;
   chats: ChatTask[];
   openChat: (ref: ChatTask["ref"]) => void;
   entries: readonly HomeStudy[];
@@ -45,7 +50,6 @@ export function ResearchLoopHome({
 }) {
   const navigate = useNavigate();
   const ko = useResearchLocale() === "ko";
-  const [dismissedError, setDismissedError] = useState<string | null>(null);
   const watches = useLocalWatch();
   const orbits = useUnifiedOrbits(entries, checked, archive, !!scope);
   const landing = !archive && !scope;
@@ -62,31 +66,8 @@ export function ResearchLoopHome({
       aria-label="Research Loop"
       aria-busy={loading || undefined}
     >
-      {error && dismissedError !== error && (
-        <div
-          role="alert"
-          className="flex shrink-0 flex-wrap items-center gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2 text-sm text-warning-foreground"
-        >
-          <TriangleAlertIcon aria-hidden className="size-4 shrink-0" />
-          <span className="min-w-0 flex-1">{error}</span>
-          <div className="ml-auto flex shrink-0 items-center gap-1.5">
-            <Button
-              size="compact"
-              variant="outline"
-              disabled={loading}
-              onClick={() => {
-                setDismissedError(null);
-                retry();
-              }}
-            >
-              {loading ? (ko ? "확인 중…" : "Checking…") : ko ? "다시 시도" : "Retry"}
-            </Button>
-            <Button size="compact" variant="ghost-muted" onClick={() => setDismissedError(error)}>
-              {ko ? "닫기" : "Dismiss"}
-            </Button>
-          </div>
-        </div>
-      )}
+      {retrying && <StudyRetryStrip retrying={retrying} onRetryNow={retryNow} />}
+      {error && <StudyWarningStrip error={error} loading={loading} onRetry={retry} />}
       <ProjectHome
         resumeReport={
           landing

@@ -103,7 +103,6 @@ it("shows three past findings under the guided question and clears them as the q
       ].map((h) => ({ ...h, projectId: "p0", threadId: "home-thread", recordedAt: "2026-12-17" })),
     },
   });
-  await screen.getByRole("button", { name: "연구 설계", exact: true }).click();
   await captureSurface("memory-start-before");
   const region = screen.getByRole("region", { name: "지난 연구에서" });
   await expect.element(region).toBeVisible();

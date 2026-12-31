@@ -13,6 +13,7 @@ export const Route = createFileRoute("/_chat/settings/general")({
     const to = SETTINGS_SEARCH_ITEMS.find((item) => item.id === location.hash)?.to;
     if (
       to === "/settings/models" ||
+      to === "/settings/visualization" ||
       to === "/settings/workspace" ||
       to === "/settings/advanced" ||
       (to === "/settings/source-control" && location.hash === "worktree-submodules")

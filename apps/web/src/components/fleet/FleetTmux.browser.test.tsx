@@ -12,7 +12,7 @@ import { DeviceTerminalWorkspaces } from "./DeviceTerminalWorkspaces";
 import { setResearchLocale, getResearchLocale } from "../../research/i18n";
 import { expect, it, vi } from "vite-plus/test";
 import "~/index.css";
-import { render } from "../../../test/render";
+import { render, stubGlobal } from "../../../test/render";
 import type { DeviceTerminalEvent } from "@ntpo/contracts";
 import { page, userEvent } from "vite-plus/test/browser";
 import { captureBoard } from "../../research/shell/researchBoard.testkit";
@@ -397,4 +397,128 @@ it("does not reopen a dismissed log when its read completes later", async () => 
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+const session = (id: number, name: string, command: string, over: object = {}) => ({
+  key: `$${id}|1|23458|%${id}`,
+  session: `$${id}`,
+  name,
+  window: 0,
+  index: 0,
+  command,
+  attached: 0,
+  dead: false,
+  ...over,
+});
+const list = (...panes: object[]) => ({ kind: "list", panes });
+
+it("deletes a tmux session only after a confirmation that names what still runs in it", async () => {
+  const work = session(1, "work", "bash", { agentState: "idle" });
+  const agent = session(1, "work", "claude", { key: "$1|1|23458|%9", window: 1 });
+  const other = session(2, "other", "bash", { agentState: "idle" });
+  const readTmux = vi
+    .fn()
+    .mockResolvedValueOnce(list(work, other))
+    .mockResolvedValueOnce(list(work, agent, other))
+    .mockResolvedValueOnce(list(work, agent, other))
+    .mockResolvedValue(list(other));
+  const closeTmuxSession = vi.fn().mockResolvedValue({ kind: "closed" });
+  using _bridge = stubGlobal("desktopBridge", { readTmux, closeTmuxSession });
+  await page.viewport(900, 600);
+  await using screen = await render(<FleetTmux ko aliases={["lab-delete"]} />);
+  await screen.getByRole("button", { name: "기기 연결" }).click();
+  const trash = screen.getByRole("button", { name: "work 세션 삭제" });
+  const dialog = page.getByRole("alertdialog", { name: "work 세션을 삭제할까요?" });
+
+  // The agent started after the list was read, so asking reads the device again.
+  await trash.click();
+  await expect.element(dialog.getByText("실행 중인 claude도 함께 종료돼요.")).toBeVisible();
+  await captureBoard("tmux-delete-confirm");
+  await dialog.getByRole("button", { name: "취소" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(closeTmuxSession).not.toHaveBeenCalled();
+
+  await trash.click();
+  await dialog.getByRole("button", { name: "삭제" }).click();
+  expect(closeTmuxSession).toHaveBeenCalledExactlyOnceWith({
+    alias: "lab-delete",
+    pane: expect.stringMatching(/^\$1\|1\|23458\|%/),
+  });
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect.element(trash).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("heading", { name: "other" })).toBeVisible();
+});
+
+it("keeps the session and says why when it could not be deleted", async () => {
+  const idle = session(3, "notes", "bash", { agentState: "idle" });
+  const readTmux = vi.fn().mockResolvedValue(list(idle));
+  const closeTmuxSession = vi
+    .fn()
+    .mockResolvedValueOnce({ kind: "error", code: "stale" })
+    .mockRejectedValueOnce(new Error("offline"));
+  using _bridge = stubGlobal("desktopBridge", { readTmux, closeTmuxSession });
+  await using screen = await render(<FleetTmux ko aliases={["lab-delete-failed"]} />);
+  await screen.getByRole("button", { name: "기기 연결" }).click();
+  await screen.getByRole("button", { name: "notes 세션 삭제" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "notes 세션을 삭제할까요?" });
+  await expect.element(dialog.getByText(/함께 종료돼요/)).not.toBeInTheDocument();
+  await dialog.getByRole("button", { name: "삭제" }).click();
+  await expect
+    .element(dialog.getByRole("alert"))
+    .toHaveTextContent("세션이 바뀌어서 삭제하지 않았어요.");
+  await dialog.getByRole("button", { name: "삭제" }).click();
+  await expect
+    .element(dialog.getByRole("alert"))
+    .toHaveTextContent("연결이 끊겨서 삭제됐는지 확인하지 못했어요.");
+  await expect.element(screen.getByText("notes", { exact: true }).first()).toBeInTheDocument();
+});
+
+it("offers no deletion in an app that cannot do it", async () => {
+  const readTmux = vi.fn().mockResolvedValue(list(session(4, "old", "bash")));
+  using _bridge = stubGlobal("desktopBridge", { readTmux });
+  await using screen = await render(<FleetTmux ko aliases={["lab-old-app"]} />);
+  await screen.getByRole("button", { name: "기기 연결" }).click();
+  await expect.element(screen.getByRole("heading", { name: "old" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "old 세션 삭제" }).query()).toBeNull();
+});
+
+it("offers one deletion per session in a server card's rows", async () => {
+  const work = session(5, "work", "claude");
+  const second = session(5, "work", "bash", { key: "$5|1|23458|%6", window: 1 });
+  const readTmux = vi.fn().mockResolvedValue(list(work, second, session(6, "train", "python")));
+  const closeTmuxSession = vi.fn().mockResolvedValue({ kind: "closed" });
+  using _bridge = stubGlobal("desktopBridge", { readTmux, closeTmuxSession });
+  await using screen = await render(
+    <>
+      <FleetTmux ko aliases={["lab-rows"]} />
+      <FleetTmux ko secondary expandIdle aliases={["lab-rows"]} />
+    </>,
+  );
+  await screen.getByRole("button", { name: "기기 연결" }).click();
+  // One from the session card above, one from the rows.
+  await expect
+    .element(screen.getByRole("button", { name: "train 세션 삭제" }).last())
+    .toBeVisible();
+  expect(screen.getByRole("button", { name: "work 세션 삭제" }).elements()).toHaveLength(2);
+  await screen.getByRole("button", { name: "train 세션 삭제" }).last().click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "삭제" }).click();
+  expect(closeTmuxSession).toHaveBeenCalledExactlyOnceWith({
+    alias: "lab-rows",
+    pane: "$6|1|23458|%6",
+  });
+});
+
+it("connects and disconnects in the connection list without listing sessions", async () => {
+  const readTmux = vi
+    .fn()
+    .mockResolvedValueOnce({ kind: "error", code: "timeout" })
+    .mockResolvedValue(list(session(7, "train", "python")));
+  using _bridge = stubGlobal("desktopBridge", { readTmux });
+  await using screen = await render(<ConfiguredSshHost alias="lab-list" ko inConnectionList />);
+  await screen.getByRole("button", { name: "연결", exact: true }).click();
+  await screen.getByRole("button", { name: "기기 연결" }).click();
+  await expect.element(screen.getByText("연결됨")).toBeVisible();
+  expect(screen.getByText("train").query()).toBeNull();
+  await screen.getByRole("button", { name: "연결 해제" }).click();
+  await expect.element(screen.getByRole("button", { name: "연결", exact: true })).toBeVisible();
 });

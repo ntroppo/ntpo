@@ -1,4 +1,3 @@
-import { AuthSessionId } from "@ntpo/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -16,7 +15,7 @@ import * as Environment from "../environment/ServerEnvironment.ts";
 import * as Activation from "../serverActivation.ts";
 import * as Results from "../threadResults/ThreadResultService.ts";
 import * as Research from "./ResearchService.ts";
-import { directPersonSession } from "./ResearchPersonAdmission.ts";
+import { newestPersonSession, storedPerson } from "./ResearchPersonSession.ts";
 import { observeLocalStudyRun, observeSshStudyRun, projectRunsRoot } from "./ResearchStudyRuns.ts";
 
 export class ResearchStudyMonitor extends Context.Service<
@@ -48,15 +47,7 @@ const make = Effect.gen(function* () {
       SELECT run_id, target_mode, owner_session_id FROM (
         SELECT r.run_id, r.target_mode, COALESCE(
           own.session_id,
-          (SELECT a.session_id FROM auth_sessions a
-           WHERE a.principal_kind='person'
-             AND (a.method='browser-session-cookie' OR (a.method='bearer-access-token' AND a.subject='desktop-bootstrap'
-               AND EXISTS(SELECT 1 FROM json_each(a.scopes) WHERE value='orchestration:read')))
-             AND a.revoked_at IS NULL AND a.issued_at<=${now} AND a.expires_at>${now}
-             AND a.pen_member_node IS NULL AND a.pen_mesh_id IS NULL AND a.connect_access_generation IS NULL
-             AND a.subject NOT IN ('cloud-connect','reusable-dev-token','reusable-dev-token-child')
-             AND EXISTS(SELECT 1 FROM json_each(a.scopes) WHERE value='orchestration:operate')
-           ORDER BY a.issued_at DESC LIMIT 1)
+          ${newestPersonSession(sql, now)}
         ) AS owner_session_id FROM research_study_runs r
         JOIN research_studies s ON s.study_id=r.study_id
         JOIN research_allocation_owners ao ON ao.authority_id=s.authority_id AND ao.project_id=s.project_id AND ao.session_id=s.owner_session_id
@@ -93,23 +84,7 @@ const make = Effect.gen(function* () {
         }
         observed += 1;
         yield* Effect.gen(function* () {
-          const record = yield* sessions.getById({
-            sessionId: AuthSessionId.make(row.owner_session_id),
-          });
-          if (Option.isNone(record)) return;
-          const stored = record.value;
-          const person = yield* directPersonSession({
-            sessionId: stored.sessionId,
-            subject: stored.subject,
-            scopes: stored.scopes,
-            method: stored.method,
-            principalKind: stored.principalKind,
-            expiresAt: stored.expiresAt,
-            ...(stored.penBinding === null ? {} : { penBinding: stored.penBinding }),
-            ...(stored.connectAccessGeneration == null
-              ? {}
-              : { connectAccessGeneration: stored.connectAccessGeneration }),
-          }).pipe(Effect.option);
+          const person = yield* storedPerson(sessions, row.owner_session_id);
           if (Option.isNone(person)) return;
           if (row.target_mode === "ssh") {
             const outcome = yield* observeSshStudyRun(root, row.run_id, person.value);

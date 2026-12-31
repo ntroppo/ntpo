@@ -38,7 +38,7 @@ task's result still lands in its parent thread, which sees it on its next turn. 
 machine's setting. Every other provider setting stays per machine.
 
 The **Development discipline** built-in skill works the same way: with a project selected, set it
-to On, Off or Inherit in **Settings → Integrations → Agent tools**. Off keeps it out of that
+to On, Off or Inherit in **Settings → Skills**. Off keeps it out of that
 project's `$` menu and turns, while other projects keep the environment's value. Inherit
 follows the environment again. Environments running an older ntpo do not offer the control.
 
@@ -215,19 +215,19 @@ ntpo lists two tools to each agent it runs: `ntpo_describe`, which finds ntpo's 
 available through them, so an agent starts with a small context instead of a long tool list.
 
 If an agent on one of your providers handles this badly, list every tool again: in
-**Settings → Integrations → Agent tools**, set **ntpo tools agents see** to **All tools**. The
+**Settings → Integrations → ntpo tools for agents**, set **Tool list** to **Show all from the start**. The
 setting applies to the whole environment. Running agents are told that the list changed; Pi picks
-the change up in its next session. Set it back to **Core**, or reset it, to return to the two
+the change up in its next session. Set it back to **Look up when needed**, or reset it, to return to the two
 tools. Outside agents that connect to ntpo's MCP URL always see every tool.
 
-**Core + ntpo_eval** adds `ntpo_eval`, which runs several ntpo calls as one small program and
+**Look up and run several at once (trial)** adds `ntpo_eval`, which runs several ntpo calls as one small program and
 returns only what the program keeps, so agents without a code mode spend fewer turns. It is
 opt-in while ntpo measures whether it helps; choose it in the same row.
 
 ## Defaults and inheritance
 
 General contains the model and workspace for new threads. Integrations controls agent browser
-access. Its **Agent tools** row, which chooses between ntpo's core tools and every tool for the
+access. Its **Tool list** row, which chooses between ntpo's core tools and every tool for the
 agents ntpo runs, applies to the whole environment and has no project override. Source control
 contains automatic pull, the default pull request merge method and text
 generation. The same rows edit environment defaults or project overrides depending on the
@@ -412,10 +412,11 @@ From a terminal, `ntpo storage --dry-run` lists the default selection and `ntpo 
 asks you to approve exactly that list in the ntpo app; run it again with `--approval <id>` once
 you have. Agents use the same approval: they can look, and a person decides what goes.
 
-ntpo warns when a machine runs low on disk: Fleet shows an alert with **Free up space**, chats on
-that machine show a warning, and you get one notification each time the level gets worse, following
-your notification settings. For a server you reach over SSH, the desktop app's chat warning also
-opens a terminal there, even when a full disk keeps ntpo from starting on it. A disk is low when free space is under both 15% and 50 GiB, and almost full under both 5% and 15 GiB, so a
+ntpo warns when a machine runs low on disk: a notice appears once per machine in the bottom right
+corner and does not come back after you close it. Fleet keeps an alert with **Free up space**, and
+the server status line above that machine's chats keeps showing the space left. When a full disk
+keeps ntpo from starting on a server you reach over SSH, the desktop app's chat shows the error and
+can open a terminal there. A disk is low when free space is under both 15% and 50 GiB, and almost full under both 5% and 15 GiB, so a
 large disk is not flagged with hundreds of gigabytes free and a small cloud machine is not flagged
 while half empty. Change the limits with `fleet.pressure` (`elevatedDiskFreePercent`,
 `elevatedDiskFreeGiB`, `criticalDiskFreePercent`, `criticalDiskFreeGiB`) in that machine's

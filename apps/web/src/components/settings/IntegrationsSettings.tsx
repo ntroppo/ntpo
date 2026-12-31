@@ -11,7 +11,6 @@ import { DeviceHostsSettings } from "./DeviceHostsSettings";
 
 import { NtpoBotSettingsPointer } from "./NtpoBotSettingsPointer";
 import { McpServersSettings } from "./McpServersSettings";
-import { GlobalSkillsSettings } from "./GlobalSkillsSettings";
 
 import { EasDeviceHostsSettings } from "./EasDeviceHostsSettings";
 import { AuthSettingsWriteScope, type EnvironmentId } from "@ntpo/contracts";
@@ -369,13 +368,14 @@ export function IntegrationsSettingsPanel() {
   const gt = useGT();
   return (
     <SettingsPageContainer>
-      <SettingsSection id="links" title={gt("Links")}>
-        <PullRequestLinksOpenInAppSetting />
-      </SettingsSection>
-      {isNtpoFeatureEnabled("deviceSimulators") ? <DeviceIntegrationSettings /> : null}
-      <AgentToolsSettings />
       <McpServersSettings />
-      <GlobalSkillsSettings />
+      <AgentToolsSettings />
+      {isNtpoFeatureEnabled("deviceSimulators") ? <DeviceIntegrationSettings /> : null}
+      {isNtpoFeatureEnabled("pullRequests") ? (
+        <SettingsSection id="links" title={gt("Links")}>
+          <PullRequestLinksOpenInAppSetting />
+        </SettingsSection>
+      ) : null}
       {isNtpoFeatureEnabled("inAppBot") ? <NtpoBotSettingsPointer /> : null}
     </SettingsPageContainer>
   );

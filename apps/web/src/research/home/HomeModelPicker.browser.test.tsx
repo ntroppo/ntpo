@@ -120,12 +120,20 @@ it("keeps the home model on the first prompt, study interview and handoff", asyn
         <ResearchHome onDefaultChat={() => {}} />
       </RegistryContext.Provider>,
     );
-    await screen.getByRole("button", { name: "일반 작업", exact: true }).click();
-    const model = screen.getByRole("button", { name: /^모델 선택/ });
-    await expect.element(model).toBeVisible();
+    await screen.getByRole("button", { name: "연구 설계", exact: true }).click();
+    const effort = screen.getByRole("button", { name: /^모델과 추론 강도/ });
+    const modelOnly = screen.getByRole("button", { name: /^모델 선택/ });
+    const openModels = async () => {
+      await effort.click();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: /astra|luna/i })
+        .click();
+    };
+    await expect.element(effort).toBeVisible();
+    await expect.element(modelOnly).not.toBeInTheDocument();
     await captureBoard("home-model-after");
-    const firstEffort = screen.getByRole("button", { name: /^추론 강도/ });
-    await firstEffort.click();
+    await effort.click();
     await page.getByRole("button", { name: "지속형", exact: true }).click();
     await expect.element(page.getByRole("slider")).toHaveAttribute("aria-valuetext", "지속형");
     await captureBoard("home-model-seven");
@@ -134,15 +142,14 @@ it("keeps the home model on the first prompt, study interview and handoff", asyn
     await captureBoard("home-model-seven-narrow");
     await page.viewport(1200, 820);
     await userEvent.keyboard("{Escape}");
-    await model.click();
+    await openModels();
     const luna = page.getByRole("option", { name: /luna/i });
     await expect.element(luna).toBeVisible();
     await captureBoard("home-model-menu");
     await page.getByRole("button", { name: "Claude", exact: true }).click();
     await page.getByRole("option", { name: /Sonnet/ }).click();
-    const effort = screen.getByRole("button", { name: /^추론 강도/ });
     await expect.element(effort).not.toBeInTheDocument();
-    await model.click();
+    await modelOnly.click();
     await page.getByRole("button", { name: "Codex", exact: true }).click();
     await luna.click();
     await effort.click();
@@ -155,11 +162,12 @@ it("keeps the home model on the first prompt, study interview and handoff", asyn
     await expect.element(slider).toHaveAttribute("aria-valuetext", "매우 높음");
     await userEvent.keyboard("{ArrowLeft}");
     await userEvent.keyboard("{Escape}");
-    await expect.element(effort).toHaveAttribute("aria-label", "추론 강도, 높음");
-    await expect.element(model).toHaveAttribute("aria-label", "모델 선택, gpt-6-luna");
+    await expect
+      .element(effort)
+      .toHaveAttribute("aria-label", "모델과 추론 강도, GPT-6 Luna, 높음");
     expect(state.create).not.toHaveBeenCalled();
     await page.viewport(320, 560);
-    await expect.element(model).toBeVisible();
+    await expect.element(effort).toBeVisible();
     await captureBoard("home-model-narrow");
     await effort.click();
     await expect.element(slider).toBeVisible();
@@ -198,7 +206,6 @@ it("keeps the home model on the first prompt, study interview and handoff", asyn
     });
     state.interviewStep.mockResolvedValue({ ok: true, value: readyReply });
     await screen.getByRole("textbox").fill("응답 속도가 달라지는 이유");
-    await screen.getByRole("button", { name: "연구 설계", exact: true }).click();
     await screen.getByRole("button", { name: "인터뷰 시작" }).click();
     await expect.element(screen.getByText(/선택한 모델로 인터뷰를 시작할 수 없어요/)).toBeVisible();
     expect(state.interviewStep).not.toHaveBeenCalled();

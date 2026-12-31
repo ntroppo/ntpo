@@ -114,7 +114,11 @@ export function manualServerUpdateInstructions(
     : `ntpo update ${targetVersion}`;
 }
 
-export function serverUpdateGuidance(capability: ServerSelfUpdateCapability): string {
+export function serverUpdateGuidance(capability: ServerSelfUpdateCapability, ko = false): string {
+  if (ko)
+    return capability === "desktop-managed"
+      ? "데스크톱 앱을 업데이트해 주세요"
+      : "업데이트하면 버전이 맞춰져요";
   return capability === "desktop-managed" ? "Update the desktop app" : "Update to stay in sync";
 }
 

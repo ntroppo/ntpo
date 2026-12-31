@@ -20,6 +20,9 @@ export const DesktopTmuxRequest = Schema.Struct({
 export type DesktopTmuxRequest = typeof DesktopTmuxRequest.Type;
 export const DesktopTmuxCloseRequest = Schema.Struct({ alias, pane });
 export type DesktopTmuxCloseRequest = typeof DesktopTmuxCloseRequest.Type;
+/** `pane` is any pane of the session: its key also names the session and its tmux server. */
+export const DesktopTmuxCloseSessionRequest = Schema.Struct({ alias, pane });
+export type DesktopTmuxCloseSessionRequest = typeof DesktopTmuxCloseSessionRequest.Type;
 export const DesktopTmuxAgentState = Schema.Literals([
   "needs_approval",
   "waiting_input",
@@ -116,4 +119,5 @@ export interface DesktopTmuxBridge {
   onDeviceTerminal?: (listener: (event: DeviceTerminalEvent) => void) => () => void;
   readTmux?: (input: DesktopTmuxRequest) => Promise<DesktopTmuxResult>;
   closeTmuxPane?: (input: DesktopTmuxCloseRequest) => Promise<DesktopTmuxCloseResult>;
+  closeTmuxSession?: (input: DesktopTmuxCloseSessionRequest) => Promise<DesktopTmuxCloseResult>;
 }

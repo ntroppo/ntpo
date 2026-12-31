@@ -4,6 +4,7 @@ import type { SettingsPath, SettingsSearchItem } from "./settingsSearch";
 
 const SETTINGS_PATH_FEATURES: Readonly<Partial<Record<SettingsPath, NtpoFeatureName>>> = {
   "/settings/snap-shot": "snapShot",
+  "/settings/hub": "hubSettings",
   "/settings/ntpo-bot": "inAppBot",
   "/settings/advanced": "diagnostics",
   "/settings/diagnostics": "diagnostics",
@@ -22,6 +23,7 @@ const SETTINGS_ITEM_FEATURES: ReadonlyMap<string, NtpoFeatureName> = new Map([
   ["device-hub", "deviceSimulators"],
   ["device-platform-support", "deviceSimulators"],
   ["hub-device", "phonePairing"],
+  ["pull-request-links-open-in-app", "pullRequests"],
 ]);
 
 function isFeatureOn(feature: NtpoFeatureName | undefined): boolean {

@@ -18,6 +18,7 @@ import { captureBoard } from "~/research/shell/researchBoard.testkit";
 import { act, render, stubGlobal } from "../../../test/render";
 import { DeviceTerminalContext } from "../fleet/deviceTerminalTabs";
 import { ComposerBannerStack } from "./ComposerBannerStack";
+import { diskNoticeShownKey, DiskSpaceNotices } from "../DiskSpaceNotice";
 import { useSystemComposerBanners } from "./useSystemComposerBanners";
 
 const fixture = await vi.hoisted(async () => {
@@ -34,12 +35,26 @@ const fixture = await vi.hoisted(async () => {
       reports: new Map(),
     }),
     pressure: Atom.make<unknown>(AsyncResult.initial()),
+    storageUsage: Atom.make(false),
+    identities: [{ environmentId: "server", label: "gpu-01" }],
     diskPressure: vi.fn(),
   };
 });
 
 vi.mock("~/state/fleet", () => ({ fleetPageEnvironmentsAtom: fixture.environments }));
 vi.mock("../fleet/fleetConsoleTelemetry", () => ({ fleetConsoleTelemetryAtom: fixture.telemetry }));
+vi.mock("~/state/environments", async (original) => {
+  const { useAtomValue } = await import("@effect/atom-react");
+  return {
+    ...(await original<typeof import("~/state/environments")>()),
+    useEnvironmentIdentities: () => fixture.identities,
+    useEnvironment: () => ({
+      serverConfig: {
+        environment: { capabilities: { storageUsage: useAtomValue(fixture.storageUsage) } },
+      },
+    }),
+  };
+});
 vi.mock("~/state/server", async (original) => {
   const actual = await original<typeof import("~/state/server")>();
   return {
@@ -52,6 +67,11 @@ const server = EnvironmentId.make("server");
 const GIB = 1024 ** 3;
 
 type BannersInput = Parameters<typeof useSystemComposerBanners>[0];
+
+const darkTheme = (): Disposable => {
+  document.documentElement.classList.add("dark");
+  return { [Symbol.dispose]: () => document.documentElement.classList.remove("dark") };
+};
 
 function Banners(props: {
   readonly connection?: EnvironmentConnectionPresentation;
@@ -128,7 +148,12 @@ const pressure = (
     ...overrides,
   } satisfies HostDiskPressure);
 
-function setup(locale: ResearchLocale, bridge: object | null = { openDeviceTerminal: vi.fn() }) {
+function setup(
+  locale: ResearchLocale,
+  bridge: object | null = { openDeviceTerminal: vi.fn() },
+  { keepShown = false } = {},
+) {
+  if (!keepShown) localStorage.removeItem(diskNoticeShownKey(server));
   fixture.diskPressure.mockReset().mockReturnValue(fixture.pressure);
   const registry = AtomRegistry.make();
   const open = vi.fn();
@@ -139,24 +164,28 @@ function setup(locale: ResearchLocale, bridge: object | null = { openDeviceTermi
   return {
     registry,
     open,
-    ui: (props: Parameters<typeof Banners>[0]) => (
-      <RegistryContext value={registry}>
-        <DeviceTerminalContext
-          value={{
-            tabs: [],
-            strip: [],
-            activeId: undefined,
-            open,
-            closeTab: vi.fn(),
-            disconnect: vi.fn(),
-          }}
-        >
-          <div className="w-4xl p-4">
-            <Banners {...props} />
-          </div>
-        </DeviceTerminalContext>
-      </RegistryContext>
-    ),
+    ui: (props: Parameters<typeof Banners>[0]) => {
+      registry.set(fixture.storageUsage, props.storageUsage === true);
+      return (
+        <RegistryContext value={registry}>
+          <DeviceTerminalContext
+            value={{
+              tabs: [],
+              strip: [],
+              activeId: undefined,
+              open,
+              closeTab: vi.fn(),
+              disconnect: vi.fn(),
+            }}
+          >
+            <div className="w-4xl p-4">
+              <Banners {...props} />
+            </div>
+          </DeviceTerminalContext>
+          <DiskSpaceNotices />
+        </RegistryContext>
+      );
+    },
     [Symbol.dispose]: () => stack.dispose(),
   };
 }
@@ -215,92 +244,98 @@ it("leaves the terminal out where this client cannot open one", async () => {
     .not.toBeInTheDocument();
 });
 
-it("warns before the disk fills and again when a dismissed warning gets worse", async () => {
-  using context = setup("ko");
-  await page.viewport(1100, 400);
-  context.registry.set(fixture.pressure, pressure("elevated", 40));
-  await using screen = await render(context.ui({ storageUsage: true }));
-  const low = screen.getByText("gpu-01 · 디스크 여유 공간이 부족해요");
-  await expect.element(low).toBeVisible();
-  await expect
-    .element(screen.getByText("남은 40.0 GB / 1.95 TB · 가득 차면 원격 연결이 끊길 수 있어요."))
-    .toBeVisible();
-  await captureBoard("disk-elevated");
-  await screen.getByRole("button", { name: "디스크 경고 닫기" }).click();
-  await expect.element(low).not.toBeInTheDocument();
+const notice = () => page.getByRole("complementary", { name: "디스크 경고" });
 
-  await act(() => context.registry.set(fixture.pressure, pressure("critical", 5)));
-  const full = screen.getByText("gpu-01 · 디스크가 거의 가득 찼어요");
-  await expect.element(full).toBeVisible();
-  await captureBoard("disk-critical");
-  await screen.getByRole("button", { name: "저장소 관리" }).click();
+it("warns once in the corner, and never again after a close, a worse level or a restart", async () => {
+  using context = setup("ko");
+  await page.viewport(1100, 620);
+  context.registry.set(fixture.pressure, pressure("elevated", 40));
+  {
+    await using _screen = await render(context.ui({ storageUsage: true }));
+    await expect.element(notice()).toMatchTextContent(/gpu-01 디스크 공간이 부족해요/);
+    await expect.element(notice()).toMatchTextContent(/1\.95 TB 중 40\.0 GB 남았어요\./);
+    expect(page.getByRole("alert").query()).toBeNull();
+    using _theme = darkTheme();
+    await captureBoard("disk-notice");
+    await notice().getByRole("button", { name: "닫기" }).click();
+    await expect.element(notice()).not.toBeInTheDocument();
+    await act(() => context.registry.set(fixture.pressure, pressure("critical", 5)));
+    await act(() => context.registry.set(fixture.pressure, pressure("ok", 200)));
+    await act(() => context.registry.set(fixture.pressure, pressure("critical", 5)));
+    expect(notice().query()).toBeNull();
+  }
+  using restarted = setup("ko", undefined, { keepShown: true });
+  await using _screen = await render(restarted.ui({ storageUsage: true }));
+  await act(() => restarted.registry.set(fixture.pressure, pressure("critical", 4)));
+  expect(notice().query()).toBeNull();
+});
+
+it("does not warn again after a restart when the notice was seen but never closed", async () => {
+  using context = setup("ko");
+  await page.viewport(390, 620);
+  context.registry.set(fixture.pressure, pressure("critical", 5));
+  {
+    await using _screen = await render(context.ui({ storageUsage: true }));
+    await expect.element(notice()).toBeVisible();
+    await captureBoard("disk-notice-narrow");
+  }
+  using restarted = setup("ko", undefined, { keepShown: true });
+  await using _screen = await render(restarted.ui({ storageUsage: true }));
+  await act(() => restarted.registry.set(fixture.pressure, pressure("critical", 5)));
+  expect(notice().query()).toBeNull();
+});
+
+it("shows one machine at a time when several are low", async () => {
+  using context = setup("ko");
+  const second = EnvironmentId.make("second");
+  localStorage.removeItem(diskNoticeShownKey(second));
+  const only = fixture.identities;
+  fixture.identities = [...only, { environmentId: second, label: "gpu-02" }];
+  using _restore = { [Symbol.dispose]: () => void (fixture.identities = only) };
+  context.registry.set(fixture.pressure, pressure("elevated", 40));
+  await using _screen = await render(context.ui({ storageUsage: true }));
+  await expect.element(notice()).toMatchTextContent(/gpu-01/);
+  await notice().getByRole("button", { name: "닫기" }).click();
+  await expect.element(notice()).toMatchTextContent(/gpu-02/);
+  await notice().getByRole("button", { name: "닫기" }).click();
+  await expect.element(notice()).not.toBeInTheDocument();
+});
+
+it("opens storage for that machine and closes", async () => {
+  using context = setup("ko");
+  context.registry.set(fixture.pressure, pressure("elevated", 40, { path: "/scratch" }));
+  await using screen = await render(context.ui({ storageUsage: true }));
+  await expect.element(notice()).toMatchTextContent(/\/scratch · 1\.95 TB 중 40\.0 GB/);
+  await notice().getByRole("button", { name: "저장소 관리" }).click();
   await vi.waitFor(() =>
     expect(screen.router?.state.location).toMatchObject({
       pathname: "/settings/storage",
       search: { machine: "server" },
     }),
   );
-  await screen.getByRole("button", { name: "디스크 경고 닫기" }).click();
-  await expect.element(full).not.toBeInTheDocument();
+  await expect.element(notice()).not.toBeInTheDocument();
 });
 
-it("warns in English from telemetry without subscribing to an unsupported server", async () => {
+it("warns from telemetry for a server that cannot report its own disk", async () => {
   using context = setup("en");
-  await page.viewport(1100, 400);
   context.registry.set(fixture.telemetry, telemetry(5));
   await using screen = await render(context.ui({}));
-  await expect.element(screen.getByText("gpu-01 · Disk almost full")).toBeVisible();
+  const warning = screen.getByRole("complementary", { name: "Disk warning" });
+  await expect.element(warning).toMatchTextContent(/gpu-01 is low on disk space/);
+  await expect.element(warning).toMatchTextContent(/5\.00 GB of 1\.95 TB left\./);
   await expect
-    .element(screen.getByText("5.00 GB free of 1.95 TB · Remote connection may fail if full."))
-    .toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Open terminal" })).toBeVisible();
-  await expect
-    .element(screen.getByRole("button", { name: "Storage", exact: true }))
+    .element(warning.getByRole("button", { name: "Storage", exact: true }))
     .not.toBeInTheDocument();
-  await expect.element(screen.getByRole("button", { name: "Dismiss disk warning" })).toBeVisible();
   expect(fixture.diskPressure).not.toHaveBeenCalled();
 });
 
 it.each([
-  ["a healthy disk", telemetry(200)],
-  ["a reading from before the server stopped answering", telemetry(5, { lastKnown: true })],
-])("stays quiet for %s", async (_, reading) => {
-  using context = setup("en");
+  ["a healthy disk", telemetry(200), false],
+  ["a reading from before the server stopped answering", telemetry(5, { lastKnown: true }), false],
+  ["low telemetry before the server gives its own verdict", telemetry(5), true],
+])("stays quiet for %s", async (_, reading, storageUsage) => {
+  using context = setup("ko");
   context.registry.set(fixture.telemetry, reading);
-  await using screen = await render(context.ui({}));
-  await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
-});
-
-it("trusts a server that reports a healthy disk over the telemetry's default limits", async () => {
-  using context = setup("ko");
-  context.registry.set(fixture.telemetry, telemetry(40));
-  await using screen = await render(context.ui({ storageUsage: true }));
-  const low = screen.getByText("gpu-01 · 디스크 여유 공간이 부족해요");
-  // Until the server answers, telemetry is all there is.
-  await expect.element(low).toBeVisible();
-
-  await act(() => context.registry.set(fixture.pressure, pressure("ok", 40)));
-  await expect.element(low).not.toBeInTheDocument();
-  await act(() => context.registry.set(fixture.pressure, AsyncResult.success(null)));
-  await expect.element(low).toBeVisible();
-});
-
-it.each([
-  ["the disk recovers and fills again", { since: "2026-12-02T00:00:00.000Z" }, /^남은 40\.0 GB/],
-  ["another volume runs low", { path: "/scratch" }, /^\/scratch · 남은 40\.0 GB/],
-])("warns again after a dismissal when %s", async (_, change, description) => {
-  using context = setup("ko");
-  context.registry.set(fixture.pressure, pressure("elevated", 40));
-  await using screen = await render(context.ui({ storageUsage: true }));
-  const low = screen.getByText("gpu-01 · 디스크 여유 공간이 부족해요");
-  await screen.getByRole("button", { name: "디스크 경고 닫기" }).click();
-  await expect.element(low).not.toBeInTheDocument();
-  // More of the same incident stays dismissed.
-  await act(() => context.registry.set(fixture.pressure, pressure("elevated", 39)));
-  await expect.element(low).not.toBeInTheDocument();
-
-  await act(() => context.registry.set(fixture.pressure, pressure("elevated", 40, change)));
-  await expect.element(low).toBeVisible();
-  await expect.element(screen.getByText(description)).toBeVisible();
-  await captureBoard(`disk-again-${Object.keys(change).join()}`);
+  await using _screen = await render(context.ui({ storageUsage }));
+  await expect.element(notice()).not.toBeInTheDocument();
 });

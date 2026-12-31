@@ -213,7 +213,6 @@
   "apps/web/src/components/CustomSnoozeDialog.tsx": 1,
   "apps/web/src/components/DiffPanel.tsx": 4,
   "apps/web/src/components/DiffWorkerPoolProvider.tsx": 2,
-  "apps/web/src/components/DiskPressureNotificationCoordinator.tsx": 1,
   "apps/web/src/components/EnvironmentConnectionProgress.tsx": 1,
   "apps/web/src/components/GitActionButtonContent.tsx": 1,
   "apps/web/src/components/GitActionsControl.tsx": 3,

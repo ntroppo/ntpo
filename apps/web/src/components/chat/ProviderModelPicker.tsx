@@ -9,7 +9,9 @@ import {
 import { RegistryContext } from "@effect/atom-react";
 import {
   lazy,
+  type ComponentProps,
   memo,
+  type RefObject,
   Suspense,
   useContext,
   useEffect,
@@ -50,6 +52,8 @@ const AddProviderInstanceDialog = lazy(() =>
     default: module.AddProviderInstanceDialog,
   })),
 );
+
+const NoTrigger = (_: ComponentProps<typeof PopoverTrigger>) => null;
 
 /** Holds the page still behind the open picker; its lifetime is the popup element's. */
 function lockBackgroundScroll(popup: HTMLElement | null) {
@@ -123,6 +127,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   triggerClassName?: string;
   /** Which trigger edge the picker popup lines up with. */
   popupAlign?: "start" | "end";
+  /** Another control that opens this picker; the picker then draws no trigger of its own. */
+  anchor?: RefObject<HTMLElement | null> | undefined;
   triggerLabel?: string;
   triggerAriaLabel?: string;
   onOpenChange?: (open: boolean) => void;
@@ -166,6 +172,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     };
   };
   const size = props.size ?? "sm";
+  const Trigger = props.anchor ? NoTrigger : PopoverTrigger;
   // Only the composer's picker offers "Add provider"; settings pickers already sit next to provider settings.
   const addProviderEnvironmentId = props.isComposerOwned ? props.environmentId : null;
   const canManageProviders = useEnvironmentScope(
@@ -283,7 +290,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         setIsMenuOpen(open);
       }}
     >
-      <PopoverTrigger
+      <Trigger
         render={
           <ComposerControl
             aria-label={
@@ -366,13 +373,14 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             <ComposerControlChevron size={size} />
           </span>
         )}
-      </PopoverTrigger>
+      </Trigger>
       <PopoverPopup
         {...(props.isComposerOwned ? composerFloatingLayerProps : {})}
         ref={bindPopup}
         initialFocus={isCoarsePointer ? popupRef : searchInputRef}
         {...(props.hierarchical ? { side: "top" as const, sideOffset: 8 } : {})}
         align={props.popupAlign ?? "start"}
+        {...(props.anchor ? { anchor: props.anchor, finalFocus: props.anchor } : {})}
         className="before:hidden"
         padding="none"
         touchBackdrop

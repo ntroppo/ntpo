@@ -12,7 +12,8 @@ ntpo also goes online to do what you ask and to stay current. These requests car
 - **Update checks.** The desktop app checks ntpo's release feed for a new version, and the mobile
   app checks for an app update when it opens. With **Provider update checks** turned on in
   Settings, the server also checks installed provider CLIs for newer versions. That setting is off
-  by default, and the model list always comes from the copy built into ntpo.
+  by default. ntpo never downloads a model list: it uses the copy built into ntpo and the models
+  your installed provider CLIs report.
 - **Downloads.** Installing or updating a provider CLI or Cua Driver downloads it from its
   publisher. ntpo starts Cua Driver with its own telemetry turned off.
 - **Provider accounts.** Signing in to a provider, listing its models, and showing usage limits

@@ -352,3 +352,28 @@ export const readStudyRevision = Effect.fn("ResearchStudy.read")(function* (
     }),
   );
 }, Effect.mapError(unavailable));
+
+/** The newest report revision a settled run published. Callers check who may read the study. */
+export const readRunRevision = Effect.fn("ResearchStudy.readRun")(function* (
+  projectId: ProjectId,
+  runId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{
+    report: string;
+    version: number;
+    material: string;
+    evidence: string;
+    digest: string;
+  }>`SELECT s.report,s.version,s.material,s.evidence,s.digest FROM research_study_runs r
+    JOIN research_questions_v2 q ON q.question_id=r.question_id
+    JOIN research_study_revisions s ON s.challenge=q.challenge_id AND s.authority=r.authority_id
+    WHERE r.run_id=${runId} AND r.project_id=${projectId} ORDER BY s.version DESC LIMIT 1`;
+  if (!row) return yield* unavailable();
+  const body = yield* decodeBody(
+    yield* readJsonMaterial(row.material, strict),
+    yield* readJsonEvidence(row.evidence, strict),
+  );
+  if (body.digest !== row.digest || body.m.execution !== "completed") return yield* unavailable();
+  return { reportId: row.report, version: row.version, material: body.m, evidence: body.e };
+}, Effect.mapError(unavailable));

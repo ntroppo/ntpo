@@ -227,6 +227,7 @@ import Migration0215 from "./Migrations/215_ResearchReviewWorkbench.ts";
 import Migration0216 from "./Migrations/216_NtpoclawTableNames.ts";
 import Migration0217 from "./Migrations/217_NtpoStoredNames.ts";
 import Migration0218 from "./Migrations/218_ResearchExperimentLog.ts";
+import Migration0219 from "./Migrations/219_ResearchStudyReviews.ts";
 import Migration0214 from "./Migrations/214_ResearchStudyStages.ts";
 import Migration0209 from "./Migrations/209_ResearchDesktopContinuity.ts";
 import Migration0208 from "./Migrations/208_BotWorkspacePaths.ts";
@@ -452,6 +453,7 @@ export const migrationEntries = [
   [216, "NtpoclawTableNames", Migration0216],
   [217, "NtpoStoredNames", Migration0217],
   [218, "ResearchExperimentLog", Migration0218],
+  [219, "ResearchStudyReviews", Migration0219],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

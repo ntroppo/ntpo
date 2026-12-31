@@ -53,3 +53,20 @@ it("recovers truncated, missing and malformed fields", () => {
       rawFallback: expect.any(String),
     });
 });
+it("keeps a verdict, flags numbers it cannot trace and rejects one without a reason", () => {
+  const verdict = {
+    judgment: "inconsistent",
+    reason: "4 ms 대신 57 ms예요",
+    proposal: "다시 측정",
+  };
+  expect(verifyMasterAnalysis(bundle, { ...raw, verdict })).toMatchObject({
+    verdict: { ...verdict, unverifiedNumbers: ["57"] },
+  });
+  for (const bad of [
+    { ...verdict, reason: " " },
+    { ...verdict, judgment: "approved" },
+  ])
+    expect(verifyMasterAnalysis(bundle, { ...raw, verdict: bad })).toMatchObject({
+      interrupted: true,
+    });
+});

@@ -423,8 +423,6 @@ it.each(["ko", "en"] as const)(
       await vi.waitFor(() => expect(panel?.hasAttribute("hidden")).toBe(true));
       expect(permissions.elements()).toHaveLength(0);
       await expect.element(details).toHaveFocus();
-      await act(() => button(ko ? "연결 설정" : "Connection settings").click());
-      expect(hostInput().value).toBe(alias);
       expect(state.connectSshEnvironment).not.toHaveBeenCalled();
       expect(readTmux).not.toHaveBeenCalled();
     } finally {

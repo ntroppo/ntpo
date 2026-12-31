@@ -1789,13 +1789,7 @@ export function ConnectionEnvironmentsSection({
           configuredSshAliases(unsavedDiscoveredSshHosts, listedEnvironments, pendingSshAdds)
             .filter((alias) => registeredAliases.includes(alias))
             .map((alias) => (
-              <ConfiguredSshHost
-                key={alias}
-                alias={alias}
-                ko={sshKo}
-                onAddSsh={openSsh}
-                inConnectionList
-              />
+              <ConfiguredSshHost key={alias} alias={alias} ko={sshKo} inConnectionList />
             ))}
         {ownsSshConfig && desktopBridge?.readTmux && <AutoConnectSshSetting />}
         {hasCloudPublicConfig() && (

@@ -48,6 +48,7 @@ vi.mock(import("./AgentWorkspaceTerminalSettings"), () => ({
 
 import { useUpdateScopedSettings } from "./useScopedSettings";
 import { AgentToolsSettings } from "./AgentToolsSettings";
+import { BuiltInSkillSettings } from "./BuiltInSkillSettings";
 
 function SettingsWrites() {
   const save = useUpdateScopedSettings();
@@ -199,6 +200,7 @@ it("serializes built-in skill changes with other project settings", async () => 
     <>
       <FirstSettingsWrite />
       <AgentToolsSettings />
+      <BuiltInSkillSettings />
     </>,
   );
   await userEvent.click(screen.getByRole("button", { name: "Save first" }));

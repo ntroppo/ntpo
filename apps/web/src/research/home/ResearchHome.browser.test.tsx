@@ -124,9 +124,9 @@ it("lists pending results separately from plan approvals and running work withou
   state.read.mockImplementation(async () => ({ ok: false, failure: { kind: "unavailable" } }));
   await screen.getByRole("button", { name: "홈 메뉴" }).click();
   await page.getByRole("menuitem", { name: "새로고침" }).click();
-  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await expect.element(screen.getByText(/다시 시도해요 \(1\/4\)/)).toBeVisible();
   await expect.element(attention).not.toBeInTheDocument();
-  expect(screen.getByRole("alert").element().textContent).toContain("마지막 전체 확인");
+  await expect.element(screen.getByText(/마지막 전체 확인/)).toBeVisible();
 });
 it("shows the current destination, cancels with Escape and supports keyboard selection", async () => {
   using _locale = researchLocaleScope("ko");
@@ -179,7 +179,7 @@ it("keeps a normal draft verbatim and adds guidance only on explicit request", a
   const store = useComposerDraftStore.getState();
   const previousPanels = useRightPanelStore.getState();
   const prompt = () => store.getComposerDraft(id)?.prompt;
-  await screen.getByRole("button", { name: "일반 작업", exact: true }).click();
+  await screen.getByRole("button", { name: "연구 설계", exact: true }).click();
   const create = screen.getByRole("button", { name: "보내기" });
   expect(create.element().textContent?.trim()).toBe("");
   try {
@@ -189,7 +189,6 @@ it("keeps a normal draft verbatim and adds guidance only on explicit request", a
     expect(registry.get(draft).question).toBe("");
     store.clearComposerContent(id);
     await screen.getByRole("textbox").fill("응답 속도가 달라지는 이유");
-    await screen.getByRole("button", { name: "연구 설계", exact: true }).click();
     expect(screen.getByRole("button", { name: "직접 연구 설계" }).query()).toBeNull();
     state.interviewStep
       .mockResolvedValueOnce({ ok: true, value: questionReply })
@@ -283,7 +282,7 @@ it("stays on Home when a project could not be checked", async () => {
   state.read.mockReset().mockResolvedValue({ ok: false, failure: { kind: "unavailable" } });
   using app = launch();
   await using screen = await render(<RouterProvider router={app.router} />, { router: false }); // Mount the actual home route.
-  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await expect.element(screen.getByText(/뒤에 다시 시도해요/)).toBeVisible();
   expect(app.router.state.location.pathname).toBe("/");
 });
 
@@ -627,7 +626,6 @@ it("keeps the research mode when switching to a project with no saved question",
       <ResearchHome onDefaultChat={() => {}} />
     </RegistryContext.Provider>,
   );
-  await screen.getByRole("button", { name: "연구 설계", exact: true }).click();
   await screen.getByRole("button", { name: /^프로젝트, / }).click();
   await page.getByRole("menuitemradio", { name: "분류 정확도" }).click();
   await expect.element(screen.getByRole("textbox", { name: "무엇이 궁금하세요?" })).toBeVisible();

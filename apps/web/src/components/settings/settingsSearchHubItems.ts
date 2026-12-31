@@ -9,12 +9,6 @@ export const HUB_SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["hub ntpoclaw home fleet parity remote link", "main machine phone pairs server"],
   },
   {
-    id: "hub-pen-machines",
-    title: msg("List Pen machines as hub devices"),
-    to: "/settings/hub",
-    searchTerms: ["pen mesh members machines hub devices automatic phone"],
-  },
-  {
     id: "hub-cloud-holder",
     title: msg("Cloud runs"),
     to: "/settings/hub",
@@ -37,18 +31,6 @@ export const HUB_SETTINGS_SEARCH_ITEMS = [
     title: msg("Relay traffic warning"),
     to: "/settings/hub",
     searchTerms: ["pen relay traffic bytes gigabytes warning threshold child link route"],
-  },
-  {
-    id: "hub-permission-profiles",
-    title: msg("Permission profiles"),
-    to: "/settings/hub",
-    searchTerms: ["ntpoclaw permission profiles supervisor agents capabilities limits"],
-  },
-  {
-    id: "hub-default-profile",
-    title: msg("Default profile"),
-    to: "/settings/hub",
-    searchTerms: ["ntpoclaw default permission profile worker manager owner observer"],
   },
   {
     id: "hub-devices",

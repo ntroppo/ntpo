@@ -201,6 +201,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    * servers: clients then fall back to `devDisciplineSkill` for ntpo-discipline and offer no other.
    */
   builtInSkills: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Serves `skills.globalInspect`, `globalInstall` and `globalOrigins`. */
+  skillInstall: Schema.optionalKey(Schema.Boolean),
   threadSnooze: Schema.optionalKey(Schema.Boolean),
   /** Server understands thread.promote. Same version-skew contract as threadSettlement. */
   threadPromotion: Schema.optionalKey(Schema.Boolean),

@@ -35,6 +35,7 @@ import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
 
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
+import * as ProcessRunner from "./processRunner.ts";
 import * as ScratchThreadPromotion from "./project/ScratchThreadPromotion.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
@@ -88,6 +89,7 @@ const serveGitRpc = Effect.fn("test.serveGitRpc")(function* (
             Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
               namedProjectsRoot: "/unused",
             }),
+            Layer.mock(ProcessRunner.ProcessRunner)({}),
             Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
             layerConfigEnvironment,
             Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),

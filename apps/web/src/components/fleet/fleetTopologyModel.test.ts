@@ -143,13 +143,13 @@ it("names each phase in Korean and English", () => {
   expect(phases.map((phase) => fleetWorkPhaseLabel(phase, true))).toEqual([
     "답변 대기",
     "실험 중",
-    "개선 중",
+    "작업 중",
     "결과 보고",
   ]);
   expect(phases.map((phase) => fleetWorkPhaseLabel(phase, false))).toEqual([
     "Waiting",
     "Experiment",
-    "Iterating",
+    "Working",
     "Reporting",
   ]);
 });

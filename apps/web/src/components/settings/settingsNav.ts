@@ -14,6 +14,8 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     label: msg("Agents"),
     paths: [
       "/settings/models",
+      "/settings/visualization",
+      "/settings/skills",
       "/settings/providers",
       "/settings/memory",
       "/settings/scheduled-tasks",
@@ -92,7 +94,10 @@ export const SETTINGS_PAGE_LEADS: Readonly<Partial<Record<SettingsPath, Settings
   },
   "/settings/memory": { text: msg("What agents remember across threads, and who can read it.") },
   "/settings/integrations": {
-    text: msg("Manage links and tools available to agents."),
+    text: msg("Choose the external tools and ntpo tools agents can use."),
+  },
+  "/settings/skills": {
+    text: msg("Instructions agents follow for one kind of work, such as summarizing papers."),
   },
   "/settings/source-control": {
     text: msg(

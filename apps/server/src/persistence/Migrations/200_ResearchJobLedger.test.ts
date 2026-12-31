@@ -42,6 +42,7 @@ it.effect(
           [216, "NtpoclawTableNames"],
           [217, "NtpoStoredNames"],
           [218, "ResearchExperimentLog"],
+          [219, "ResearchStudyReviews"],
         ]);
         assert.deepStrictEqual(yield* sql`SELECT * FROM research_reports`, [
           { report_id: "prior", project_id: "project", created_at: "2026-12-05" },
@@ -88,6 +89,7 @@ it.effect(
             [216, "NtpoclawTableNames"],
             [217, "NtpoStoredNames"],
             [218, "ResearchExperimentLog"],
+            [219, "ResearchStudyReviews"],
           ],
         );
         assert.deepStrictEqual(

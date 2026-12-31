@@ -48,6 +48,8 @@ export const researchRpc = {
   gateOverrideConfirm: command(RESEARCH_WS_METHODS.gateOverrideConfirm),
   studyConfigure: command(RESEARCH_WS_METHODS.studyConfigure),
   studyEntryAdd: command(RESEARCH_WS_METHODS.studyEntryAdd),
+  studyReviewStart: command(RESEARCH_WS_METHODS.studyReviewStart),
+  studyAutoReviewSet: command(RESEARCH_WS_METHODS.studyAutoReviewSet),
   masterModels: command(RESEARCH_WS_METHODS.masterModels),
   masterReview: command(RESEARCH_WS_METHODS.masterReview),
   independentReviewRun: command(RESEARCH_WS_METHODS.independentReviewRun),
