@@ -8,18 +8,18 @@ Run `node scripts/agent-surface/inventory.ts` for the JSON inventory, including 
 
 ## Snapshot
 
-| Measure                                                | Value            |
-| ------------------------------------------------------ | ---------------- |
-| Discoverable MCP tools mounted on /mcp                 | 253              |
-| Toolkits                                               | 29               |
-| Mutating tools, by enforced handler access             | 150              |
-| Mutating tools that accept clientRequestId             | 70               |
-| Mutating tools whose clientRequestId ntpo deduplicates | 67               |
-| Input parameters with a description                    | 582 of 992 (59%) |
-| Tools with a worked example                            | 76 of 253        |
-| CLI commands, listed / unlisted                        | 58 / 23          |
-| CLI commands with usage examples                       | 0 of 81          |
-| Listed CLI leaf commands with --json                   | 12 of 45         |
+| Measure                                                | Value             |
+| ------------------------------------------------------ | ----------------- |
+| Discoverable MCP tools mounted on /mcp                 | 253               |
+| Toolkits                                               | 29                |
+| Mutating tools, by enforced handler access             | 150               |
+| Mutating tools that accept clientRequestId             | 70                |
+| Mutating tools whose clientRequestId ntpo deduplicates | 67                |
+| Input parameters with a description                    | 586 of 1003 (58%) |
+| Tools with a worked example                            | 76 of 253         |
+| CLI commands, listed / unlisted                        | 58 / 23           |
+| CLI commands with usage examples                       | 0 of 81           |
+| Listed CLI leaf commands with --json                   | 12 of 45          |
 
 | Toolkit                | Tools | Mutating | clientRequestId | Paginated | failureMode   | Error tags | Source                                                     |
 | ---------------------- | ----- | -------- | --------------- | --------- | ------------- | ---------- | ---------------------------------------------------------- |
@@ -27,7 +27,7 @@ Run `node scripts/agent-surface/inventory.ts` for the JSON inventory, including 
 | `orchestrator`         | 32    | 23       | 11              | 3         | return        | 1          | apps/server/src/mcp/toolkits/orchestrator/tools.ts         |
 | `device`               | 4     | 2        | 1               | 0         | error         | 8          | apps/server/src/mcp/toolkits/device/tools.ts               |
 | `html`                 | 3     | 1        | 1               | 1         | error, return | 1          | apps/server/src/mcp/toolkits/html/tools.ts                 |
-| `pullRequests`         | 29    | 19       | 13              | 3         | error         | 23         | apps/server/src/mcp/toolkits/pullRequests/tools.ts         |
+| `pullRequests`         | 29    | 19       | 13              | 4         | error         | 23         | apps/server/src/mcp/toolkits/pullRequests/tools.ts         |
 | `memory`               | 12    | 4        | 0               | 5         | return        | 1          | apps/server/src/mcp/toolkits/memory/tools.ts               |
 | `memoryAdministration` | 7     | 4        | 0               | 0         | return        | 1          | apps/server/src/mcp/toolkits/memoryAdministration/tools.ts |
 | `attachment`           | 4     | 3        | 2               | 0         | return        | 1          | apps/server/src/mcp/toolkits/attachment/tools.ts           |
@@ -50,7 +50,7 @@ Run `node scripts/agent-surface/inventory.ts` for the JSON inventory, including 
 | `research`             | 1     | 0        | 0               | 1         | return        | 1          | apps/server/src/mcp/toolkits/research/tools.ts             |
 | `worktree`             | 10    | 4        | 1               | 1         | return        | 2          | apps/server/src/mcp/toolkits/worktree/tools.ts             |
 | `terminal`             | 7     | 5        | 5               | 1         | return        | 1          | apps/server/src/mcp/toolkits/terminal/tools.ts             |
-| `threadDiff`           | 2     | 0        | 0               | 0         | return        | 1          | apps/server/src/mcp/toolkits/threadDiff/tools.ts           |
+| `threadDiff`           | 2     | 0        | 0               | 2         | return        | 1          | apps/server/src/mcp/toolkits/threadDiff/tools.ts           |
 | `workspace`            | 4     | 1        | 1               | 3         | return        | 1          | apps/server/src/mcp/toolkits/workspace/tools.ts            |
 
 ## Naming
@@ -166,13 +166,13 @@ One intent is spelled several ways (tool counts in parentheses):
 - **Two failure modes.** Tools split 212 `return` and 41 `error`. Both reach the client as `isError` with JSON in a text block and no `structuredContent` (apps/server/src/mcp/toolkits/core.test.ts `declaredFailure`), so an agent parses text to branch on an error.
 - **6 error families.** 214 tools fail with `OrchestratorMcpFailure`; 4 tools fail with 8 tagged errors; 29 tools fail with 23 tagged errors; 3 tools fail with `OperationError`; 1 tools fail with `OrchestratorMcpFailure` or `SshThreadHandoffFailure`; 2 tools fail with `OrchestratorMcpFailure` or `WorktreeMcpFailure`. Only `OrchestratorMcpFailure` carries a machine `code` (packages/contracts/src/orchestratorMcpFailure.ts `OrchestratorMcpFailureCode`). Preview, device, worktree, and pull request failures are told apart by `_tag` alone, and every preview tool advertises all of its toolkit's tags whether or not it can raise them.
 - **Idempotency.** 75 tools accept `clientRequestId`: `channel_bot_home_claim`, `channel_ingest`, `channel_task_answer`, `channel_task_follow_up`, `channel_task_stop`, `create_threads`, `delegate_task`, `device_open`, `html_render`, `ntpo_attachment_prepare_upload`, and 65 more. The other 80 mutating tools have no retry key, including the destructive `delete_scheduled_task`, `device_close`, `memory_forget`, `memory_hub_disable`, `memory_revert_resolution`, `ntpo_attachment_discard`, `ntpo_call`, `ntpo_cloud_agent_run_forget`, `ntpo_connection_remove`, `ntpo_decision_answer`, and 24 more.
-- **Pagination.** 15 tools use `cursor/nextCursor` (`channel_task_export`, `channel_task_list`, `list_thread_pull_requests`, `ntpo_cloud_agent_run_list`, and 11 more); 15 tools use `limit only` (`memory_history`, `memory_list`, `memory_read_source`, `memory_recall`, and 11 more); 1 tool uses `afterSequence/hasMore` (`ntpo_origin_report_wait`); 1 tool uses `limit/hasMore` (`ntpo_thread_read`). List tools with no page control: `device_list`, `list_scheduled_tasks`, `ntpo_attachment_pending_list`, `ntpo_channel_bot_list`, `ntpo_cloud_machine_list`, `ntpo_connection_list`, `ntpo_host_link_list`, `ntpo_note_list`, `ntpo_pending_request_list`, `ntpo_provider_addable_list`, `ntpo_schedule_delivery_list`, `ntpo_ssh_host_list`, and 2 more.
+- **Pagination.** 15 tools use `cursor/nextCursor` (`channel_task_export`, `channel_task_list`, `list_thread_pull_requests`, `ntpo_cloud_agent_run_list`, and 11 more); 18 tools use `limit only` (`memory_history`, `memory_list`, `memory_read_source`, `memory_recall`, and 14 more); 1 tool uses `afterSequence/hasMore` (`ntpo_origin_report_wait`); 1 tool uses `limit/hasMore` (`ntpo_thread_read`). List tools with no page control: `device_list`, `list_scheduled_tasks`, `ntpo_attachment_pending_list`, `ntpo_channel_bot_list`, `ntpo_cloud_machine_list`, `ntpo_connection_list`, `ntpo_host_link_list`, `ntpo_note_list`, `ntpo_pending_request_list`, `ntpo_provider_addable_list`, `ntpo_schedule_delivery_list`, `ntpo_ssh_host_list`, and 2 more.
 - **Hints that disagree with enforcement.** The handler's `McpToolAccess` declaration is what the server enforces; the MCP `readOnlyHint` is what clients see. They disagree for no tools. Reads declared `actsAsCaller` without a read-only hint: `task_status`.
 - **Image results.** `device_screenshot`, `html_preview` are registered directly to return image content (apps/server/src/mcp/McpHttpServer.ts `imageToolRegistration`).
 
 ## Descriptions and examples
 
-Only 59% of input parameters carry a description. 80 tools describe none of their parameters, for example `channel_ingest`, `channel_input_get`, `channel_task_answer`, `channel_task_export`, `channel_task_follow_up`, `channel_task_get`, `channel_task_list`, `channel_task_move`, `channel_task_stop`, `delete_scheduled_task`, and 70 more. Optional fields state no default, so an agent learns defaults only from prose.
+Only 58% of input parameters carry a description. 80 tools describe none of their parameters, for example `channel_ingest`, `channel_input_get`, `channel_task_answer`, `channel_task_export`, `channel_task_follow_up`, `channel_task_get`, `channel_task_list`, `channel_task_move`, `channel_task_stop`, `delete_scheduled_task`, and 70 more. Optional fields state no default, so an agent learns defaults only from prose.
 
 76 of 253 tools show a worked call, in their description or as examples `ntpo_describe` serves (69 tools). 154 tools have no `Tool.Title`. Description length is uneven; the longest are:
 
@@ -254,7 +254,7 @@ The server's `/llms.txt` lists public registry paths with their summaries. `ntpo
 1. **One error envelope with a machine code and a next action.** 6 error families and two failure modes (212 `return`, 41 `error`) all arrive as JSON inside text. Return `structuredContent` shaped like `{code, message, retryable, field?, next?}` from every tool so an agent branches on data.
 2. **A single human handoff primitive.** Secrets, approvals, mode escalation, capability grants, and sign-in each surface differently (see "Where a human is required"). One handoff result with an id, what the user must do and where, plus one wait call, lets any agent pause and resume instead of failing.
 3. **Complete the on-demand tool reference.** 119 tools appear in no doc or prompt. `/llms.txt` filters its public index for the calling credential, and `ntpo_describe` already serves schemas from the registered tools and examples for 69 of them. Add examples to the rest, and related paths, there without committed reference pages (decision D14 in agent-surface.md).
-4. **Describe every parameter.** 410 of 992 parameters have no description, and 80 tools describe none. Extend the catalog test at apps/server/src/mcp/toolkits/agentSurface/discovery.test.ts `describes every argument of the paths ntpo_call lists`, which fails on an undescribed argument of a path with examples, to every tool.
+4. **Describe every parameter.** 417 of 1003 parameters have no description, and 80 tools describe none. Extend the catalog test at apps/server/src/mcp/toolkits/agentSurface/discovery.test.ts `describes every argument of the paths ntpo_call lists`, which fails on an undescribed argument of a path with examples, to every tool.
 5. **Retry keys on every mutating tool.** 80 mutating tools take no `clientRequestId`, so a dropped response leaves an agent unable to retry safely. Start with destructive tools and thread launch.
 6. **Derive hints from enforcement.** Compute `readOnlyHint` from the handler's `McpToolAccess` declaration instead of annotating it separately. 1 tools disagree or under-declare today, which misleads clients that auto-approve reads.
 7. **Ship `ntpo` on PATH with the app.** Agents outside ntpo need a stable entry point. Put the launcher on PATH by default with a clear opt-out, and make `ntpo --version` the first-run check.

@@ -1,9 +1,52 @@
-import { SourceControlProviderKind } from "@ntpo/contracts";
-import { describe, expect, it } from "@effect/vitest";
+import {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  SourceControlProviderKind,
+} from "@ntpo/contracts";
+import { assert, describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
-import { PROJECT_ID, makeHarness } from "./handlers.testkit.ts";
+import { OrchestratorV2 } from "../../../orchestration-v2/Orchestrator.ts";
+import { PullRequestSyncReactor } from "../../../orchestration-v2/PullRequestSyncReactor.ts";
+import { ProjectService } from "../../../project/ProjectService.ts";
+import { PullRequestReviewGuideService } from "../../../pullRequest/PullRequestReviewGuideService.ts";
+import { PullRequestService } from "../../../pullRequest/PullRequestService.ts";
+import { PullRequestWatchService } from "../../../pullRequest/PullRequestWatchService.ts";
+import { McpInvocationContext } from "../../McpInvocationContext.ts";
+import { HandlersLayer } from "../../McpToolAccess.ts";
+import { liveThreadsLayer } from "../../McpToolAccess.testkit.ts";
+import { SkipMcpResponseCap } from "../../mcpResponseCap.ts";
+import { layer } from "./handlers.ts";
+import { PullRequestsToolkit } from "./tools.ts";
+import { PROJECT_ID, THREAD_ID, makeHarness, makeProject } from "./handlers.testkit.ts";
 import { bytesOf, READ_BUDGET_BYTES } from "./readBudget.ts";
+
+const entry = (number: number) => ({
+  provider: SourceControlProviderKind.make("github"),
+  host: "github.com",
+  projectId: PROJECT_ID,
+  projectTitle: "Project",
+  repository: "sample-tools/ntpo",
+  number,
+  title: `PR ${number}`,
+  url: `https://github.com/sample-tools/ntpo/pull/${number}`,
+  author: null,
+  headBranch: "feature",
+  baseBranch: "main",
+  state: "open" as const,
+  isDraft: false,
+  mergeability: "mergeable" as const,
+  additions: 0,
+  deletions: 0,
+  createdAt: "2026-10-01T00:00:00.000Z",
+  updatedAt: "2026-10-01T00:00:00.000Z",
+  viewerReviewRequested: false,
+  labels: [],
+});
 
 describe("pull request reads within the budget", () => {
   it.effect(
@@ -21,28 +64,6 @@ describe("pull request reads within the budget", () => {
           url: null,
           path: null,
           reviewState: null,
-        });
-        const entry = (number: number) => ({
-          provider: SourceControlProviderKind.make("github"),
-          host: "github.com",
-          projectId: PROJECT_ID,
-          projectTitle: "Project",
-          repository: "sample-tools/ntpo",
-          number,
-          title: `PR ${number}`,
-          url: `https://github.com/sample-tools/ntpo/pull/${number}`,
-          author: null,
-          headBranch: "feature",
-          baseBranch: "main",
-          state: "open" as const,
-          isDraft: false,
-          mergeability: "mergeable" as const,
-          additions: 0,
-          deletions: 0,
-          createdAt: "2026-10-01T00:00:00.000Z",
-          updatedAt: "2026-10-01T00:00:00.000Z",
-          viewerReviewRequested: false,
-          labels: [],
         });
         const harness = yield* makeHarness({
           service: {
@@ -151,7 +172,7 @@ describe("pull request reads within the budget", () => {
           .call("ntpo_pull_request_search", { state: "open", query: "many" })
           .pipe(Effect.flip);
         expect(many._tag).toBe("PullRequestReadTooLargeError");
-      }),
+      }).pipe(Effect.provideService(SkipMcpResponseCap, true)),
   );
 });
 
@@ -201,7 +222,7 @@ describe("GitLab overview threads in the activity read", () => {
       const full = yield* harness.call("ntpo_pull_request_activity", target);
       expect(full.activity.overviewThreads).toHaveLength(0);
       expect(full.overviewThreadsOmitted).toBe(1);
-    }),
+    }).pipe(Effect.provideService(SkipMcpResponseCap, true)),
   );
 
   it.effect(
@@ -252,6 +273,189 @@ describe("GitLab overview threads in the activity read", () => {
         const plain = yield* harness.call("ntpo_pull_request_activity", target);
         expect(plain.activity).not.toHaveProperty("overviewThreads");
         expect(plain).not.toHaveProperty("overviewThreadsOmitted");
-      }),
+      }).pipe(Effect.provideService(SkipMcpResponseCap, true)),
   );
 });
+
+const fileInput = {
+  url: "https://github.com/sample-tools/ntpo/pull/12",
+  changeType: "change" as const,
+  oldPath: "a.ts",
+  newPath: "a.ts",
+};
+
+it.effect("pages each selected side by raw UTF-8 bytes and splits a shared limit fairly", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness({
+      service: {
+        diffFileContents: () => Effect.succeed({ oldContents: "abcde", newContents: "é\n🙂z" }),
+      },
+    });
+    const both = yield* harness.call("ntpo_pull_request_file", { ...fileInput, maxBytes: 6 });
+    expect(both).toMatchObject({
+      oldContents: "abc",
+      oldTotalBytes: 5,
+      oldNextOffset: 3,
+      newContents: "é\n",
+      newTotalBytes: 8,
+      newNextOffset: 3,
+    });
+    const old = yield* harness.call("ntpo_pull_request_file", {
+      ...fileInput,
+      side: "old",
+      offset: both.oldNextOffset!,
+      maxBytes: 2,
+    });
+    expect(old).toMatchObject({ oldContents: "de", newContents: "", oldTruncated: false });
+    expect(old.oldNextOffset).toBeUndefined();
+    const next = yield* harness.call("ntpo_pull_request_file", {
+      ...fileInput,
+      side: "new",
+      offset: both.newNextOffset!,
+      maxBytes: 4,
+    });
+    expect(next).toMatchObject({ oldContents: "", newContents: "🙂", newNextOffset: 7 });
+    const last = yield* harness.call("ntpo_pull_request_file", {
+      ...fileInput,
+      side: "new",
+      offset: next.newNextOffset!,
+      maxBytes: 1,
+    });
+    expect(both.newContents + next.newContents + last.newContents).toBe("é\n🙂z");
+    expect(last.newNextOffset).toBeUndefined();
+    const middle = yield* harness.call("ntpo_pull_request_file", {
+      ...fileInput,
+      side: "new",
+      offset: 4,
+      maxBytes: 4,
+    });
+    expect(middle.newContents).toBe("🙂");
+    const tooSmall = yield* harness
+      .call("ntpo_pull_request_file", {
+        ...fileInput,
+        side: "new",
+        offset: 3,
+        maxBytes: 1,
+      })
+      .pipe(Effect.flip);
+    expect(tooSmall._tag).toBe("PullRequestReadTooLargeError");
+  }),
+);
+
+it.effect.each([
+  ["antigravity", 8192],
+  ["codex", 32768],
+] as const)(
+  "keeps escaped PR reads within the %s cap and refuses oversized search pages intact",
+  ([driver, cap]) =>
+    Effect.gen(function* () {
+      const big = '\n"'.repeat(50000);
+      const comments = Array.from({ length: 60 }, (_, i) => ({
+        id: String(i),
+        author: null,
+        body: big.slice(0, 400),
+        createdAt: "2026-10-01T00:00:00.000Z",
+        url: null,
+        path: null,
+        reviewState: null,
+        kind: "issue-comment" as const,
+      }));
+      const services = Layer.mergeAll(
+        liveThreadsLayer,
+        Layer.mock(OrchestratorV2)({ getThreadShell: () => Effect.succeed(null) }),
+        Layer.mock(ProjectService)({ listShells: () => Effect.succeed([makeProject()]) }),
+        Layer.mock(PullRequestReviewGuideService)({}),
+        Layer.mock(PullRequestSyncReactor)({}),
+        Layer.mock(PullRequestWatchService)({}),
+        Layer.succeed(
+          SecureRandom.SecureRandom,
+          SecureRandom.make((size) => new Uint8Array(size)),
+        ),
+        Layer.mock(PullRequestService)({
+          diffFileContents: () => Effect.succeed({ oldContents: big, newContents: big }),
+          activity: () =>
+            Effect.succeed({
+              comments,
+              commentCount: comments.length,
+              commentsTruncated: false,
+              reviewThreads: [],
+              commits: [],
+            }),
+          threadComments: () => Effect.succeed({ comments, nextCursor: "next" }),
+          list: ({ limit }) =>
+            Effect.succeed({
+              viewers: {},
+              providers: [],
+              entries: Array.from({ length: limit ?? 1 }, (_, i) => ({
+                ...entry(i + 1),
+                title: big,
+              })),
+              errors: [],
+              truncated: true,
+              nextCursors: { repo: "next" },
+            }),
+        }),
+        Layer.succeed(McpInvocationContext, {
+          environmentId: EnvironmentId.make("environment"),
+          requestNamespace: "session",
+          thread: {
+            threadId: THREAD_ID,
+            providerSessionId: "session",
+            providerInstanceId: ProviderInstanceId.make(driver),
+            providerDriver: ProviderDriverKind.make(driver),
+          },
+          client: undefined,
+          capabilities: new Set(["pull-requests"] as const),
+          issuedAt: 1,
+        }),
+      );
+      const toolkit = yield* PullRequestsToolkit.pipe(
+        Effect.provide(HandlersLayer.layer(layer).pipe(Layer.provide(services))),
+      );
+      const call = <Name extends keyof typeof PullRequestsToolkit.tools>(
+        name: Name,
+        params: Parameters<typeof toolkit.handle<Name>>[1],
+      ) =>
+        toolkit.handle(name, params).pipe(
+          Stream.unwrap,
+          Stream.runCollect,
+          Effect.map((items) => items.at(-1)!.result),
+          Effect.provide(services),
+        );
+      const target = { url: fileInput.url };
+      const file = yield* call("ntpo_pull_request_file", {
+        ...fileInput,
+        side: "both",
+        maxBytes: 500000,
+      });
+      const activity = yield* call("ntpo_pull_request_activity", target);
+      const review = yield* call("ntpo_pull_request_review_thread", {
+        ...target,
+        threadId: "review",
+        cursor: "start",
+      });
+      const search = yield* call("ntpo_pull_request_search", { state: "open", limit: 2 });
+      for (const value of [file, activity, review, search]) {
+        expect(bytesOf({ status: "ok", value })).toBeLessThanOrEqual(cap);
+      }
+      assert("oldContents" in file);
+      assert("commentsOmitted" in activity);
+      assert("commentsOmitted" in review);
+      assert("entries" in search);
+      expect(file.oldContents.length).toBeGreaterThan(cap / 6);
+      expect(file.newContents.length).toBeGreaterThan(cap / 6);
+      expect(activity.commentsOmitted).toBeGreaterThan(0);
+      expect(review.commentsOmitted).toBeGreaterThan(0);
+      expect(search.entries).toHaveLength(2);
+      const refused = yield* call("ntpo_pull_request_search", {
+        state: "open",
+        limit: driver === "antigravity" ? 10 : 40,
+      }).pipe(Effect.flip);
+      expect(refused._tag).toBe("PullRequestReadTooLargeError");
+      const inner = yield* call("ntpo_pull_request_file", fileInput).pipe(
+        Effect.provideService(SkipMcpResponseCap, true),
+      );
+      expect(bytesOf(inner)).toBeGreaterThan(250 * 1024);
+      expect(bytesOf(inner)).toBeLessThanOrEqual(READ_BUDGET_BYTES);
+    }),
+);

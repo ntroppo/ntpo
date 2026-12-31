@@ -14,7 +14,9 @@ import * as Option from "effect/Option";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
-import { bytesOf, clipFields, clipText, fitItems, READ_BUDGET_BYTES } from "./readBudget.ts";
+import { SkipMcpResponseCap } from "../../mcpResponseCap.ts";
+import { textWindow } from "./diffSlice.ts";
+import { bytesOf, clipFields, effectiveReadBudget, fitItems } from "./readBudget.ts";
 import { makeWriteHandlers } from "./writeHandlers.ts";
 import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
 import {
@@ -168,7 +170,12 @@ const SEARCH_LIMIT = 10;
 // Measured in place of each omitted count, so the shell never grows after the lists are fitted.
 const WIDEST_COUNT = 999_999_999;
 const TARGET_TOO_LARGE =
-  "This pull request target is too long to answer within 256 KiB. Pass a URL without its query, or repository and number.";
+  "This pull request target is too long for the response budget. Pass a URL without its query, or repository and number.";
+
+const readBudget = Effect.gen(function* () {
+  const { thread } = yield* McpInvocationContext.McpInvocationContext;
+  return effectiveReadBudget(thread?.providerDriver, yield* SkipMcpResponseCap);
+});
 
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
@@ -728,10 +735,11 @@ const make = Effect.gen(function* () {
           reviewersOmitted: WIDEST_COUNT,
           reactionsOmitted: WIDEST_COUNT,
         };
-        if (bytesOf(shell) > READ_BUDGET_BYTES)
+        const available = (yield* readBudget) - bytesOf(shell);
+        if (available < 0)
           return yield* new PullRequestReadTooLargeError({ detail: TARGET_TOO_LARGE });
         // Every list shares what the shell leaves, in this order; each says how many it left out.
-        let left = READ_BUDGET_BYTES - bytesOf(shell);
+        let left = available;
         const take = <A>(items: ReadonlyArray<A>) => {
           const fit = fitItems(items, left);
           left -= fit.used;
@@ -777,9 +785,10 @@ const make = Effect.gen(function* () {
           nextCursor: page.nextCursor,
           commentsOmitted: WIDEST_COUNT,
         };
-        if (bytesOf(shell) > READ_BUDGET_BYTES)
+        const available = (yield* readBudget) - bytesOf(shell);
+        if (available < 0)
           return yield* new PullRequestReadTooLargeError({ detail: TARGET_TOO_LARGE });
-        const comments = fitItems(page.comments, READ_BUDGET_BYTES - bytesOf(shell));
+        const comments = fitItems(page.comments, available);
         return {
           ...identityOf(target),
           comments: comments.kept,
@@ -789,7 +798,7 @@ const make = Effect.gen(function* () {
       }),
     ),
     ntpo_pull_request_file: McpToolAccess.reads(
-      ({ commit, changeType, oldPath, newPath, ...input }) =>
+      ({ commit, changeType, oldPath, newPath, side = "both", offset, maxBytes, ...input }) =>
         Effect.gen(function* () {
           const { target, ref } = yield* locateOne(input);
           const file = yield* pullRequests
@@ -801,14 +810,46 @@ const make = Effect.gen(function* () {
               newPath,
             })
             .pipe(Effect.mapError(readFailure));
-          const before = clipText(file.oldContents, READ_BUDGET_BYTES);
-          const after = clipText(file.newContents, READ_BUDGET_BYTES);
-          return {
+          const old = textWindow(side === "new" ? "" : file.oldContents, offset);
+          const current = textWindow(side === "old" ? "" : file.newContents, offset);
+          const info = {
             ...identityOf(target),
+            ...(side === "new" ? {} : { oldTotalBytes: old.totalBytes }),
+            ...(side === "old" ? {} : { newTotalBytes: current.totalBytes }),
+          };
+          const available =
+            (yield* readBudget) -
+            bytesOf({
+              ...info,
+              oldContents: "",
+              newContents: "",
+              oldTruncated: false,
+              newTruncated: false,
+              oldNextOffset: old.totalBytes,
+              newNextOffset: current.totalBytes,
+            });
+          if (available < 0)
+            return yield* new PullRequestReadTooLargeError({ detail: TARGET_TOO_LARGE });
+
+          // Each side can use the other's unused share of both raw and escaped bytes.
+          const limit = Math.min(maxBytes ?? available, available);
+          const split = side === "both" ? 2 : 1;
+          let before = old.read(Math.floor(limit / split), Math.floor(available / split));
+          const after = current.read(limit - before.bytes, available - before.jsonBytes);
+          if (side === "both" && before.truncated && !after.truncated)
+            before = old.read(limit - after.bytes, available - after.jsonBytes);
+          if ((before.truncated && before.bytes === 0) || (after.truncated && after.bytes === 0))
+            return yield* new PullRequestReadTooLargeError({
+              detail: "Increase maxBytes to fit a character on each selected side.",
+            });
+          return {
+            ...info,
             oldContents: before.text,
             newContents: after.text,
             oldTruncated: before.truncated,
             newTruncated: after.truncated,
+            ...(before.truncated ? { oldNextOffset: before.end } : {}),
+            ...(after.truncated ? { newNextOffset: after.end } : {}),
           };
         }),
     ),
@@ -828,10 +869,10 @@ const make = Effect.gen(function* () {
           truncated: result.truncated,
           nextCursors: result.nextCursors,
         };
-        if (fitItems([page], READ_BUDGET_BYTES).omitted > 0)
+        if (bytesOf(page) > (yield* readBudget))
           return yield* new PullRequestReadTooLargeError({
             detail:
-              "These search results exceed 256 KiB. Narrow with projectId, query or filters, or lower limit.",
+              "These search results exceed the response budget. Narrow with projectId, query or filters, or lower limit.",
           });
         return page;
       }),

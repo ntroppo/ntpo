@@ -9,6 +9,7 @@ import { agentSurfaceAnnotations } from "../../agentSurface.ts";
 import {
   McpCapabilityUnavailableError,
   OrchestratorMcpFailure,
+  NonNegativeInt,
   PositiveInt,
   PullRequestActivity,
   PullRequestChecks,
@@ -506,6 +507,13 @@ const PullRequestFileTool = Tool.make(agentSurfaceRegistry["pull_request.file"].
     changeType: PullRequestDiffFileContentsInput.fields.changeType,
     oldPath: TrimmedNonEmptyString,
     newPath: TrimmedNonEmptyString,
+    side: Schema.optionalKey(Schema.Literals(["old", "new", "both"])),
+    offset: Schema.optionalKey(
+      NonNegativeInt.annotate({ description: "UTF-8 byte offset per side." }),
+    ),
+    maxBytes: Schema.optionalKey(
+      PositiveInt.annotate({ description: "Shared across selected sides." }),
+    ),
   }),
   success: Schema.Struct({
     ...PullRequestIdentity,
@@ -513,6 +521,10 @@ const PullRequestFileTool = Tool.make(agentSurfaceRegistry["pull_request.file"].
     newContents: Schema.String,
     oldTruncated: Schema.Boolean,
     newTruncated: Schema.Boolean,
+    oldTotalBytes: Schema.optionalKey(NonNegativeInt),
+    newTotalBytes: Schema.optionalKey(NonNegativeInt),
+    oldNextOffset: Schema.optionalKey(NonNegativeInt),
+    newNextOffset: Schema.optionalKey(NonNegativeInt),
   }),
   failure: PullRequestToolError,
   dependencies: readDependencies,

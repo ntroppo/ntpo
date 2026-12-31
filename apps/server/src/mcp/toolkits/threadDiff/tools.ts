@@ -2,7 +2,7 @@ import {
   NonNegativeInt,
   OrchestrationGetFullThreadDiffInput,
   OrchestratorMcpFailure,
-  ThreadId,
+  PositiveInt,
 } from "@ntpo/contracts";
 import { agentSurfaceRegistry } from "@ntpo/contracts/agentSurface";
 import * as Schema from "effect/Schema";
@@ -12,13 +12,35 @@ import { agentSurfaceAnnotations } from "../../agentSurface.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as ThreadDiffMcpService from "../../ThreadDiffMcpService.ts";
 
+const diffParameters = {
+  ...OrchestrationGetFullThreadDiffInput.fields,
+  summaryOnly: Schema.optionalKey(Schema.Boolean),
+  path: Schema.optionalKey(Schema.NonEmptyString),
+  offset: Schema.optionalKey(
+    NonNegativeInt.annotate({ description: "UTF-8 byte offset after path filtering." }),
+  ),
+  maxBytes: Schema.optionalKey(PositiveInt),
+};
+
 const ThreadDiffResult = Schema.Struct({
   threadId: Schema.String,
   fromTurnCount: Schema.Int,
   toTurnCount: Schema.Int,
   diff: Schema.String,
+  files: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        path: Schema.String,
+        additions: NonNegativeInt,
+        deletions: NonNegativeInt,
+        bytes: NonNegativeInt,
+      }),
+    ),
+  ),
+  totalBytes: Schema.optionalKey(NonNegativeInt),
+  nextOffset: Schema.optionalKey(NonNegativeInt),
   truncated: Schema.Boolean.annotate({
-    description: "True when diff was cut at 256 KiB; read a narrower turn range for the rest.",
+    description: "More beyond the byte budget. Use offset=nextOffset, summaryOnly or path.",
   }),
 });
 const threadDiffDependencies = [
@@ -31,10 +53,8 @@ const ThreadTurnDiffTool = Tool.make(agentSurfaceRegistry["thread.turn_diff"].na
   // The contract's range check names its schema, which MCP inputs cannot take as their root;
   // ThreadDiffMcpService checks the range instead.
   parameters: Schema.Struct({
-    threadId: ThreadId,
+    ...diffParameters,
     fromTurnCount: NonNegativeInt,
-    toTurnCount: NonNegativeInt,
-    ignoreWhitespace: Schema.optionalKey(Schema.Boolean),
   }),
   success: ThreadDiffResult,
   failure: OrchestratorMcpFailure,
@@ -44,7 +64,7 @@ const ThreadTurnDiffTool = Tool.make(agentSurfaceRegistry["thread.turn_diff"].na
 
 const ThreadFullDiffTool = Tool.make(agentSurfaceRegistry["thread.diff"].name, {
   description: agentSurfaceRegistry["thread.diff"].description,
-  parameters: OrchestrationGetFullThreadDiffInput,
+  parameters: Schema.Struct(diffParameters),
   success: ThreadDiffResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",

@@ -1,5 +1,18 @@
+import { responseCapForDriver } from "../../mcpResponseCap.ts";
+
 /** The most UTF-8 bytes one pull request read returns, so a long thread cannot flood a turn. */
 export const READ_BUDGET_BYTES = 256 * 1024;
+// Leave room for ntpo_call's success envelope and metadata.
+const ENVELOPE_OVERHEAD_BYTES = 512;
+
+export const effectiveReadBudget = (providerDriver: string | undefined, skipCap: boolean) =>
+  skipCap
+    ? READ_BUDGET_BYTES
+    : Math.min(
+        READ_BUDGET_BYTES,
+        Math.max(1024, responseCapForDriver(providerDriver) - ENVELOPE_OVERHEAD_BYTES),
+      );
+
 const FIELD_BYTES = 1024;
 const FIELD_ITEMS = 20;
 // Kept whole so a clipped row still names what a follow-up read needs.
@@ -28,16 +41,6 @@ export const fitItems = <A>(items: ReadonlyArray<A>, budget: number) => {
     used += size;
   }
   return { kept, omitted: items.length - kept.length, used };
-};
-
-/** Text cut to at most budget UTF-8 bytes without splitting a character. */
-export const clipText = (text: string, budget: number) => {
-  const bytes = Buffer.from(text, "utf8");
-  if (bytes.length <= budget) return { text, truncated: false };
-  let end = budget;
-  // Back off continuation bytes (10xxxxxx) so the cut lands on a character boundary.
-  while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end -= 1;
-  return { text: bytes.subarray(0, end).toString("utf8"), truncated: true };
 };
 
 /** Text cut so its JSON string body, escapes included, is at most budget bytes. */
