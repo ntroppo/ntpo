@@ -1,6 +1,6 @@
 import "~/index.css";
 import { expect, it, vi } from "vite-plus/test";
-import { render } from "../../../test/render";
+import { fakeTimers, render } from "../../../test/render";
 import { FriendlyChatHero } from "./FriendlyChatHero";
 
 it.each(["claudeAgent", "codex", null] as const)(
@@ -37,6 +37,16 @@ it("greets for the current hour when the window regains focus", async () => {
   await expect
     .element(screen.getByRole("heading", { name: "좋은 아침이에요. 무엇부터 시작할까요?" }))
     .toBeVisible();
+});
+
+it("changes the greeting on a screen that stays open past the hour", async () => {
+  using _timers = fakeTimers({ now: new Date(2027, 0, 1, 11, 59, 30) });
+  await using screen = await render(<FriendlyChatHero driver={null} ko />);
+  const heading = screen.getByRole("heading");
+  const morning = heading.element().textContent;
+
+  vi.advanceTimersByTime(31_000);
+  await vi.waitFor(() => expect(heading.element().textContent).not.toBe(morning));
 });
 
 it("shows the project selector as the only control when passed", async () => {

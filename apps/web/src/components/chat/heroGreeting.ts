@@ -1,11 +1,30 @@
 import { useSyncExternalStore } from "react";
 
-const subscribe = (onChange: () => void) => {
-  window.addEventListener("focus", onChange);
-  return () => window.removeEventListener("focus", onChange);
+const nextHourIn = () => {
+  const now = new Date();
+  const next = new Date(now);
+  next.setHours(now.getHours() + 1, 0, 1, 0);
+  return next.getTime() - now.getTime();
 };
 
-/** Follows the clock when the window regains focus, so an app left open overnight says good morning. */
+const subscribe = (onChange: () => void) => {
+  let timer: number;
+  const wait = () => {
+    timer = window.setTimeout(() => {
+      onChange();
+      wait();
+    }, nextHourIn());
+  };
+  wait();
+  // A sleeping computer pauses the timer, so coming back to the window checks the clock too.
+  window.addEventListener("focus", onChange);
+  return () => {
+    window.clearTimeout(timer);
+    window.removeEventListener("focus", onChange);
+  };
+};
+
+/** Follows the clock, on a screen left open as well as when the window regains focus. */
 export function useNtpoHeroGreeting(ko: boolean): string {
   return getNtpoHeroGreeting(
     useSyncExternalStore(subscribe, () => new Date().getHours()),
