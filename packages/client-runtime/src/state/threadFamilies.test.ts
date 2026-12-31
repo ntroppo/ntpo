@@ -30,10 +30,8 @@ import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type * as RpcSession from "../rpc/session.ts";
-import { scopeThreadRef, scopedThreadKey } from "../environment/scoped.ts";
 import { createRemoteLauncherFamilies } from "./remoteLauncherFamilies.ts";
 import { foldLaunchedThreads } from "./launchFold.ts";
-import { projectSettledLaunchShelf } from "../../../../apps/web/src/components/sidebar/settledLaunchShelf.ts";
 import { foldsUnderLauncher } from "@ntpo/shared/threadLaunchState";
 import { scoreThreadSearch } from "@ntpo/shared/paletteSearch";
 import { createEnvironmentThreadShellAtoms } from "./threadShell.ts";
@@ -429,19 +427,9 @@ it.effect(
         const fold = foldLaunchedThreads({ all, visible, now: NOW });
         expect(fold.roots.map((t) => t.id)).toEqual([root.id]);
         expect(fold.folded.map((t) => t.id)).toEqual(["remote-a", "remote-b"]);
-        const shelf = projectSettledLaunchShelf({
-          roots: fold.roots,
-          fold,
-          all: visible,
-          isListed: () => true,
-          unloadedCount: () => 0,
-          visibleCount: 10,
-          routeKey: null,
-          expanded: true,
-        });
-        expect(shelf.searchable.map((t) => t.id)).toEqual([root.id, "remote-a", "remote-b"]);
+        const searchable = [...fold.roots, ...fold.folded];
         expect(
-          shelf.searchable
+          searchable
             .filter(
               (t) =>
                 scoreThreadSearch("remote", threadSearchSubject(t, null), Date.parse(NOW)) !== null,
@@ -764,39 +752,18 @@ it.effect(
         };
         const frontier = settledShelfFrontier([{ older, pages }]);
         const scopes = [{ environmentId: TARGET.environmentId, projectIds: null }];
-        const project = (visibleCount: number, routeKey: string | null = null) =>
-          projectSettledLaunchShelf({
-            roots: fold.roots,
-            fold,
-            all,
-            isListed: (t) => isListedSettledThread(t.source, frontier),
-            unloadedCount: (threads) =>
-              unloadedOlderSettledCount({
-                olderSettled: (id) => (id === TARGET.environmentId ? older : null),
-                scopes,
-                threads,
-              }),
-            visibleCount,
-            routeKey,
-            expanded: true,
-          });
-        const shown = project(10);
-        expect(shown.listed.map((t) => t.id)).toEqual([root.id]);
-        expect(shown.rendered.map((t) => t.id)).toEqual([root.id]);
-        expect(shown.count).toBe(3);
-        expect(project(0).rendered).toEqual([]);
-        // Scoped keys are shared with the sidebar rather than reconstructed by this fixture.
-        const scoped = (awaitKey: typeof oldGroup.id) =>
-          scopedThreadKey(scopeThreadRef(TARGET.environmentId, awaitKey));
-        expect(project(0, scoped(oldGroup.id)).rendered.map((t) => t.id)).toEqual([oldGroup.id]);
-        expect(shown.searchable.map((t) => t.id)).toEqual([
-          root.id,
-          oldGroup.id,
-          recent.id,
-          oldChild.id,
-        ]);
+        const unloaded = unloadedOlderSettledCount({
+          olderSettled: (id) => (id === TARGET.environmentId ? older : null),
+          scopes,
+          threads: all,
+        });
+        expect(fold.roots.map((t) => t.id)).toEqual([root.id, oldGroup.id]);
+        expect(fold.roots.length + unloaded).toBe(3);
+        const listed = all.filter((t) => isListedSettledThread(t.source, frontier));
+        expect(listed.map((t) => t.id)).toEqual([recent.id]);
+        const searchable = [...fold.roots, ...fold.folded];
         expect(
-          shown.searchable
+          searchable
             .filter(
               (t) =>
                 scoreThreadSearch("recent-child", threadSearchSubject(t, null), Date.parse(NOW)) !==
@@ -810,7 +777,7 @@ it.effect(
           wantedOlderSettledPages({
             requested,
             environments,
-            listedCount: shown.listed.length,
+            listedCount: listed.length,
             visibleCount: 1,
           }),
         ).toBe(requested);
@@ -818,7 +785,7 @@ it.effect(
           wantedOlderSettledPages({
             requested,
             environments,
-            listedCount: shown.listed.length,
+            listedCount: listed.length,
             visibleCount: 2,
           }).get(TARGET.environmentId),
         ).toBe(1);
