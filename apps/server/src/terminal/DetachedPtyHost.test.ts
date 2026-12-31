@@ -35,7 +35,9 @@ class FakeHostPty implements HostPtyLike {
   onResizeHook: ((cols: number, rows: number) => void) | undefined;
   onKillHook: (() => void) | undefined;
   private readonly dataListeners = new Set<(data: string) => void>();
-  private readonly exitListeners = new Set<(event: { exitCode: number; signal?: number }) => void>();
+  private readonly exitListeners = new Set<
+    (event: { exitCode: number; signal?: number }) => void
+  >();
 
   constructor(pid: number) {
     this.pid = pid;
@@ -238,93 +240,95 @@ it.live("retains exit code and missed output when a PTY exits while detached", (
   }),
 );
 
-it.live("TerminalManager detaches on restart and reattaches cleanly in the next server instance", () =>
-  Effect.gen(function* () {
-    const { dir, socketPath, recordPath } = makeTempWorkspace();
-    const logsDir = NodePath.join(dir, "logs");
-    NodeFS.mkdirSync(logsDir, { recursive: true });
-    let spawnCount = 0;
-    let fakePty: FakeHostPty | undefined;
-    const killDelivered = yield* Deferred.make<void>();
-    const detachDelivered = yield* Deferred.make<void>();
-    const host = yield* Effect.promise(() =>
-      startDetachedPtyHostServer({
-        socketPath,
-        recordPath,
-        token: NodeCrypto.randomBytes(32).toString("hex"),
-        idleShutdownMs: 0,
-        onDetach: () => Deferred.doneUnsafe(detachDelivered, Exit.void),
-        spawner: () => {
-          spawnCount += 1;
-          fakePty = new FakeHostPty(6100 + spawnCount);
-          fakePty.onKillHook = () => Deferred.doneUnsafe(killDelivered, Exit.void);
-          return fakePty;
-        },
-      }),
-    );
-    activeHandles.push(host);
-
-    const makeManager = (isRestart: boolean, scope: Scope.Scope) =>
-      Effect.gen(function* () {
-        const ptyAdapter = yield* makeDetachedPtyAdapter({ recordPath, socketPath });
-        return yield* TerminalManager.makeWithOptions({
-          logsDir,
-          ptyAdapter,
-          processKillGraceMs: 1,
-        });
-      }).pipe(
-        Scope.provide(scope),
-        Effect.provide(
-          Layer.mergeAll(
-            ProcessRunner.layer,
-            McpProviderSessions.layer,
-            DesktopStopIntentReader.layerNone,
-            Layer.succeed(RuntimeDrain.RuntimeRestartMarker, {
-              markRestart: Effect.void,
-              isRestart: Effect.succeed(isRestart),
-            }),
-          ).pipe(Layer.provideMerge(NodeServices.layer)),
-        ),
+it.live(
+  "TerminalManager detaches on restart and reattaches cleanly in the next server instance",
+  () =>
+    Effect.gen(function* () {
+      const { dir, socketPath, recordPath } = makeTempWorkspace();
+      const logsDir = NodePath.join(dir, "logs");
+      NodeFS.mkdirSync(logsDir, { recursive: true });
+      let spawnCount = 0;
+      let fakePty: FakeHostPty | undefined;
+      const killDelivered = yield* Deferred.make<void>();
+      const detachDelivered = yield* Deferred.make<void>();
+      const host = yield* Effect.promise(() =>
+        startDetachedPtyHostServer({
+          socketPath,
+          recordPath,
+          token: NodeCrypto.randomBytes(32).toString("hex"),
+          idleShutdownMs: 0,
+          onDetach: () => Deferred.doneUnsafe(detachDelivered, Exit.void),
+          spawner: () => {
+            spawnCount += 1;
+            fakePty = new FakeHostPty(6100 + spawnCount);
+            fakePty.onKillHook = () => Deferred.doneUnsafe(killDelivered, Exit.void);
+            return fakePty;
+          },
+        }),
       );
+      activeHandles.push(host);
 
-    // First server instance opens a terminal, then shuts down with stopKind="restart".
-    const scope1 = yield* Scope.make();
-    const manager1 = yield* makeManager(true, scope1);
-    const opened1 = yield* manager1.open({
-      threadId: "thread-survive",
-      terminalId: "default",
-      cwd: dir,
-      cols: 80,
-      rows: 24,
-    });
-    assert.equal(opened1.status, "running");
-    assert.equal(spawnCount, 1);
+      const makeManager = (isRestart: boolean, scope: Scope.Scope) =>
+        Effect.gen(function* () {
+          const ptyAdapter = yield* makeDetachedPtyAdapter({ recordPath, socketPath });
+          return yield* TerminalManager.makeWithOptions({
+            logsDir,
+            ptyAdapter,
+            processKillGraceMs: 1,
+          });
+        }).pipe(
+          Scope.provide(scope),
+          Effect.provide(
+            Layer.mergeAll(
+              ProcessRunner.layer,
+              McpProviderSessions.layer,
+              DesktopStopIntentReader.layerNone,
+              Layer.succeed(RuntimeDrain.RuntimeRestartMarker, {
+                markRestart: Effect.void,
+                isRestart: Effect.succeed(isRestart),
+              }),
+            ).pipe(Layer.provideMerge(NodeServices.layer)),
+          ),
+        );
 
-    yield* Scope.close(scope1, Exit.void);
-    yield* Deferred.await(detachDelivered);
-    assert.equal(fakePty!.killed, false);
+      // First server instance opens a terminal, then shuts down with stopKind="restart".
+      const scope1 = yield* Scope.make();
+      const manager1 = yield* makeManager(true, scope1);
+      const opened1 = yield* manager1.open({
+        threadId: "thread-survive",
+        terminalId: "default",
+        cwd: dir,
+        cols: 80,
+        rows: 24,
+      });
+      assert.equal(opened1.status, "running");
+      assert.equal(spawnCount, 1);
 
-    // Emit output while server is down.
-    fakePty!.emitData("survived-restart-output\n");
+      yield* Scope.close(scope1, Exit.void);
+      yield* Deferred.await(detachDelivered);
+      assert.equal(fakePty!.killed, false);
 
-    // Second server instance opens the same terminal and adopts the surviving PTY without spawning a second shell.
-    const scope2 = yield* Scope.make();
-    const manager2 = yield* makeManager(false, scope2);
-    const opened2 = yield* manager2.open({
-      threadId: "thread-survive",
-      terminalId: "default",
-      cwd: dir,
-      cols: 80,
-      rows: 24,
-    });
-    assert.equal(spawnCount, 1);
-    assert.equal(opened2.status, "running");
-    assert.equal(opened2.pid, opened1.pid);
-    assert.include(opened2.history, "survived-restart-output\n");
+      // Emit output while server is down.
+      fakePty!.emitData("survived-restart-output\n");
 
-    // Closing second server with stopKind="quit" kills the PTY and shuts down the host.
-    yield* Scope.close(scope2, Exit.void);
-    yield* Deferred.await(killDelivered);
-    assert.equal(fakePty!.killed, true);
-  }),
+      // Second server instance opens the same terminal and adopts the surviving PTY without spawning a second shell.
+      const scope2 = yield* Scope.make();
+      const manager2 = yield* makeManager(false, scope2);
+      const opened2 = yield* manager2.open({
+        threadId: "thread-survive",
+        terminalId: "default",
+        cwd: dir,
+        cols: 80,
+        rows: 24,
+      });
+      assert.equal(spawnCount, 1);
+      assert.equal(opened2.status, "running");
+      assert.equal(opened2.pid, opened1.pid);
+      assert.include(opened2.history, "survived-restart-output\n");
+
+      // Closing second server with stopKind="quit" kills the PTY and shuts down the host.
+      yield* Scope.close(scope2, Exit.void);
+      yield* Deferred.await(killDelivered);
+      assert.equal(fakePty!.killed, true);
+    }),
 );

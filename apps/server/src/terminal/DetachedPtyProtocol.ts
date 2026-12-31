@@ -43,7 +43,12 @@ export type DetachedPtyClientMessage =
   | { readonly type: "attach"; readonly requestId: string; readonly sessionKey: string }
   | { readonly type: "detach"; readonly sessionKey: string }
   | { readonly type: "write"; readonly sessionKey: string; readonly data: string }
-  | { readonly type: "resize"; readonly sessionKey: string; readonly cols: number; readonly rows: number }
+  | {
+      readonly type: "resize";
+      readonly sessionKey: string;
+      readonly cols: number;
+      readonly rows: number;
+    }
   | { readonly type: "kill"; readonly sessionKey: string; readonly signal?: string | undefined }
   | { readonly type: "list"; readonly requestId: string }
   | { readonly type: "shutdown"; readonly requestId: string };
@@ -65,8 +70,18 @@ export interface DetachedSpawnReplyPayload {
 
 export type DetachedPtyHostMessage =
   | { readonly type: "ready"; readonly pid: number; readonly protocolVersion: number }
-  | { readonly type: "reply"; readonly requestId: string; readonly ok: true; readonly payload?: unknown }
-  | { readonly type: "reply"; readonly requestId: string; readonly ok: false; readonly error: string }
+  | {
+      readonly type: "reply";
+      readonly requestId: string;
+      readonly ok: true;
+      readonly payload?: unknown;
+    }
+  | {
+      readonly type: "reply";
+      readonly requestId: string;
+      readonly ok: false;
+      readonly error: string;
+    }
   | { readonly type: "data"; readonly sessionKey: string; readonly chunk: string }
   | {
       readonly type: "exit";

@@ -445,6 +445,9 @@ export const layerQueryRunner: Layer.Layer<
     const random = yield* SecureRandom.SecureRandom;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const path = yield* Path.Path;
+    const workerContext = Context.make(Path.Path, path).pipe(
+      Context.add(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
     const { native: nativeEventLogger } = yield* ProviderEventLoggers.ProviderEventLoggers;
     const agentScope = yield* AgentScope;
     const providerProcesses = yield* ProviderProcesses.ProviderProcesses;
@@ -488,8 +491,10 @@ export const layerQueryRunner: Layer.Layer<
                 sessionId,
                 options: sdkOptions.cwd === undefined ? {} : { dir: sdkOptions.cwd },
                 environment: sdkOptions.env ?? hostEnvironment,
-              }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner), Effect.provideService(Path.Path, path)),
-            input.interruptedResume === "restart_continuation" ? "restart_continuation" : "native_resume",
+              }).pipe(Effect.provide(workerContext)),
+            input.interruptedResume === "restart_continuation"
+              ? "restart_continuation"
+              : "native_resume",
           ).pipe(Effect.mapError((cause) => queryRunnerError(cause, "getSessionMessages")))
         : sdkOptions;
       // The SDK can prepend a scope wrapper to native binaries; script entries run through node.
@@ -911,10 +916,7 @@ export const layerQueryRunner: Layer.Layer<
           unknown
         > = usesHostConfig
           ? Effect.tryPromise(() => forkClaudeSession(input.sessionId, input.options))
-          : forkClaudeSessionInWorker(input).pipe(
-              Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-              Effect.provideService(Path.Path, path),
-            );
+          : forkClaudeSessionInWorker(input).pipe(Effect.provide(workerContext));
         const result = yield* fork.pipe(
           Effect.mapError((cause) => queryRunnerError(cause, "forkSession")),
         );

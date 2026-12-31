@@ -38,7 +38,10 @@ export interface DetachedPtyLaunchCommand {
   readonly args: ReadonlyArray<string>;
 }
 
-function defaultHostLaunchCommand(socketPath: string, recordPath: string): DetachedPtyLaunchCommand {
+function defaultHostLaunchCommand(
+  socketPath: string,
+  recordPath: string,
+): DetachedPtyLaunchCommand {
   const hostFlags = ["__pty-host", "--socket", socketPath, "--record", recordPath];
   if (NodeSea.isSea()) {
     return { command: process.execPath, args: hostFlags };
@@ -50,11 +53,17 @@ function defaultHostLaunchCommand(socketPath: string, recordPath: string): Detac
   return { command: process.execPath, args: hostFlags };
 }
 
-export function deriveDetachedPtyPaths(stateDir: string, uid?: number): {
+export function deriveDetachedPtyPaths(
+  stateDir: string,
+  uid?: number,
+): {
   readonly recordPath: string;
   readonly socketPath: string;
 } {
-  const hash = NodeCrypto.createHash("sha256").update(NodePath.resolve(stateDir)).digest("hex").slice(0, 16);
+  const hash = NodeCrypto.createHash("sha256")
+    .update(NodePath.resolve(stateDir))
+    .digest("hex")
+    .slice(0, 16);
   const userTag = uid !== undefined ? String(uid) : "u";
   // Keep Unix socket path short (<104 bytes on macOS/Linux).
   const socketDir = NodePath.join(NodeOS.tmpdir(), `ntpo-pty-${userTag}`);
@@ -391,188 +400,188 @@ export const makeDetachedPtyAdapter = Effect.fn("DetachedPtyAdapter.make")(funct
   const connectLock = yield* Semaphore.make(1);
   let activeConnection: DetachedHostConnection | null = null;
 
-    const tryConnectExisting = async (): Promise<DetachedHostConnection | null> => {
+  const tryConnectExisting = async (): Promise<DetachedHostConnection | null> => {
+    const record = await readVerifiedRecord(options.recordPath);
+    if (!record) return null;
+    try {
+      return await connectAndHandshake(record, () => {
+        activeConnection = null;
+      });
+    } catch {
+      return null;
+    }
+  };
+
+  const spawnAndConnect = async (): Promise<DetachedHostConnection> => {
+    await NodeFSP.unlink(options.recordPath).catch(() => {});
+    await NodeFSP.mkdir(NodePath.dirname(options.recordPath), { recursive: true, mode: 0o700 });
+    await NodeFSP.mkdir(NodePath.dirname(options.socketPath), { recursive: true, mode: 0o700 });
+
+    const launch = (options.launchCommand ?? defaultHostLaunchCommand)(
+      options.socketPath,
+      options.recordPath,
+    );
+    const child = guardChild(
+      NodeChildProcess.spawn(launch.command, [...launch.args], {
+        detached: true,
+        stdio: "ignore",
+        env: process.env,
+      }),
+      () => {},
+    );
+    child.unref();
+
+    const deadline = Date.now() + HOST_SPAWN_READY_TIMEOUT_MS;
+    let lastError: unknown;
+    while (Date.now() < deadline) {
       const record = await readVerifiedRecord(options.recordPath);
-      if (!record) return null;
-      try {
-        return await connectAndHandshake(record, () => {
-          activeConnection = null;
+      if (record && record.socketPath === options.socketPath) {
+        try {
+          return await connectAndHandshake(record, () => {
+            activeConnection = null;
+          });
+        } catch (cause) {
+          lastError = cause;
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }
+    throw lastError ?? new Error("Timed out waiting for detached PTY host to start.");
+  };
+
+  const ensureConnection = (spawnIfMissing: boolean) =>
+    connectLock.withPermits(1)(
+      Effect.tryPromise({
+        try: async () => {
+          if (activeConnection?.isOpen) return activeConnection;
+          const existing = await tryConnectExisting();
+          if (existing) {
+            activeConnection = existing;
+            return existing;
+          }
+          if (!spawnIfMissing) return null;
+          const started = await spawnAndConnect();
+          activeConnection = started;
+          return started;
+        },
+        catch: (cause) =>
+          new PtyAdapter.PtySpawnError({
+            adapter: "detached-pty",
+            cause,
+          }),
+      }),
+    );
+
+  return PtyAdapter.PtyAdapter.of({
+    spawn: Effect.fn("DetachedPtyAdapter.spawn")(function* (input) {
+      const sessionKey = input.sessionKey ?? `ephemeral-${NodeCrypto.randomUUID()}`;
+      const connResult = yield* Effect.result(ensureConnection(true));
+      if (connResult._tag === "Failure") {
+        if (options.fallback) {
+          yield* Effect.logWarning(
+            "Detached PTY host unavailable; falling back to in-process node-pty",
+            { cause: connResult.failure },
+          );
+          return yield* options.fallback.spawn(input);
+        }
+        return yield* connResult.failure;
+      }
+      const conn = connResult.success;
+      if (!conn) {
+        return yield* new PtyAdapter.PtySpawnError({
+          adapter: "detached-pty",
+          shell: input.shell,
+          cause: new Error("Failed to establish detached PTY host connection."),
         });
-      } catch {
-        return null;
       }
-    };
-
-    const spawnAndConnect = async (): Promise<DetachedHostConnection> => {
-      await NodeFSP.unlink(options.recordPath).catch(() => {});
-      await NodeFSP.mkdir(NodePath.dirname(options.recordPath), { recursive: true, mode: 0o700 });
-      await NodeFSP.mkdir(NodePath.dirname(options.socketPath), { recursive: true, mode: 0o700 });
-
-      const launch = (options.launchCommand ?? defaultHostLaunchCommand)(
-        options.socketPath,
-        options.recordPath,
-      );
-      const child = guardChild(
-        NodeChildProcess.spawn(launch.command, [...launch.args], {
-          detached: true,
-          stdio: "ignore",
-          env: process.env,
-        }),
-        () => {},
-      );
-      child.unref();
-
-      const deadline = Date.now() + HOST_SPAWN_READY_TIMEOUT_MS;
-      let lastError: unknown;
-      while (Date.now() < deadline) {
-        const record = await readVerifiedRecord(options.recordPath);
-        if (record && record.socketPath === options.socketPath) {
-          try {
-            return await connectAndHandshake(record, () => {
-              activeConnection = null;
-            });
-          } catch (cause) {
-            lastError = cause;
-          }
-        }
-        await new Promise((resolve) => setTimeout(resolve, 60));
+      const env: Record<string, string> = {};
+      for (const [key, value] of Object.entries(input.env)) {
+        if (value !== undefined) env[key] = value;
       }
-      throw lastError ?? new Error("Timed out waiting for detached PTY host to start.");
-    };
-
-    const ensureConnection = (spawnIfMissing: boolean) =>
-      connectLock.withPermits(1)(
-        Effect.tryPromise({
-          try: async () => {
-            if (activeConnection?.isOpen) return activeConnection;
-            const existing = await tryConnectExisting();
-            if (existing) {
-              activeConnection = existing;
-              return existing;
-            }
-            if (!spawnIfMissing) return null;
-            const started = await spawnAndConnect();
-            activeConnection = started;
-            return started;
-          },
-          catch: (cause) =>
-            new PtyAdapter.PtySpawnError({
-              adapter: "detached-pty",
-              cause,
-            }),
-        }),
-      );
-
-    return PtyAdapter.PtyAdapter.of({
-      spawn: Effect.fn("DetachedPtyAdapter.spawn")(function* (input) {
-        const sessionKey = input.sessionKey ?? `ephemeral-${NodeCrypto.randomUUID()}`;
-        const connResult = yield* Effect.result(ensureConnection(true));
-        if (connResult._tag === "Failure") {
-          if (options.fallback) {
-            yield* Effect.logWarning(
-              "Detached PTY host unavailable; falling back to in-process node-pty",
-              { cause: connResult.failure },
-            );
-            return yield* options.fallback.spawn(input);
-          }
-          return yield* connResult.failure;
-        }
-        const conn = connResult.success;
-        if (!conn) {
-          return yield* new PtyAdapter.PtySpawnError({
+      const reply = yield* Effect.tryPromise({
+        try: () =>
+          conn.request<DetachedSpawnReplyPayload>((requestId) => ({
+            type: "spawn",
+            requestId,
+            sessionKey,
+            shell: input.shell,
+            args: input.args ?? [],
+            cwd: input.cwd,
+            cols: input.cols,
+            rows: input.rows,
+            env,
+          })),
+        catch: (cause) =>
+          new PtyAdapter.PtySpawnError({
             adapter: "detached-pty",
             shell: input.shell,
-            cause: new Error("Failed to establish detached PTY host connection."),
-          });
-        }
-        const env: Record<string, string> = {};
-        for (const [key, value] of Object.entries(input.env)) {
-          if (value !== undefined) env[key] = value;
-        }
-        const reply = yield* Effect.tryPromise({
-          try: () =>
-            conn.request<DetachedSpawnReplyPayload>((requestId) => ({
-              type: "spawn",
-              requestId,
-              sessionKey,
-              shell: input.shell,
-              args: input.args ?? [],
-              cwd: input.cwd,
-              cols: input.cols,
-              rows: input.rows,
-              env,
-            })),
-          catch: (cause) =>
-            new PtyAdapter.PtySpawnError({
-              adapter: "detached-pty",
-              shell: input.shell,
-              cause,
-            }),
-        });
-        const proc = new DetachedPtyProcess(reply.pid, sessionKey, conn);
+            cause,
+          }),
+      });
+      const proc = new DetachedPtyProcess(reply.pid, sessionKey, conn);
+      conn.registerProcess(sessionKey, proc);
+      return proc;
+    }),
+
+    reattach: Effect.fn("DetachedPtyAdapter.reattach")(function* (sessionKey: string) {
+      const connResult = yield* Effect.result(ensureConnection(false));
+      if (connResult._tag === "Failure" || connResult.success === null) {
+        return Option.none<PtyAdapter.ReattachedPty>();
+      }
+      const conn = connResult.success;
+      const payload = yield* Effect.tryPromise({
+        try: () =>
+          conn.request<DetachedAttachReplyPayload>((requestId) => ({
+            type: "attach",
+            requestId,
+            sessionKey,
+          })),
+        catch: (cause) =>
+          new PtyAdapter.PtySpawnError({
+            adapter: "detached-pty",
+            cause,
+          }),
+      }).pipe(Effect.orElseSucceed((): DetachedAttachReplyPayload => ({ found: false })));
+
+      if (
+        !payload.found ||
+        payload.pid === undefined ||
+        payload.shell === undefined ||
+        payload.cwd === undefined ||
+        payload.cols === undefined ||
+        payload.rows === undefined
+      ) {
+        return Option.none<PtyAdapter.ReattachedPty>();
+      }
+
+      const initialExit = payload.exited ?? undefined;
+      const proc = new DetachedPtyProcess(payload.pid, sessionKey, conn, initialExit);
+      if (!initialExit) {
         conn.registerProcess(sessionKey, proc);
-        return proc;
-      }),
+      }
+      return Option.some<PtyAdapter.ReattachedPty>({
+        process: proc,
+        shell: payload.shell,
+        cwd: payload.cwd,
+        cols: payload.cols,
+        rows: payload.rows,
+        missedOutput: payload.missedOutput ?? "",
+        ...(initialExit ? { exited: initialExit } : {}),
+      });
+    }),
 
-      reattach: Effect.fn("DetachedPtyAdapter.reattach")(function* (sessionKey: string) {
-        const connResult = yield* Effect.result(ensureConnection(false));
-        if (connResult._tag === "Failure" || connResult.success === null) {
-          return Option.none<PtyAdapter.ReattachedPty>();
-        }
-        const conn = connResult.success;
-        const payload = yield* Effect.tryPromise({
-          try: () =>
-            conn.request<DetachedAttachReplyPayload>((requestId) => ({
-              type: "attach",
-              requestId,
-              sessionKey,
-            })),
-          catch: (cause) =>
-            new PtyAdapter.PtySpawnError({
-              adapter: "detached-pty",
-              cause,
-            }),
-        }).pipe(Effect.orElseSucceed((): DetachedAttachReplyPayload => ({ found: false })));
-
-        if (
-          !payload.found ||
-          payload.pid === undefined ||
-          payload.shell === undefined ||
-          payload.cwd === undefined ||
-          payload.cols === undefined ||
-          payload.rows === undefined
-        ) {
-          return Option.none<PtyAdapter.ReattachedPty>();
-        }
-
-        const initialExit = payload.exited ?? undefined;
-        const proc = new DetachedPtyProcess(payload.pid, sessionKey, conn, initialExit);
-        if (!initialExit) {
-          conn.registerProcess(sessionKey, proc);
-        }
-        return Option.some<PtyAdapter.ReattachedPty>({
-          process: proc,
-          shell: payload.shell,
-          cwd: payload.cwd,
-          cols: payload.cols,
-          rows: payload.rows,
-          missedOutput: payload.missedOutput ?? "",
-          ...(initialExit ? { exited: initialExit } : {}),
-        });
-      }),
-
-      shutdownHost: Effect.fn("DetachedPtyAdapter.shutdownHost")(function* () {
-        const connResult = yield* Effect.result(ensureConnection(false));
-        if (connResult._tag !== "Success" || connResult.success === null) return;
-        const conn = connResult.success;
-        yield* Effect.tryPromise({
-          try: () => conn.request((requestId) => ({ type: "shutdown", requestId })),
-          catch: () => undefined,
-        }).pipe(Effect.ignore);
-        conn.closeSocket();
-        activeConnection = null;
-      }),
-    });
+    shutdownHost: Effect.fn("DetachedPtyAdapter.shutdownHost")(function* () {
+      const connResult = yield* Effect.result(ensureConnection(false));
+      if (connResult._tag !== "Success" || connResult.success === null) return;
+      const conn = connResult.success;
+      yield* Effect.tryPromise({
+        try: () => conn.request((requestId) => ({ type: "shutdown", requestId })),
+        catch: () => undefined,
+      }).pipe(Effect.ignore);
+      conn.closeSocket();
+      activeConnection = null;
+    }),
+  });
 });
 
 export const layer = Layer.effect(

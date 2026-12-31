@@ -27,7 +27,10 @@ vi.mock("~/state/fleetHostMetrics", async () => {
   const { Atom } = await import("effect/reactivity");
   return { fleetHostReportsAtom: Atom.make(() => ({ reports: fixture.reports, sources: [] })) };
 });
-vi.mock("~/state/environments", () => ({ usePrimaryEnvironmentId: () => "desk" }));
+vi.mock("~/state/environments", () => ({
+  usePrimaryEnvironmentId: () => "desk",
+  useEnvironmentProviders: () => new Map(),
+}));
 vi.mock("../fleet/fleetConsoleTelemetry", async () => {
   const { Atom } = await import("effect/reactivity");
   return { fleetConsoleTelemetryAtom: Atom.make(() => ({ reports: fixture.reports })) };

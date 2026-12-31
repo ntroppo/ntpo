@@ -132,7 +132,9 @@ export const tryReattachDetachedSession = Effect.fn("terminal.tryReattachDetache
 export const shutdownTerminalSessions = Effect.fn("terminal.shutdownSessions")(function* <
   S extends Pick<ReattachableSession, "threadId" | "terminalId" | "history" | "process">,
 >(input: {
-  readonly intentReaderOption: Option.Option<DesktopStopIntentReader.DesktopStopIntentReader["Service"]>;
+  readonly intentReaderOption: Option.Option<
+    DesktopStopIntentReader.DesktopStopIntentReader["Service"]
+  >;
   readonly restartMarkerOption: Option.Option<RuntimeDrain.RuntimeRestartMarker["Service"]>;
   readonly ptyAdapter: PtyAdapter.PtyAdapter["Service"];
   readonly drainSessions: Effect.Effect<ReadonlyArray<S>>;
@@ -162,9 +164,9 @@ export const shutdownTerminalSessions = Effect.fn("terminal.shutdownSessions")(f
   yield* Effect.forEach(
     sessions,
     Effect.fn("terminal.cleanupSession")(function* (session: S) {
-      yield* input.persistHistory(session.threadId, session.terminalId, session.history).pipe(
-        Effect.ignore,
-      );
+      yield* input
+        .persistHistory(session.threadId, session.terminalId, session.history)
+        .pipe(Effect.ignore);
       yield* input.flushPersist(session.threadId, session.terminalId).pipe(Effect.ignore);
       input.cleanupHandles(session);
       if (!session.process) return;

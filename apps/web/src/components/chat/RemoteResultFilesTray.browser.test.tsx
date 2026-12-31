@@ -229,7 +229,11 @@ it("charts repeated columns apart, breaks a line at a missing value and pins the
   const second = hoverZones[1];
   if (!second) throw new Error("The chart has hover zones");
   await userEvent.hover(second);
-  await expect.element(page.getByText("–", { exact: true })).toBeVisible();
+  // The tooltip and the legend below it both mark the missing value.
+  await expect.element(page.getByText("–", { exact: true }).last()).toBeVisible();
+  expect(screen.container.querySelector("[data-chart-tooltip]")).toHaveTextContent(
+    "4loss1loss (2)–",
+  );
   await captureBoard("csv-explorer-gap");
   const lines = Array.from(
     screen.container.querySelectorAll("[data-chart-kind] path"),

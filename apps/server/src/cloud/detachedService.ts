@@ -114,7 +114,10 @@ export function readProcessStartTime(pid: number, platform: NodeJS.Platform): st
     const stat = NodeFS.readFileSync(`/proc/${pid}/stat`, "utf8");
     const closeParen = stat.lastIndexOf(")");
     if (closeParen === -1) return null;
-    const fields = stat.slice(closeParen + 2).trim().split(/\s+/u);
+    const fields = stat
+      .slice(closeParen + 2)
+      .trim()
+      .split(/\s+/u);
     // Field 22 in /proc/<pid>/stat is starttime; index 19 after ') ' (fields start at field 3: state).
     const state = fields[0];
     const startTime = fields[19];
@@ -197,7 +200,10 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-function buildServeCommand(baseDir: string, entryPath: string): {
+function buildServeCommand(
+  baseDir: string,
+  entryPath: string,
+): {
   readonly command: string;
   readonly args: ReadonlyArray<string>;
 } {
@@ -305,9 +311,7 @@ export const installDetachedService = Effect.fn("detachedService.install")(funct
       await NodeFSP.mkdir(NodePath.dirname(logPath), { recursive: true, mode: 0o700 });
       const killUserProcesses = platform === "linux" ? detectKillUserProcesses() : false;
       const useTmux =
-        options?.preferTmuxBridge === true
-          ? hasTmuxBinary()
-          : killUserProcesses && hasTmuxBinary();
+        options?.preferTmuxBridge === true ? hasTmuxBinary() : killUserProcesses && hasTmuxBinary();
       if (options?.preferTmuxBridge === true && !useTmux) {
         throw new Error("`--tmux-bridge` was requested, but `tmux` is not installed on PATH.");
       }

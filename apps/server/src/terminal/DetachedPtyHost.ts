@@ -88,19 +88,17 @@ function loadDefaultPtySpawner(): HostPtySpawner {
   return (shell, args, options) => {
     const nativeProcess = nodePty.spawn(shell, args, options);
     // Prevent unhandled 'error' events from crashing the shared PTY host.
-    if (
-      "on" in nativeProcess &&
-      typeof (nativeProcess as { on?: unknown }).on === "function"
-    ) {
-      (
-        nativeProcess as unknown as { on(event: "error", cb: (error: Error) => void): void }
-      ).on("error", (error: Error) => {
-        const code = "code" in error && typeof error.code === "string" ? error.code : "";
-        if (["EAGAIN", "errno 5", "EIO"].some((tolerated) => code.includes(tolerated))) return;
-        try {
-          nativeProcess.kill();
-        } catch {}
-      });
+    if ("on" in nativeProcess && typeof (nativeProcess as { on?: unknown }).on === "function") {
+      (nativeProcess as unknown as { on(event: "error", cb: (error: Error) => void): void }).on(
+        "error",
+        (error: Error) => {
+          const code = "code" in error && typeof error.code === "string" ? error.code : "";
+          if (["EAGAIN", "errno 5", "EIO"].some((tolerated) => code.includes(tolerated))) return;
+          try {
+            nativeProcess.kill();
+          } catch {}
+        },
+      );
     }
     return nativeProcess;
   };
@@ -207,7 +205,11 @@ export async function startDetachedPtyHostServer(
     authenticated: { value: boolean },
     raw: unknown,
   ) => {
-    if (typeof raw !== "object" || raw === null || typeof (raw as { type?: unknown }).type !== "string") {
+    if (
+      typeof raw !== "object" ||
+      raw === null ||
+      typeof (raw as { type?: unknown }).type !== "string"
+    ) {
       return;
     }
     const message = raw as DetachedPtyClientMessage;
@@ -268,11 +270,14 @@ export async function startDetachedPtyHostServer(
             retentionTimer: null,
           };
           const dataDisp = pty.onData((chunk) => {
-            if (session.attachedClient && safeWriteFrame(session.attachedClient, {
-              type: "data",
-              sessionKey: session.sessionKey,
-              chunk,
-            })) {
+            if (
+              session.attachedClient &&
+              safeWriteFrame(session.attachedClient, {
+                type: "data",
+                sessionKey: session.sessionKey,
+                chunk,
+              })
+            ) {
               return;
             }
             session.attachedClient = null;
