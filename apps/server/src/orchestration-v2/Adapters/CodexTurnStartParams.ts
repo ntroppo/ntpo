@@ -14,6 +14,7 @@ import {
 } from "../../provider/CodexDeveloperInstructions.ts";
 import { codexDefaultReasoningEffortOverride } from "../../provider/CodexProvider.ts";
 import { CUA_DEFERRED_NOTE, RESTART_RELOAD_NOTE } from "./codexThreadStatuses.ts";
+import { codexMemoryEntries, isCodexMemoryKey } from "./CodexMemoryDelivery.ts";
 import type { CodexTurnStartInput } from "./CodexTurnStartInput.ts";
 
 const decodeTurnApprovalPolicy = Schema.decodeUnknownEffect(
@@ -154,7 +155,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     // MCP-written app context must be quoted user input, not developer instructions.
     const appContext = Object.fromEntries(
       (input.appContext ?? [])
-        .filter((entry) => entry.key !== "ntpo_memory")
+        .filter((entry) => !isCodexMemoryKey(entry.key))
         .map((entry) => [entry.key, { kind: "untrusted" as const, value: entry.text }]),
     );
     const ntpoContext =
@@ -171,19 +172,14 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
             },
           )
         : buildCodexDevelopmentContext();
-    const memoryContext =
+    const memoryContext = codexMemoryEntries(
       input.memoryContext === undefined
         ? input.clearMemoryContext
-          ? { ntpo_memory: { kind: "untrusted" as const, value: "" } }
-          : {}
-        : {
-            ntpo_memory: {
-              kind: "untrusted" as const,
-              value: (yield* Effect.try(() =>
-                MemoryContext.validateMemoryContext(input.memoryContext),
-              )).renderedText,
-            },
-          };
+          ? ""
+          : undefined
+        : (yield* Effect.try(() => MemoryContext.validateMemoryContext(input.memoryContext)))
+            .renderedText,
+    );
     const deferredContext = input.computerUseDeferred
       ? { ntpo_computer_use_deferred: { kind: "application" as const, value: CUA_DEFERRED_NOTE } }
       : {};

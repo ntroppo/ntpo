@@ -558,6 +558,7 @@ export function claudeToolSearchOverride(value: string | undefined): "true" | un
 }
 
 export function makeClaudeQueryOptions(input: {
+  readonly relationshipToParent?: OrchestrationV2AppThread["lineage"]["relationshipToParent"];
   readonly modelSelection: ModelSelection;
   readonly modelCatalog?: ClaudeModelCatalog;
   readonly nativeThreadId: string;
@@ -706,6 +707,7 @@ export function makeClaudeQueryOptions(input: {
     systemPrompt: {
       type: "preset" as const,
       preset: "claude_code" as const,
+      ...(input.relationshipToParent === "subagent" ? { excludeDynamicSections: true } : {}),
       append: [
         ClaudeRuntimeSkills.runtimeInstructions(input) +
           "\n\n" +
@@ -8816,6 +8818,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? claudeNativeSubagentPolicy(0, false)
               : subagentPolicy;
           const queryOptions = makeClaudeQueryOptions({
+            relationshipToParent: turnInput.appThread.lineage.relationshipToParent,
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,
             nativeThreadId,

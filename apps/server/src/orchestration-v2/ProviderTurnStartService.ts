@@ -30,6 +30,7 @@ export {
   ProviderTurnStartError,
   type ProviderTurnStartServiceV2Shape,
 } from "./ProviderTurnStartTypes.ts";
+import { withTurnContextReceipt as withReceipt } from "./ProviderTurnMetrics.ts";
 import { makeProviderRunControls } from "./ntpo/ProviderRunControls.ts";
 import * as ChannelProviderInputAuthority from "../channels/channelProviderInputAuthority.ts";
 import {
@@ -155,7 +156,7 @@ export const layer: Layer.Layer<
     const recoverNativeFork = yield* makeNativeForkRecovery;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
-    const globalSkillsDir = (yield* ServerConfig.ServerConfig).globalSkillsDir;
+    const { globalSkillsDir, attachmentsDir } = yield* ServerConfig.ServerConfig;
     const prepareWorkspace = yield* makePrepareTurnWorkspace;
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -1314,7 +1315,7 @@ export const layer: Layer.Layer<
       const routableSubagents = projection.subagents.filter(
         RunExecutionService.canRouteNativeSubagent,
       );
-      const submissionSession =
+      const directed =
         slashCommand || nativeResume || observeOnly
           ? session
           : withResearchDirection(
@@ -1326,8 +1327,10 @@ export const layer: Layer.Layer<
               attempt.id,
               literalFeedback,
             );
+      const submissionSession = withReceipt(directed, attachmentsDir, userText, turnMessage.text);
       const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
+          const { injectHistory } = submissionSession;
           const delivery = yield* deliverContextHandoffs({
             replayedInput,
             handoffs: [...effectiveHandoffs, ...retryHandoff.handoffs],
@@ -1335,15 +1338,10 @@ export const layer: Layer.Layer<
             providerThread: runningProviderThread,
             budget: retryHandoff.budget,
             alreadyDeliveredItemIds: deliveredItemIds,
-            ...(session.injectHistory === undefined
-              ? {}
-              : {
-                  inject: (history: ProviderAdapter.ProviderAdapterV2HistoricalContext) =>
-                    session.injectHistory!({
-                      providerThread: runningProviderThread,
-                      ...history,
-                    }),
-                }),
+            ...(injectHistory && {
+              inject: (history: ProviderAdapter.ProviderAdapterV2HistoricalContext) =>
+                injectHistory({ providerThread: runningProviderThread, ...history }),
+            }),
             persist: Effect.fn("ProviderTurnStartService.persist")(function* (handoff) {
               const updatedAt = yield* DateTime.now;
               yield* eventSink.write({
@@ -1369,7 +1367,7 @@ export const layer: Layer.Layer<
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
           yield* submitWithContextHandoff(
-            compact ? session.compactThread! : submissionSession.startTurn,
+            compact ? submissionSession.compactThread! : submissionSession.startTurn,
             noteContinuation ? promptedInput : turnInput,
             delivery,
             slashCommand ? "" : context,

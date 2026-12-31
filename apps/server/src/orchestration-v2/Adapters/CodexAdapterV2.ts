@@ -63,7 +63,11 @@ import {
   buildCodexProposedPlanArtifacts,
 } from "./CodexAssistantArtifacts.ts";
 import * as Survivor from "./CodexSurvivorContinuation.ts";
-import { makeCodexMemoryDelivery } from "./CodexMemoryDelivery.ts";
+import {
+  codexMemoryEntries,
+  isCodexMemoryKey,
+  makeCodexMemoryDelivery,
+} from "./CodexMemoryDelivery.ts";
 import { makeCodexContextRestores } from "./CodexContextRestores.ts";
 import * as CodexSurvivors from "../../provider/CodexSurvivors.ts";
 import { CodexDetachedAppServers } from "../../provider/CodexDetachedAppServerLive.ts";
@@ -799,7 +803,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             const selected = memoryByThread.get(threadId);
             const restoreKey = `${threadId}:${compactionId}:${selected?.generation ?? memoryDelivery.generation()}`;
             if (restoredCompactions.has(restoreKey)) return;
-            delete context.ntpo_memory;
+            for (const key of Object.keys(context)) if (isCodexMemoryKey(key)) delete context[key];
             if (selected && memorySnapshots) {
               const snapshot = yield* memorySnapshots
                 .revalidate(
@@ -819,7 +823,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 const validated = yield* Effect.try(() =>
                   MemoryContext.validateMemoryContext(snapshot),
                 );
-                context.ntpo_memory = { kind: "untrusted", value: validated.renderedText };
+                Object.assign(context, codexMemoryEntries(validated.renderedText));
               } else yield* clearMemoryDelivery(threadId, selected.threadId);
             } else yield* clearMemoryDelivery(threadId);
             if (Object.keys(context).length === 0) return;
@@ -6885,10 +6889,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   ? undefined
                   : yield* Effect.try(() => MemoryContext.validateMemoryContext(fresh));
               yield* clearMemoryDelivery(threadId);
-              const context = { ...previous };
-              delete context.ntpo_memory;
-              if (fresh && validated)
-                context.ntpo_memory = { kind: "untrusted", value: validated.renderedText };
+              const context = {
+                ...previous,
+                ...codexMemoryEntries(validated?.renderedText, previous),
+              };
               yield* Ref.update(additionalContextByThread, (current) =>
                 new Map(current).set(threadId, context),
               );
@@ -7092,7 +7096,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               yield* sendCodexSteerContext(
                 additionalContextByThread,
                 threadId,
-                turnInput.appContext ?? [],
+                (turnInput.appContext ?? []).filter(({ key }) => !isCodexMemoryKey(key)),
                 (notes) =>
                   client.request("turn/steer", {
                     expectedTurnId: activeTurn.nativeTurnId,
