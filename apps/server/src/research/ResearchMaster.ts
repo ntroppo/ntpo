@@ -15,6 +15,7 @@ import { ProviderInstanceRegistry } from "../provider/ProviderInstanceRegistry.t
 import { TextGeneration } from "../textGeneration/TextGeneration.ts";
 import { directPersonSession } from "./ResearchPersonAdmission.ts";
 import { SocketSession } from "../auth/SessionSocketLifetime.ts";
+import { interviewEffortOption } from "./ResearchInterview.ts";
 
 const encodeResult = Schema.encodeEffect(Schema.fromJsonString(MasterModelOutput));
 const unavailable = () =>
@@ -74,6 +75,22 @@ export const makeMaster = Effect.gen(function* () {
       Number(r.instanceId === preferred?.instanceId && r.model === preferred.model);
     return routes.sort((a, b) => rank(b) - rank(a));
   });
+  // The request carries no effort, so it comes from the reviewer chosen in settings.
+  const chosenEffort = Effect.fn("ResearchMaster.chosenEffort")(function* (route: MasterRoute) {
+    if (!registry || !service || route.destination !== route.instanceId) return null;
+    const settings = yield* service.getSettings.pipe(Effect.mapError(unavailable));
+    const chosen = settings.researchReviewModelSelection;
+    if (chosen?.instanceId !== route.instanceId || chosen.model !== route.model) return null;
+    const entry = yield* registry.getInstance(route.instanceId);
+    if (!entry) return null;
+    const model = (yield* entry.snapshot.getSnapshot).models.find((m) => m.slug === route.model);
+    const descriptors = model?.capabilities?.optionDescriptors ?? [];
+    for (const { id, value } of chosen.options ?? []) {
+      const effort = typeof value === "string" ? interviewEffortOption(descriptors, value) : null;
+      if (effort?.id === id) return effort;
+    }
+    return null;
+  });
   const review = Effect.fn("ResearchMaster.review")(function* (input: MasterRequest) {
     const { route, bundle, confirmedBytes } = input;
     if (!fs || !generation?.generateMasterReview) return yield* unavailable();
@@ -94,6 +111,7 @@ export const makeMaster = Effect.gen(function* () {
         reason: "confirmation_required",
         message: "Review the evidence again.",
       });
+    const effort = yield* chosenEffort(route);
     const cwd = yield* fs
       .makeTempDirectoryScoped({ prefix: "ntpo-master-" })
       .pipe(Effect.mapError(unavailable));
@@ -101,7 +119,11 @@ export const makeMaster = Effect.gen(function* () {
       .generateMasterReview({
         cwd,
         prompt,
-        modelSelection: { instanceId: route.instanceId, model: route.model },
+        modelSelection: {
+          instanceId: route.instanceId,
+          model: route.model,
+          ...(effort ? { options: [effort] } : {}),
+        },
       })
       .pipe(Effect.mapError(unavailable));
     if (Buffer.byteLength(yield* encodeResult(result).pipe(Effect.mapError(unavailable))) > 262144)
@@ -110,7 +132,7 @@ export const makeMaster = Effect.gen(function* () {
   });
   const request = (input: MasterRequest) =>
     Effect.scoped(review(input)).pipe(
-      Effect.timeout("120 seconds"),
+      Effect.timeout("180 seconds"),
       Effect.catchTags({ TimeoutError: () => Effect.fail(unavailable()) }),
     );
   return { models, request };

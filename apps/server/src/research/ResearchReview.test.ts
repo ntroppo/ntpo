@@ -256,6 +256,20 @@ describe("ResearchReview", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("keeps one version when the latest report is published again unchanged", () =>
+    Effect.gen(function* () {
+      const research = yield* ResearchService.ResearchService;
+      const first = yield* research.reportPublish({ projectId, title: "t", markdown: v1 });
+      const { reportId } = first;
+      const publish = (title: string, markdown: string) =>
+        research.reportPublish({ projectId, reportId, title, markdown });
+      assert.deepStrictEqual(yield* publish("t", v1), first);
+      assert.strictEqual((yield* publish("t", v2)).version, 2);
+      assert.strictEqual((yield* publish("t", v1)).version, 3, "a revert is a new version");
+      assert.strictEqual((yield* publish("renamed", v1)).version, 4, "a new title is kept");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("edits a similar line instead of drifting it", () =>
     Effect.gen(function* () {
       const research = yield* ResearchService.ResearchService;

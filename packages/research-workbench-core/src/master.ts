@@ -141,6 +141,8 @@ function required(v: unknown) {
   if (typeof v !== "string" || !v.trim()) throw Error("incomplete");
   return v.trim();
 }
+const optional = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const texts = (v: unknown) => (Array.isArray(v) ? v.map(optional).filter(Boolean) : []);
 function list(v: unknown): unknown[] {
   if (!Array.isArray(v) || v.length > 100) throw Error("incomplete");
   return v;
@@ -173,16 +175,19 @@ export function verifyMasterAnalysis(bundle: MasterBundle, raw: unknown): Master
         ].join("\n"),
       ),
     );
-    function point(v: unknown, question = false): MasterPoint {
-      if (!record(v)) throw Error("invalid");
-      const text = required(v.text);
-      const evidenceIds = list(question && v.evidenceIds === undefined ? [] : v.evidenceIds)
-        .map(required)
-        .filter((id) => {
-          if (valid.has(id)) return true;
-          dropped.add(id);
-          return false;
-        });
+    // One blank item must not cost the whole paid review, so blank items are left out.
+    function points<T>(raw: unknown, build: (point: MasterPoint, v: Record<string, unknown>) => T) {
+      return list(raw).flatMap((v) => {
+        const text = record(v) ? optional(v.text) : "";
+        return record(v) && text ? [build(point(text, v.evidenceIds), v)] : [];
+      });
+    }
+    function point(text: string, ids: unknown): MasterPoint {
+      const evidenceIds = texts(ids).filter((id) => {
+        if (valid.has(id)) return true;
+        dropped.add(id);
+        return false;
+      });
       const unknown = [...new Set(numbers(text).filter((n) => !source.has(n)))];
       return {
         text,
@@ -199,32 +204,37 @@ export function verifyMasterAnalysis(bundle: MasterBundle, raw: unknown): Master
       return {
         judgment,
         reason,
-        proposal: typeof v.proposal === "string" ? v.proposal.trim() : "",
+        proposal: optional(v.proposal),
         ...(unknown.length ? { unverifiedNumbers: unknown } : {}),
       };
     }
-    const observations = list(data.observations).map((v) => point(v));
-    const interpretations = list(data.interpretations).map((v) => point(v));
-    const counterarguments = list(data.counterarguments).map((v) => ({
-      ...point(v),
-      checkExperiment: required(record(v) && v.checkExperiment),
+    const verdict = record(data.verdict) ? verdictOf(data.verdict) : undefined;
+    const observations = points(data.observations, (item) => item);
+    const interpretations = points(data.interpretations, (item) => item);
+    const counterarguments = points(data.counterarguments, (item, v) => ({
+      ...item,
+      checkExperiment: optional(v.checkExperiment),
+    })).filter((item) => item.checkExperiment);
+    const questions = points(data.questions, (item, v) => ({
+      ...item,
+      ...(typeof v.missingControl === "string" ? { missingControl: v.missingControl } : {}),
     }));
-    const questions = list(data.questions).map((v) => ({
-      ...point(v, true),
-      ...(record(v) && typeof v.missingControl === "string"
-        ? { missingControl: v.missingControl }
-        : {}),
-    }));
-    const v = data.verdict;
-    const verdict = record(v) ? verdictOf(v) : undefined;
+    const given = [data.observations, data.interpretations, data.counterarguments, data.questions];
+    const kept = [observations, interpretations, counterarguments, questions];
+    if (
+      !verdict &&
+      given.some((items) => list(items).length) &&
+      !kept.some((items) => items.length)
+    )
+      throw Error("incomplete");
     const p = data.planDraft;
     const planDraft =
-      record(p) && p.question
+      record(p) && optional(p.question)
         ? {
-            question: required(p.question),
+            question: optional(p.question),
             baseline: typeof p.baseline === "string" ? p.baseline : "",
             candidate: typeof p.candidate === "string" ? p.candidate : "",
-            controls: list(p.controls).map(required),
+            controls: texts(p.controls),
             criterion: typeof p.criterion === "string" ? p.criterion : "",
           }
         : undefined;

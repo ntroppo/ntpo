@@ -4,8 +4,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { nowMs } from "./researchStudyFlowModel.ts";
 
-// The model call stops at 120 seconds, so an older running row lost its server.
-const ABANDONED_AFTER_MS = 150_000;
+// The model call stops at 180 seconds, so an older running row lost its server.
+const ABANDONED_AFTER_MS = 210_000;
 const MAX_LISTED = 200;
 const reviewJson = Schema.fromJsonString(ResearchRunReview);
 const decodeReview = Schema.decodeEffect(reviewJson);

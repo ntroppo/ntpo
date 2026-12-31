@@ -1,14 +1,30 @@
 import { assert, it } from "@effect/vitest";
-import { ProviderInstanceId, ResearchError, type MasterModelOutput } from "@ntpo/contracts";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  AuthSessionId,
+  ProviderInstanceId,
+  ResearchError,
+  type MasterModelOutput,
+  type MasterRequest,
+  type ModelSelection,
+} from "@ntpo/contracts";
+import type { ProviderInstance } from "@ntpo/provider-core/server/driver";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+import { masterPrompt } from "../../../../packages/research-workbench-core/src/master.ts";
+import { SocketSession } from "../auth/SessionSocketLifetime.ts";
 import { ProviderInstanceRegistry } from "../provider/ProviderInstanceRegistry.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { TextGeneration } from "../textGeneration/TextGeneration.ts";
 import { dbFile, host, project, projectId } from "./ResearchAllocation.testkit.ts";
+import { makeMaster } from "./ResearchMaster.ts";
 import * as ReviewMonitor from "./ResearchRunReviewMonitor.ts";
 import { setAutoReviewForSession, startRunReview } from "./ResearchRunReview.ts";
 import { getStudyStateForSession } from "./ResearchStudyFlow.ts";
@@ -36,10 +52,12 @@ const output: MasterModelOutput = {
   },
 };
 
-const completedRun = Effect.gen(function* () {
-  yield* project;
+const completedRun = Effect.fn("completedRun")(function* (experimentCommand?: string) {
   const gate = yield* Fixture.gates;
-  const started = yield* Fixture.launch(yield* Fixture.connections, gate.input);
+  const started = yield* Fixture.launch(yield* Fixture.connections, {
+    ...gate.input,
+    ...(experimentCommand ? { experimentCommand } : {}),
+  });
   const workspace = started.run.workspace;
   if (!workspace) throw new Error("Missing local workspace");
   yield* awaitFile(gate.entered);
@@ -94,7 +112,8 @@ it.live("keeps one review per run at a time and stores its verdict or its failur
   Effect.gen(function* () {
     const file = yield* dbFile;
     yield* Effect.gen(function* () {
-      const study = yield* completedRun;
+      yield* project;
+      const study = yield* completedRun();
       const asked = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
       const slow = {
@@ -144,7 +163,8 @@ it.live("reviews a finished run by itself only where a person turned that on, an
     const file = yield* dbFile;
     const prompts: string[] = [];
     yield* Effect.gen(function* () {
-      const study = yield* completedRun;
+      yield* project;
+      const study = yield* completedRun();
       const settings = yield* ServerSettingsService;
       const { sweep } = yield* ReviewMonitor.ResearchRunReviewMonitor;
       yield* sweep;
@@ -173,4 +193,130 @@ it.live("reviews a finished run by itself only where a person turned that on, an
       assert.notInclude(prompts[0], "userHypothesis");
     }).pipe(Effect.scoped, Effect.provide(yield* services(file, prompts)));
   }).pipe(Effect.provide(host)),
+);
+
+it.live("leaves an inconclusive run to a person instead of reviewing it by itself", () =>
+  Effect.gen(function* () {
+    const file = yield* dbFile;
+    const prompts: string[] = [];
+    yield* Effect.gen(function* () {
+      yield* project;
+      const study = yield* completedRun("echo median_ms=12");
+      const settings = yield* ServerSettingsService;
+      const { sweep } = yield* ReviewMonitor.ResearchRunReviewMonitor;
+      yield* settings.updateSettings({ researchReviewStart: "auto" });
+      yield* sweep;
+      assert.lengthOf(yield* study.reviews, 0);
+      assert.lengthOf(prompts, 0);
+
+      const later = yield* completedRun();
+      yield* sweep;
+      assert.lengthOf(prompts, 1, "an older inconclusive run does not hold back the next one");
+      assert.deepEqual(
+        (yield* later.reviews).map((review) => review.runId),
+        [later.runId],
+      );
+
+      const master = { request: () => Effect.succeed(output) };
+      const options = { trigger: "person" as const, awaitResult: true };
+      yield* startRunReview(study.person, master, study.input, options);
+      const own = (yield* study.reviews).filter((review) => review.runId === study.runId);
+      assert.lengthOf(own, 1);
+      assert.deepInclude(own[0]!, { trigger: "person", status: "completed" });
+    }).pipe(Effect.scoped, Effect.provide(yield* services(file, prompts)));
+  }).pipe(Effect.provide(host)),
+);
+
+it.effect("waits for a slow reviewer and sends the effort chosen in settings", () =>
+  Effect.gen(function* () {
+    const instanceId = ProviderInstanceId.make("codex");
+    const direct = { instanceId, model: "example", label: "ChatGPT", destination: "codex" };
+    const sent = yield* Queue.unbounded<ModelSelection>();
+    const instance = {
+      enabled: true,
+      instanceId,
+      textGeneration: { generateMasterReview: () => Effect.succeed(output) },
+      snapshot: {
+        getSnapshot: Effect.succeed({
+          enabled: true,
+          installed: true,
+          status: "ready",
+          driver: "codex",
+          displayName: direct.label,
+          auth: { status: "authenticated" },
+          models: [
+            {
+              slug: direct.model,
+              capabilities: {
+                optionDescriptors: [
+                  {
+                    type: "select",
+                    id: "reasoningEffort",
+                    label: "Effort",
+                    options: ["low", "high"].map((id) => ({ id, label: id })),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      },
+    } as unknown as ProviderInstance;
+    const bundle: MasterRequest["bundle"] = {
+      projectId: "p",
+      versionId: "1",
+      claim: { id: "c", kind: "general", quote: "", text: "" },
+      evidence: [],
+      comparisons: [],
+      openQuestions: [],
+    };
+    const confirmedBytes = Buffer.byteLength(masterPrompt(bundle));
+    yield* Effect.gen(function* () {
+      const settings = yield* ServerSettingsService;
+      const master = yield* makeMaster;
+      const ask = Effect.fn("ask")(function* (value: string) {
+        yield* settings.updateSettings({
+          researchReviewModelSelection: {
+            instanceId,
+            model: direct.model,
+            options: [{ id: "reasoningEffort", value }],
+          },
+        });
+        const asked = yield* Effect.forkChild(
+          master.request({ route: direct, bundle, confirmedBytes }),
+        );
+        const selection = yield* Queue.take(sent);
+        yield* TestClock.adjust("170 seconds");
+        assert.deepEqual(yield* Fiber.join(asked), output);
+        return selection;
+      });
+      assert.deepEqual((yield* ask("high")).options, [{ id: "reasoningEffort", value: "high" }]);
+      assert.isUndefined((yield* ask("unknown")).options);
+    }).pipe(
+      Effect.provideService(SocketSession, {
+        sessionId: AuthSessionId.make("test"),
+        scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+        principalKind: "person",
+        subject: "desktop-bootstrap",
+        method: "bearer-access-token",
+      }),
+      Effect.provide(
+        Layer.mergeAll(
+          NodeFileSystem.layer,
+          ServerSettingsService.layerTest(),
+          Layer.mock(ProviderInstanceRegistry)({
+            listInstances: Effect.succeed([instance]),
+            getInstance: () => Effect.succeed(instance),
+          }),
+          Layer.mock(TextGeneration)({
+            generateMasterReview: ({ modelSelection }) =>
+              Queue.offer(sent, modelSelection).pipe(
+                Effect.andThen(Effect.sleep("170 seconds")),
+                Effect.as(output),
+              ),
+          }),
+        ),
+      ),
+    );
+  }),
 );

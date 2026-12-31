@@ -46,12 +46,33 @@ it("recovers truncated, missing and malformed fields", () => {
     {},
     null,
     { ...raw, questions: undefined },
-    { ...raw, counterarguments: [{}] },
+    { observations: [{}], interpretations: [], counterarguments: [{}], questions: [] },
   ])
     expect(verifyMasterAnalysis(bundle, bad)).toMatchObject({
       interrupted: true,
       rawFallback: expect.any(String),
     });
+});
+it("drops blank items and keeps the rest of the review", () => {
+  const verdict = { judgment: "consistent", reason: "4 ms", proposal: "" };
+  const blank = { text: " ", evidenceIds: [] };
+  const result = verifyMasterAnalysis(bundle, {
+    observations: [blank, ...raw.observations, {}, null],
+    interpretations: [blank],
+    counterarguments: [
+      { text: "no check", checkExperiment: "", evidenceIds: [] },
+      ...raw.counterarguments,
+    ],
+    questions: [{ text: "" }, ...raw.questions],
+    planDraft: { question: "Q", controls: ["", "seed"], criterion: "" },
+    verdict,
+  });
+  expect(result).toMatchObject({ interrupted: false, verdict, planDraft: { controls: ["seed"] } });
+  if (result.interrupted) return;
+  expect(result.observations.map((item) => item.text)).toEqual([raw.observations[0]?.text]);
+  expect(result.interpretations).toEqual([]);
+  expect(result.counterarguments.map((item) => item.text)).toEqual(["대안"]);
+  expect(result.questions.map((item) => item.text)).toEqual(["기간?"]);
 });
 it("keeps a verdict, flags numbers it cannot trace and rejects one without a reason", () => {
   const verdict = {

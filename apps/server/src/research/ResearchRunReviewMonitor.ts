@@ -18,9 +18,18 @@ import { TextGeneration } from "../textGeneration/TextGeneration.ts";
 import { makeMaster } from "./ResearchMaster.ts";
 import { newestPersonSession, storedPerson } from "./ResearchPersonSession.ts";
 import { recordMissingReviewer, startRunReview } from "./ResearchRunReview.ts";
+import { classifyStudy, readRunRevision } from "./ResearchStudyReports.ts";
 
 // Providers report their models a while after the server starts.
 const REVIEWER_GRACE_MS = 2 * 60_000;
+const MAX_DUE_RUNS = 100;
+
+// An unreadable revision counts as conclusive, so starting its review reports the problem.
+const checksWereInconclusive = (projectId: ProjectId, runId: string) =>
+  readRunRevision(projectId, runId).pipe(
+    Effect.map(({ material }) => classifyStudy(material).assessment === "inconclusive"),
+    Effect.orElseSucceed(() => false),
+  );
 
 export class ResearchRunReviewMonitor extends Context.Service<
   ResearchRunReviewMonitor,
@@ -45,7 +54,7 @@ const make = Effect.gen(function* () {
       if (settings.researchReviewStart === "manual" || (yield* AutomationHold.isHeld)) return;
       const all = settings.researchReviewStart === "auto" ? 1 : 0;
       const now = yield* DateTime.now;
-      const [due] = yield* sql<{
+      const candidates = yield* sql<{
         run_id: string;
         study_id: string;
         project_id: string;
@@ -61,7 +70,14 @@ const make = Effect.gen(function* () {
           AND r.finished_at>${now.epochMilliseconds - RESEARCH_AUTO_REVIEW_WINDOW_MS}
           AND (${all}=1 OR s.auto_review=1)
           AND NOT EXISTS(SELECT 1 FROM research_study_reviews v WHERE v.run_id=r.run_id)
-        ORDER BY r.finished_at LIMIT 1`;
+        ORDER BY r.finished_at LIMIT ${MAX_DUE_RUNS}`;
+      // Look past inconclusive runs, or the oldest one would hold back every later review.
+      let due: (typeof candidates)[number] | undefined;
+      for (const run of candidates) {
+        if (yield* checksWereInconclusive(ProjectId.make(run.project_id), run.run_id)) continue;
+        due = run;
+        break;
+      }
       if (!due?.session_id) return;
       const person = yield* storedPerson(sessions, due.session_id);
       if (Option.isNone(person)) return;

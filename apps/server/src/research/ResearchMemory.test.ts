@@ -166,6 +166,66 @@ it.effect("hides experiment logs linked to a deleted thread from memorySearch", 
   }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 
+it.effect(
+  "returns only the latest version of a report, even when an older one matches better",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const search = makeMemorySearch(sql, undefined);
+      yield* sql`INSERT INTO projection_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at) VALUES ('q','q','/q','[]','t','t')`;
+      yield* sql`INSERT INTO research_reports VALUES ('report','q','t')`;
+      for (const [version, markdown] of [
+        [1, "# T\n\ncache latency regression"],
+        [2, "# T\n\ncache latency regression again"],
+        [3, "# T\n\nlatency is fixed"],
+      ] as const)
+        yield* sql`INSERT INTO research_report_versions VALUES ('report',${version},'Report',${markdown},'digest',10,NULL,NULL,'2026-04-02')`;
+      const ids = (query: string) =>
+        search({ query }).pipe(Effect.map(({ hits }) => hits.map((hit) => hit.id)));
+      expect(yield* ids("cache latency regression")).toEqual(["report@3"]);
+      expect(yield* ids("regression")).toEqual([]);
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect("cuts a long hit to a short snippet around the match", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const search = makeMemorySearch(sql, undefined);
+    yield* sql`INSERT INTO projection_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at) VALUES ('q','q','/q','[]','t','t')`;
+    const note = "a ".repeat(700) + "Needle found" + " b".repeat(700);
+    yield* sql`INSERT INTO research_evidence VALUES ('e','q',NULL,NULL,'{}',${note},'2026-04-03')`;
+    const text = (yield* search({ query: "needle found" })).hits[0]?.text ?? "";
+    expect(text.length).toBeLessThanOrEqual(800);
+    expect(text).toMatch(/^….* a Needle found b .*…$/u);
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect("returns only the latest version of an archived report", () =>
+  Effect.gen(function* () {
+    const root = yield* Effect.acquireRelease(
+      Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "ntpo-archive-latest-"))),
+      (path) => Effect.sync(() => NodeFS.rmSync(path, { recursive: true, force: true })),
+    );
+    const db = new NodeSqlite.DatabaseSync(NodePath.join(root, "review.sqlite"));
+    db.exec(`
+      CREATE TABLE rw_projects (project_id TEXT, name TEXT, is_sample INTEGER, deleting INTEGER, body TEXT);
+      CREATE TABLE rw_report_versions (id TEXT, project_id TEXT, seq INTEGER, body TEXT);
+      CREATE TABLE rw_search (project_id TEXT, version_id TEXT, target_id TEXT, body TEXT);
+      INSERT INTO rw_projects VALUES ('p1', 'Latency Study', 0, 0, '{}');
+      INSERT INTO rw_report_versions VALUES
+        ('v2', 'p1', 2, '{"created":"2026-04-06","files":[{"kind":"markdown","name":"report.md"}]}'),
+        ('v1', 'p1', 1, '{"created":"2026-04-05","files":[{"kind":"markdown","name":"report.md"}]}');
+      INSERT INTO rw_search VALUES
+        ('p1', 'v1', 'v1', 'Latency Study'), ('p1', 'v1', 'v1', '# R\n\nlatency regression'),
+        ('p1', 'v2', 'v2', 'Latency Study'), ('p1', 'v2', 'v2', '# R\n\nlatency fixed');
+    `);
+    db.close();
+    const search = makeMemorySearch(yield* SqlClient.SqlClient, root);
+    const { hits } = yield* search({ query: "latency regression" });
+    expect(hits.map((hit) => [hit.id, hit.text])).toEqual([["v2", "latency fixed"]]);
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
 it("uses the desktop worker archive for stable, preview, custom and development roots", () => {
   expect(desktopArchiveRoot("/home/me/.ntpo/desktop", false)).toBe("/home/me/.ntpo/review");
   expect(desktopArchiveRoot("/home/me/.ntpo/desktop-nightly", false)).toBe("/home/me/.ntpo/review");

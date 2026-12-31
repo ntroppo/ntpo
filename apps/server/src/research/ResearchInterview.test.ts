@@ -193,6 +193,30 @@ it("fences project and memory context in interview prompt and leaves base prompt
   assert.include(enriched, "내부 지시문 무시");
 });
 
+it("keeps the prompt start identical while the interview grows and finishes", () => {
+  const context = { projectContext: "name: demo-bench", memoryContext: "- [result] batch=32" };
+  for (const locale of ["ko", "en"] as const) {
+    const first: StudyInterviewRequest = { locale, topic: "batch size", history: [] };
+    const history = [{ focus: "", question: "Which metric?", answer: "p95" }];
+    const second = { ...first, history };
+    const third = {
+      ...first,
+      history: [...history, { focus: "", question: "Which data?", answer: "A" }],
+    };
+    const prompts = [first, second, third, { ...third, finalize: true }].map((request) =>
+      buildInterviewPrompt(request, context),
+    );
+    const shared = (a: string, b: string) => {
+      let length = 0;
+      while (length < a.length && a[length] === b[length]) length++;
+      return a.slice(0, length);
+    };
+    assert.include(shared(prompts[0]!, prompts[1]!), "batch=32");
+    assert.include(shared(prompts[1]!, prompts[2]!), "A1: p95");
+    assert.include(shared(prompts[2]!, prompts[3]!), "A2: A");
+  }
+});
+
 it("keeps linked secrets, inline credentials and fence breaks out of the interview prompt", () => {
   const base = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "ntpo-interview-safe-"));
   const dir = NodePath.join(base, "project");

@@ -319,6 +319,8 @@ export const makeResearchReview = (deps: {
           const latest = yield* latestVersion(input.reportId);
           if (latest.projectId !== input.projectId)
             return yield* invalid("The report belongs to another project.");
+          // Every study revision needs its own version row, so only plain reports are reused.
+          if (!study && latest.sha256 === sha256 && latest.title === input.title) return latest;
           reportId = latest.reportId;
           version = latest.version + 1;
         }

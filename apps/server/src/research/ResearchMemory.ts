@@ -17,6 +17,19 @@ type Row = Omit<ResearchMemoryHit, "rules" | "visibility" | "store"> & {
   markdown: string | null;
 };
 const normalize = (text: string) => text.normalize("NFKC").toLowerCase().trim();
+const SNIPPET_CHARS = 800;
+/** Cuts long text around its first match. Normalizing can change the length, so scale the index. */
+function snippetOf(text: string, body: string, phrase: string, terms: readonly string[]) {
+  if (text.length <= SNIPPET_CHARS) return text;
+  const whole = body.indexOf(phrase);
+  const found = terms.map((term) => body.indexOf(term)).filter((index) => index >= 0);
+  const match = whole >= 0 ? whole : found.length ? Math.min(...found) : 0;
+  const room = SNIPPET_CHARS - 2;
+  const at = Math.round((match * text.length) / body.length);
+  const start = Math.max(0, Math.min(at - room / 2, text.length - room));
+  const end = start + room;
+  return (start > 0 ? "…" : "") + text.slice(start, end) + (end < text.length ? "…" : "");
+}
 const parseRules = Schema.decodeUnknownOption(Schema.fromJsonString(ResearchLockRules));
 
 export const makeMemorySearch = (sql: SqlClient.SqlClient, root: string | undefined) =>
@@ -53,7 +66,7 @@ export const makeMemorySearch = (sql: SqlClient.SqlClient, root: string | undefi
         else if (meta.includes(term)) score++;
       }
       if (!score) return;
-      ranked.push({ hit, score });
+      ranked.push({ hit: { ...hit, text: snippetOf(hit.text, body, phrase, terms) }, score });
       ranked.sort(
         (a, b) =>
           b.score - a.score ||
@@ -94,6 +107,7 @@ export const makeMemorySearch = (sql: SqlClient.SqlClient, root: string | undefi
           v.title,NULL,substr(v.markdown,1,65536),NULL
         FROM research_report_versions v JOIN research_reports r ON r.report_id=v.report_id
         WHERE ${input.factsOnly ? 0 : 1}=1
+          AND v.version=(SELECT max(n.version) FROM research_report_versions n WHERE n.report_id=v.report_id)
         UNION ALL
         SELECT r.run_id,'result',s.project_id,s.thread_id,r.run_id,NULL,NULL,
           strftime('%Y-%m-%dT%H:%M:%fZ',coalesce(r.finished_at,r.started_at)/1000.0,'unixepoch'),
@@ -152,6 +166,15 @@ export const makeMemorySearch = (sql: SqlClient.SqlClient, root: string | undefi
         ...(rules && rules._tag === "Some" ? { rules: rules.value } : {}),
       });
     }
-    if (root && !input.factsOnly) yield* Effect.sync(() => archiveSummaries(root, add));
+    if (root && !input.factsOnly)
+      yield* Effect.sync(() => {
+        // An archive project holds the versions of one report.
+        const latest = new Map<string, ResearchMemoryHit>();
+        archiveSummaries(root, (hit) => {
+          if ((hit.version ?? 0) > (latest.get(hit.projectId)?.version ?? 0))
+            latest.set(hit.projectId, hit);
+        });
+        latest.forEach((hit) => add(hit));
+      });
     return { localOnly: true, hits: ranked.map((r) => r.hit) } satisfies ResearchMemorySearchResult;
   });
