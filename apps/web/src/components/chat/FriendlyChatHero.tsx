@@ -1,27 +1,29 @@
-import { MessageSquareIcon } from "~/components/solar";
-import { ProviderLogo } from "./ProviderLogo";
+import { useState } from "react";
+
+import { getNtpoHeroGreeting } from "./ntpoAsciiLogo";
+import { NtpoAsciiLogoHero } from "./NtpoAsciiLogoHero";
 
 export type FriendlyAgentDriver = "claudeAgent" | "codex" | null;
 
 export interface FriendlyChatHeroProps {
   readonly driver: FriendlyAgentDriver;
   readonly ko: boolean;
+  /** Optional hour override (0-23) for deterministic tests and previews. */
+  readonly hour?: number | undefined;
   readonly children?: React.ReactNode;
 }
 
-export function FriendlyChatHero({ driver, ko, children }: FriendlyChatHeroProps) {
+export function FriendlyChatHero({ ko, hour, children }: FriendlyChatHeroProps) {
+  const [currentHour] = useState(() => new Date().getHours());
+  const greeting = getNtpoHeroGreeting(hour ?? currentHour, ko);
   return (
     <div
       data-friendly-chat-hero
-      className="mx-auto mb-2 flex w-full max-w-(--chat-content-max-width) flex-col items-center gap-3 text-center"
+      className="mx-auto mb-3 flex w-full max-w-(--chat-content-max-width) flex-col items-center gap-3 text-center"
     >
-      {driver ? (
-        <ProviderLogo driver={driver} className="size-6" />
-      ) : (
-        <MessageSquareIcon aria-hidden className="size-6 text-foreground/85" />
-      )}
-      <h1 className="text-xl font-semibold tracking-tight text-foreground @md/chat-lane:text-2xl">
-        {ko ? "무엇을 해볼까요?" : "What can we work on?"}
+      <NtpoAsciiLogoHero />
+      <h1 className="text-lg font-medium tracking-tight text-foreground/90 @md/chat-lane:text-xl">
+        {greeting}
       </h1>
       {children ? (
         <div className="flex w-full min-w-0 flex-wrap items-center justify-center text-sm text-muted-foreground">
