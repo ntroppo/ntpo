@@ -1,4 +1,5 @@
 import "~/index.css";
+import { page, userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
 import { fakeTimers, render } from "../../../test/render";
 import { FriendlyChatHero } from "./FriendlyChatHero";
@@ -51,6 +52,37 @@ it("changes the greeting on a screen that stays open past the hour", async () =>
 
   vi.advanceTimersByTime(31_000);
   await vi.waitFor(() => expect(heading.element().textContent).not.toBe(morning));
+});
+
+it("moves the logo under the pointer and settles once the pointer leaves", async () => {
+  await using screen = await render(<FriendlyChatHero driver={null} ko />);
+  const logo = page.elementLocator(
+    screen.container.querySelector<HTMLElement>("[data-ntpo-dot-logo]") ?? screen.container,
+  );
+
+  await logo.hover();
+  await expect.element(logo).toHaveAttribute("data-moving");
+  await userEvent.unhover(logo);
+  await expect.element(logo).not.toHaveAttribute("data-moving");
+});
+
+it("keeps the logo still for people who asked for less motion", async () => {
+  using _media = vi.spyOn(window, "matchMedia").mockImplementation((query) =>
+    Object.assign(new EventTarget(), {
+      matches: query.includes("reduce"),
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+    }),
+  );
+  await using screen = await render(<FriendlyChatHero driver={null} ko />);
+  const logo = page.elementLocator(
+    screen.container.querySelector<HTMLElement>("[data-ntpo-dot-logo]") ?? screen.container,
+  );
+
+  await logo.hover();
+  await expect.element(logo).not.toHaveAttribute("data-moving");
 });
 
 it("shows the project selector as the only control when passed", async () => {
