@@ -119,7 +119,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
             ownRuntimeProtocolRanges(ORCHESTRATION_PROTOCOL_VERSION),
           );
           expect(descriptor.capabilities.drainRestart).toBe(true);
-          expect(descriptor.capabilities.ntpoBotLibrary).toBe(true);
+          expect(descriptor.capabilities.ntpoBotLibrary).toBe(false);
           expect(descriptor.capabilities.offeredSourceControlProviders).toBe(true);
           expect(descriptor.capabilities.serverBrowser).toBeUndefined();
           expect(descriptor.capabilities.serverBrowserStopLoading).toBeUndefined();
@@ -216,17 +216,45 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
       expect(descriptor.capabilities.memoryHubProtocolVersion).toBeUndefined();
     }),
   );
-  it.effect("advertises the Slack channel in the assembled server descriptor", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "ntpo-slack-channel-" });
-      const descriptor = yield* ServerEnvironment.ServerEnvironment.use(
-        (environment) => environment.getDescriptor,
-      ).pipe(Effect.provide(layerServerEnvironment(baseDir)));
-      expect(descriptor.capabilities.slackChannel).toBe(true);
-      expect(descriptor.capabilities.ntpoBotHome).toBe(true);
-      expect(descriptor.capabilities.ntpoBotStatus).toBe(true);
-    }),
+  it.effect(
+    "hides bot and Slack channel capabilities by default and advertises them when opted in",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "ntpo-slack-channel-" });
+        const disabled = yield* ServerEnvironment.ServerEnvironment.use(
+          (environment) => environment.getDescriptor,
+        ).pipe(Effect.provide(layerServerEnvironment(baseDir)));
+        expect(disabled.capabilities.channelLedger).toBe(false);
+        expect(disabled.capabilities.slackChannel).toBe(false);
+        expect(disabled.capabilities.slackChannelAccess).toBe(false);
+        expect(disabled.capabilities.slackBotBindings).toBe(false);
+        expect(disabled.capabilities.ntpoBotHome).toBe(false);
+        expect(disabled.capabilities.ntpoBotStatus).toBe(false);
+        expect(disabled.capabilities.namedProjectParent).toBe(true);
+
+        const previousInAppBot = process.env.NTPO_FEATURE_IN_APP_BOT;
+        const previousBotChannels = process.env.NTPO_FEATURE_BOT_CHANNELS;
+        process.env.NTPO_FEATURE_IN_APP_BOT = "1";
+        process.env.NTPO_FEATURE_BOT_CHANNELS = "1";
+        try {
+          const enabled = yield* ServerEnvironment.ServerEnvironment.use(
+            (environment) => environment.getDescriptor,
+          ).pipe(Effect.provide(layerServerEnvironment(baseDir)));
+          expect(enabled.capabilities.channelLedger).toBe(true);
+          expect(enabled.capabilities.slackChannel).toBe(true);
+          expect(enabled.capabilities.slackChannelAccess).toBe(true);
+          expect(enabled.capabilities.slackBotBindings).toBe(true);
+          expect(enabled.capabilities.ntpoBotHome).toBe(true);
+          expect(enabled.capabilities.ntpoBotStatus).toBe(true);
+          expect(enabled.capabilities.ntpoBotLibrary).toBe(true);
+        } finally {
+          if (previousInAppBot === undefined) delete process.env.NTPO_FEATURE_IN_APP_BOT;
+          else process.env.NTPO_FEATURE_IN_APP_BOT = previousInAppBot;
+          if (previousBotChannels === undefined) delete process.env.NTPO_FEATURE_BOT_CHANNELS;
+          else process.env.NTPO_FEATURE_BOT_CHANNELS = previousBotChannels;
+        }
+      }),
   );
   it.effect.each([
     { platform: "darwin", environment: {}, survival: true },

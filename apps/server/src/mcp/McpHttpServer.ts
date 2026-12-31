@@ -100,6 +100,7 @@ import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as ChannelHandlers from "./toolkits/channel/handlers.ts";
 import { ChannelToolkit } from "./toolkits/channel/tools.ts";
+import { isServerBotEnabled } from "../channels/channelServerGate.ts";
 import * as DeviceHandlers from "./toolkits/device/handlers.ts";
 import {
   DeviceScreenshotTool,
@@ -601,7 +602,9 @@ const layerSshToolkitRegistration = catalogRegistrations.ssh.pipe(
 
 export const layerAttachmentToolkit = catalogRegistrations.attachment;
 
-const layerChannelToolkit = catalogRegistrations.channel;
+const layerChannelToolkit = Layer.unwrap(
+  Effect.sync(() => (isServerBotEnabled() ? catalogRegistrations.channel : Layer.empty)),
+);
 
 export const layerPullRequestsToolkit = catalogRegistrations.pullRequests;
 

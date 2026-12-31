@@ -154,6 +154,7 @@ import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as ChannelBotDirectory from "./channels/ChannelBotDirectory.ts";
 import * as ChannelBotMembers from "./channels/ChannelBotMembers.ts";
 import * as ChannelBotRegistry from "./channels/ChannelBotRegistry.ts";
+import { gateChannelWsHandlers } from "./channels/channelServerGate.ts";
 import * as ChannelGateway from "./channels/ChannelGateway.ts";
 import * as ChannelIdentityService from "./channels/ChannelIdentityService.ts";
 import * as ChannelLedger from "./channels/ChannelLedger.ts";
@@ -1405,60 +1406,63 @@ export const layerWsRpc = (
       const noteHandlers = yield* makeNoteRpcHandlersForSurface(
         clientOrigin.surface === "mobile" ? "mobile" : "web",
       );
-      const channelHandlers = ServerWsChannelRpcGroup.of({
-        [CHANNEL_GATEWAY_WS_METHODS.ensureBot]: (input) => channelBots.ensure(input, channelOwner),
-        ...ChannelBotRegistry.statusHandler(channelBots, channelOwner),
-        ...ChannelBotMembers.rpcHandlers(
-          channelBotMembers,
-          channelOwner,
-          reauthorizeSession(sessions, currentSessionId)([AuthOrchestrationOperateScope]),
-          {
-            service: scheduledTasks,
-            capture: scheduledTaskAccess.capture(captureTaskMemoryCeiling),
-          },
-          clientOrigin.surface !== "mobile",
-        ),
-        ...(yield* makeThreadFollowService(channelLedger)).rpcHandlers(
-          channelOwner,
-          channelEnvironmentId,
-          currentSessionId,
-        ),
-        ...(yield* channelBotWorkRpcHandlers(channelOwner)),
-        // Waits only for durable storage; the reply arrives later on the bot thread.
-        [CHANNEL_GATEWAY_WS_METHODS.ingest]: (input) =>
-          channelGateway.ingest(input, {
-            ...channelOwner,
-            caller: { type: "rpc", clientId: currentSessionId },
-          }),
-        [CHANNEL_GATEWAY_WS_METHODS.getTask]: (input) =>
-          readTaskForAttention(channelLedger, input, channelOwner.ownerId),
-        [CHANNEL_GATEWAY_WS_METHODS.listTasks]: (input) =>
-          channelLedger
-            .listTasks({
-              ownerId: channelOwner.ownerId,
-              statuses: input.status,
-              botId: input.botId,
-              limit: input.limit ?? 50,
-              cursor: input.cursor,
-            })
-            .pipe(
-              Effect.map((page) => ({
-                tasks: page.tasks,
-                ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }),
-              })),
-              Effect.mapError(() => new ChannelGatewayError({ reason: "persistence_failed" })),
-            ),
-        [CHANNEL_GATEWAY_WS_METHODS.getInput]: (input) =>
-          channelGateway.getInput(input.inputId, { ...channelOwner, caller: { type: "rpc" } }),
-        [CHANNEL_GATEWAY_WS_METHODS.createIdentityLink]: (input) =>
-          channelIdentities.createLink(input, channelOwner),
-        [CHANNEL_GATEWAY_WS_METHODS.unlinkIdentity]: (input) => channelIdentities.unlink(input),
-        [SLACK_CHANNEL_WS_METHODS.getSettings]: () => slackChannelSettings.get(),
-        [SLACK_CHANNEL_WS_METHODS.configure]: (input) =>
-          slackChannelSettings.configure(input, channelOwner),
-        [SLACK_CHANNEL_WS_METHODS.disconnect]: (input) => slackChannelSettings.disconnect(input),
-        [SLACK_CHANNEL_WS_METHODS.subscribeStatus]: () => slackChannelSettings.streamStatus(),
-      });
+      const channelHandlers = gateChannelWsHandlers(
+        ServerWsChannelRpcGroup.of({
+          [CHANNEL_GATEWAY_WS_METHODS.ensureBot]: (input) =>
+            channelBots.ensure(input, channelOwner),
+          ...ChannelBotRegistry.statusHandler(channelBots, channelOwner),
+          ...ChannelBotMembers.rpcHandlers(
+            channelBotMembers,
+            channelOwner,
+            reauthorizeSession(sessions, currentSessionId)([AuthOrchestrationOperateScope]),
+            {
+              service: scheduledTasks,
+              capture: scheduledTaskAccess.capture(captureTaskMemoryCeiling),
+            },
+            clientOrigin.surface !== "mobile",
+          ),
+          ...(yield* makeThreadFollowService(channelLedger)).rpcHandlers(
+            channelOwner,
+            channelEnvironmentId,
+            currentSessionId,
+          ),
+          ...(yield* channelBotWorkRpcHandlers(channelOwner)),
+          // Waits only for durable storage; the reply arrives later on the bot thread.
+          [CHANNEL_GATEWAY_WS_METHODS.ingest]: (input) =>
+            channelGateway.ingest(input, {
+              ...channelOwner,
+              caller: { type: "rpc", clientId: currentSessionId },
+            }),
+          [CHANNEL_GATEWAY_WS_METHODS.getTask]: (input) =>
+            readTaskForAttention(channelLedger, input, channelOwner.ownerId),
+          [CHANNEL_GATEWAY_WS_METHODS.listTasks]: (input) =>
+            channelLedger
+              .listTasks({
+                ownerId: channelOwner.ownerId,
+                statuses: input.status,
+                botId: input.botId,
+                limit: input.limit ?? 50,
+                cursor: input.cursor,
+              })
+              .pipe(
+                Effect.map((page) => ({
+                  tasks: page.tasks,
+                  ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }),
+                })),
+                Effect.mapError(() => new ChannelGatewayError({ reason: "persistence_failed" })),
+              ),
+          [CHANNEL_GATEWAY_WS_METHODS.getInput]: (input) =>
+            channelGateway.getInput(input.inputId, { ...channelOwner, caller: { type: "rpc" } }),
+          [CHANNEL_GATEWAY_WS_METHODS.createIdentityLink]: (input) =>
+            channelIdentities.createLink(input, channelOwner),
+          [CHANNEL_GATEWAY_WS_METHODS.unlinkIdentity]: (input) => channelIdentities.unlink(input),
+          [SLACK_CHANNEL_WS_METHODS.getSettings]: () => slackChannelSettings.get(),
+          [SLACK_CHANNEL_WS_METHODS.configure]: (input) =>
+            slackChannelSettings.configure(input, channelOwner),
+          [SLACK_CHANNEL_WS_METHODS.disconnect]: (input) => slackChannelSettings.disconnect(input),
+          [SLACK_CHANNEL_WS_METHODS.subscribeStatus]: () => slackChannelSettings.streamStatus(),
+        }),
+      );
       const decisionHandlers = WsDecisionRpcGroup.middleware(RpcInstrumentation).of({
         [WS_METHODS.decisionList]: (input) => decisions.list(decisionCaller, input),
         [WS_METHODS.decisionGet]: (input) => decisions.get(decisionCaller, input),

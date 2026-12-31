@@ -11,7 +11,10 @@
  *
  * @module ChannelLayers
  */
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+
+import { isServerBotChannelsEnabled, isServerBotEnabled } from "./channelServerGate.ts";
 
 import * as MemoryStore from "../memory/MemoryStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -151,13 +154,35 @@ export const makeLayerServicesWithSlack = (imessageLayer = ImessageChannelRuntim
 
 const layerServicesWithSlack = makeLayerServicesWithSlack();
 
-/**
- * Every channel service, the live Slack connection, the background owner loop, and the routine
- * line watcher. The watcher takes ScheduledTaskService from the server's orchestration layer, the
- * same instance every routine write publishes to.
- */
-export const layer = Layer.mergeAll(
+const layerBackgroundWorkers = Layer.mergeAll(
   ChannelRuntime.layerBackground,
   ChannelBotRoutineEvents.layer,
   layerBotAttentionExpiry,
-).pipe(Layer.provideMerge(layerServicesWithSlack), Layer.provide(SlackSdk.layer));
+);
+
+/**
+ * Channel layer assembled according to server bot/channel feature flags:
+ * - Default (both flags off): inert `layerServices` only (no background loops, Slack, or iMessage).
+ * - `inAppBot` only: background runtime over `layerServices` without Slack or iMessage.
+ * - `botChannels`: full live runtime with Slack and iMessage.
+ */
+export const layer: Layer.Layer<
+  Layer.Success<typeof layerServicesWithSlack>,
+  Layer.Error<typeof layerServicesWithSlack> | Layer.Error<typeof layerBackgroundWorkers>,
+  | Exclude<Layer.Services<typeof layerServicesWithSlack>, SlackSdk.SlackSdk>
+  | Exclude<
+      Layer.Services<typeof layerBackgroundWorkers>,
+      Layer.Success<typeof layerServicesWithSlack>
+    >
+> = Layer.unwrap(
+  Effect.sync(() => {
+    if (!isServerBotEnabled()) return layerServices;
+    if (!isServerBotChannelsEnabled()) {
+      return layerBackgroundWorkers.pipe(Layer.provideMerge(layerServices));
+    }
+    return layerBackgroundWorkers.pipe(
+      Layer.provideMerge(layerServicesWithSlack),
+      Layer.provide(SlackSdk.layer),
+    );
+  }),
+);
