@@ -504,6 +504,17 @@ Expand a tool call in the conversation to see its full command and output.
 Summaries shorten shell wrappers and can still describe the latest call after it
 finishes; the call's own result shows its status.
 
+### See delegated tasks as a map
+
+When a thread hands work to other threads, on this machine or a linked one, open the right panel
+and choose **Tasks** (`K` in the panel's list) to see those tasks in order. Lines join a task to the
+earlier tasks it builds on, and a dashed line marks another try after a failed or stopped one.
+Select a task for its result and its thread. Tasks waiting on you are marked **Your turn**, and you can
+answer them there. **List** shows the same tasks by state.
+
+The agent records what a task builds on when it delegates it, so tasks from before this version
+show without those lines. The map is on web and desktop, not in the mobile app.
+
 ## Snooze until later
 
 To change the choices in the snooze menu, open **Settings → General → Snooze options**.

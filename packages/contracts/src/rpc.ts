@@ -1968,6 +1968,12 @@ const WsOrchestrationV2GetNativeChildWorkRpc = Rpc.make(
   },
 );
 
+const WsOrchestrationV2GetThreadTasksRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.getThreadTasks, {
+  payload: OrchestrationV2RpcSchemas.getThreadTasks.input,
+  success: OrchestrationV2RpcSchemas.getThreadTasks.output,
+  error: Schema.Union([OrchestrationV2GetThreadProjectionError, EnvironmentAuthorizationError]),
+});
+
 const WsOrchestrationV2GetTurnItemRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.getTurnItem, {
   payload: OrchestrationV2RpcSchemas.getTurnItem.input,
   success: OrchestrationV2RpcSchemas.getTurnItem.output,
@@ -2481,6 +2487,7 @@ export const WsCoreWorkspaceRpcGroup = RpcGroup.make(
   WsOrchestrationV2StopWorkflowRpc,
   WsOrchestrationV2ForceStopThreadRpc,
   WsOrchestrationV2StopHeldTurnRpc,
+  WsOrchestrationV2GetThreadTasksRpc,
   WsOrchestrationV2GetTurnItemRpc,
   WsOrchestrationV2GetTurnDiffRpc,
   WsOrchestrationV2GetFullThreadDiffRpc,

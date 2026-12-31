@@ -6,34 +6,24 @@ import {
   targetedHandoffItem,
   targetedHandoffRead,
 } from "@ntpo/client-runtime/state/decision-inbox";
-import { AuthOrchestrationOperateScope } from "@ntpo/contracts";
-import { scopedThreadKey } from "@ntpo/client-runtime/environment";
-import { Link, Navigate, useNavigate } from "@tanstack/react-router";
+import { Link, Navigate } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useId, useState } from "react";
 
 import { isElectron } from "../../env";
-import { UncheckedGateBadge } from "../../research/gate/UncheckedGateBadge";
 import { GlobalResearchDecisions } from "../../research/inbox/GlobalResearchDecisions";
 import { OpenWorkspaces } from "../../research/shell/OpenWorkspaces";
 import { useThreadShell } from "../../state/entities";
 import { useEnvironment } from "../../state/environments";
-import { useEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { canOpenSideChat } from "../sideChat/sideChat.logic";
-import { queueSideChatQuestion } from "../sideChat/sideChatFromComposer";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { HandoffCard } from "../chat/HandoffCard";
-import { ComposerPendingApprovalActions } from "../chat/ComposerPendingApprovalActions";
-import { ComposerPendingApprovalPanel } from "../chat/ComposerPendingApprovalPanel";
 import { Button } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { DecisionDurableForm } from "./DecisionDurableForm";
-import { DecisionUserInputForm } from "./DecisionUserInputForm";
+import { DecisionAnswer, decisionBlockedBySync } from "./DecisionAnswer";
 import { useDecisionInbox } from "./useDecisionInbox";
 
 const noHandoff = Atom.make(AsyncResult.initial());
@@ -144,18 +134,7 @@ export function DecisionInbox({ target }: { readonly target?: DecisionRequestTar
                 onSkip={skip}
                 partial={snapshot.isLoading || snapshot.errors.length > 0}
                 feedAway={read === undefined && isDecisionItemWaiting(snapshot, current)}
-                blockedBySync={
-                  snapshot.loadingRefs.some(
-                    (ref) =>
-                      ref.environmentId === current.ref.environmentId &&
-                      ref.threadId === current.ref.threadId,
-                  ) ||
-                  snapshot.errors.some(
-                    ({ ref }) =>
-                      ref.environmentId === current.ref.environmentId &&
-                      ref.threadId === current.ref.threadId,
-                  )
-                }
+                blockedBySync={decisionBlockedBySync(snapshot, current)}
               />
             ) : !loadingHandoff &&
               !snapshot.isLoading &&
@@ -218,19 +197,11 @@ function DecisionCard({
   const gt = useGT();
   const locale = useLocale();
   const titleId = useId();
-  const navigate = useNavigate();
   const shell = useThreadShell(item.ref);
   const parentShell = useThreadShell(item.routing.parentRef ?? null);
   const parentTitle = parentShell?.title || item.routing.parentTitle;
   const environment = useEnvironment(item.ref.environmentId);
-  const canOperate = useEnvironmentScope(item.ref.environmentId, AuthOrchestrationOperateScope);
   const busy = submission?.phase === "submitting" || submission?.phase === "awaitingProjection";
-  // Durable decisions and approval handoffs are answered without the thread's live detail.
-  const durable = item.kind === "decision" || item.kind === "handoff";
-  const canRespond =
-    canOperate &&
-    (durable || (!blockedBySync && item.request.responseCapability !== "not_resumable"));
-  const disabled = busy || !canRespond;
   return (
     <article aria-labelledby={titleId} className="flex min-w-0 flex-col gap-6 wrap-anywhere">
       <div className="flex flex-col gap-1">
@@ -263,89 +234,17 @@ function DecisionCard({
               })}
         </p>
       </div>
-      {!canOperate ? <p role="status">{gt("This connection cannot answer decisions.")}</p> : null}
-      {item.routing.routedTo === "parent" ? (
-        <p role="status">
-          {parentTitle
-            ? gt("{agent} is handling this first. You can still answer.", { agent: parentTitle })
-            : gt("Its parent agent is handling this first. You can still answer.")}
-        </p>
-      ) : null}
-      {item.routing.escalation ? (
-        <p role="status">
-          {gt("Handed to you by {agent}: {reason}", {
-            agent: item.routing.escalation.by,
-            reason: item.routing.escalation.reason,
-          })}
-        </p>
-      ) : null}
-      {blockedBySync && !durable ? (
-        <p role="status">{gt("Wait for this thread to reconnect before answering.")}</p>
-      ) : null}
-      {item.kind === "decision" ? (
-        <DecisionDurableForm
-          item={item}
-          draft={decisionDraft}
-          disabled={disabled}
-          onChange={onDecisionDraftChange}
-          onSubmit={onSubmit}
-        />
-      ) : item.kind === "user_input" && item.request.responseCapability === "not_resumable" ? (
-        <p role="status">
-          {gt("Provider process is gone. Open the thread to interrupt or restart the run.")}
-        </p>
-      ) : null}
-      {item.kind === "handoff" ? (
-        <div className="min-w-0">
-          <HandoffCard
-            environmentId={item.ref.environmentId}
-            handoff={item.handoff}
-            inherited={false}
-            offline={feedAway}
-          />
-          {item.handoff.kind === "approval" ? <UncheckedGateBadge /> : null}
-        </div>
-      ) : null}
-      {item.kind === "approval" ? (
-        <>
-          <ComposerPendingApprovalPanel
-            approval={item.request}
-            pendingCount={1}
-            threadRef={item.ref}
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            <ComposerPendingApprovalActions
-              scope={{ ...item.ref, requestId: item.request.requestId }}
-              options={item.request.options}
-              isResponding={busy}
-              canRespond={canRespond}
-              disabled={disabled}
-              onRespondToApproval={(_, decision) => onSubmit(decision)}
-            />
-          </div>
-        </>
-      ) : item.kind === "user_input" ? (
-        <DecisionUserInputForm
-          item={item}
-          drafts={drafts}
-          disabled={disabled}
-          sideChatAvailable={canOpenSideChat(shell)}
-          onChange={onChange}
-          onSubmit={onSubmit}
-          onSideChat={(prompt) => {
-            queueSideChatQuestion(scopedThreadKey(item.ref), item.ref, prompt);
-            void navigate({
-              to: "/$environmentId/$threadId",
-              params: buildThreadRouteParams(item.ref),
-            });
-          }}
-        />
-      ) : null}
-      {submission?.phase === "submitting" ? <p role="status">{gt("Sending answer…")}</p> : null}
-      {submission?.phase === "awaitingProjection" ? (
-        <p role="status">{gt("Answer sent. Waiting for the thread to update…")}</p>
-      ) : null}
-      {submission?.phase === "failed" ? <p role="alert">{submission.message}</p> : null}
+      <DecisionAnswer
+        item={item}
+        drafts={drafts}
+        decisionDraft={decisionDraft}
+        onDecisionDraftChange={onDecisionDraftChange}
+        submission={submission}
+        onChange={onChange}
+        onSubmit={onSubmit}
+        blockedBySync={blockedBySync}
+        feedAway={feedAway}
+      />
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" disabled={busy || total < 2} onClick={onSkip}>
           {gt("Skip")}

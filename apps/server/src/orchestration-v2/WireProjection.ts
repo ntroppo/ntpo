@@ -42,7 +42,7 @@ const TRUNCATION_MARKER_BYTES = Buffer.byteLength(TRUNCATION_MARKER, "utf8");
 type FileChangeItem = Extract<OrchestrationV2TurnItem, { type: "file_change" }>;
 type DynamicToolItem = Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>;
 
-function truncateDetail(
+export function truncateDetail(
   value: string | undefined,
   maxBytes = MAX_DETAIL_STRING_BYTES,
 ): string | undefined {

@@ -196,6 +196,12 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       staleTimeMs: 0,
       idleTtlMs: 0,
     }),
+    threadTasks: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:orchestration:thread-tasks",
+      tag: ORCHESTRATION_V2_WS_METHODS.getThreadTasks,
+      staleTimeMs: 0,
+      idleTtlMs: 60_000,
+    }),
     threadTitleLookup: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:thread-title-lookup",
       tag: ORCHESTRATION_V2_WS_METHODS.getThreadFamily,

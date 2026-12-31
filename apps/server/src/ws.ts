@@ -14,6 +14,7 @@ import { makeMemoryMutationHandlers } from "./memory/MemoryMutationHandlers.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import { makeGlobalSkillsRpcLayer } from "./skills/GlobalSkillsRpcHandlers.ts";
 import * as AccessRpc from "./auth/AccessRpc.ts";
+import { readThreadTasks } from "./orchestration-v2/ntpo/ThreadTasks.ts";
 import { makeOmittableShellReaders } from "./orchestration-v2/ThreadFamilyLookup.ts";
 import { makeThreadFollowService } from "./channels/channelThreadFollowService.ts";
 import { channelBotWorkRpcHandlers } from "./channels/channelBotWorkRpc.ts";
@@ -1532,6 +1533,8 @@ export const layerWsRpc = (
           readWorkflowScript({ scriptPath: input.scriptPath }),
         [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: (input) =>
           nativeChildWork.getNativeChildWork(input),
+        [ORCHESTRATION_V2_WS_METHODS.getThreadTasks]: (input) =>
+          readThreadTasks(threadManagement, input.threadId),
         [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input) =>
           threadManagement.getTurnItem(input).pipe(
             Effect.mapError(

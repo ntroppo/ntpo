@@ -6,6 +6,7 @@ import {
 } from "./orchestratorMcpScheduledTask.ts";
 export { OrchestratorMcpScheduledTask } from "./orchestratorMcpScheduledTask.ts";
 import { clampedPositiveInt } from "./mcpClampedInt.ts";
+import { OrchestratorMcpBuildsOn } from "./taskBuildsOn.ts";
 import * as Lineage from "./orchestratorMcpThreadLineage.ts";
 import {
   OrchestratorMcpThreadRun,
@@ -218,6 +219,7 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   title: Schema.optional(OrchestratorMcpTitle),
   role: Schema.optional(OrchestratorMcpTaskRole),
   continueFrom: Schema.optional(OrchestratorMcpContinueFrom),
+  buildsOn: Schema.optional(OrchestratorMcpBuildsOn),
   isolation: Schema.optional(
     Schema.Literals(["shared", "worktree"]).annotate({
       description:

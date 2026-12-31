@@ -16,6 +16,7 @@ import {
 } from "./baseSchemas.ts";
 import { MemoryTaskGrantCeilingField } from "./memory.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import { OrchestrationV2TaskBuildsOn } from "./taskBuildsOn.ts";
 
 /** Nested timestamps stay strings so projection JSON round-trips preserve them. */
 export const ReviewLedgerDecisionInput = Schema.Struct({
@@ -72,6 +73,7 @@ export const OrchestrationV2ReviewContinueCommand = Schema.Struct({
   parentRunId: RunId,
   parentNodeId: NodeId,
   continueFrom: NodeId,
+  buildsOn: Schema.optional(OrchestrationV2TaskBuildsOn),
   childThreadId: ThreadId,
   task: TrimmedNonEmptyString,
   title: Schema.optional(TrimmedNonEmptyString),

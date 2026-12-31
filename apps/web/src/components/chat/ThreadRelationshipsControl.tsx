@@ -89,6 +89,7 @@ import {
   threadLauncherLabel,
 } from "./threadLauncher.logic";
 import { ThreadLineageWorkflowRow } from "./ThreadLineageWorkflowRow";
+import { OpenTaskMapButton } from "../taskMap/OpenTaskMapButton";
 import { resolveSideChatOpen } from "../sideChat/sideChat.logic";
 
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -612,29 +613,32 @@ export function ThreadRelationshipsPanel(props: {
       }
       data-thread-relationships-panel
       actions={
-        canDetach ? (
-          <Menu>
-            <MenuTrigger
-              render={
-                <ThreadDetailsControl
-                  size="icon-xs"
-                  variant="ghost"
-                  part="icon"
-                  aria-label="More thread actions"
-                  disabled={busyAction !== null}
-                />
-              }
-            >
-              <MoreHorizontalIcon className="size-3.5" />
-            </MenuTrigger>
-            <MenuPopup align="end" className="min-w-60 max-w-(--available-width)">
-              <MenuItem onClick={() => void detach()}>
-                <UnplugIcon className="size-3.5" />
-                Disconnect agent session
-              </MenuItem>
-            </MenuPopup>
-          </Menu>
-        ) : null
+        <>
+          {projected.length > 0 ? <OpenTaskMapButton threadRef={ref} /> : null}
+          {canDetach ? (
+            <Menu>
+              <MenuTrigger
+                render={
+                  <ThreadDetailsControl
+                    size="icon-xs"
+                    variant="ghost"
+                    part="icon"
+                    aria-label="More thread actions"
+                    disabled={busyAction !== null}
+                  />
+                }
+              >
+                <MoreHorizontalIcon className="size-3.5" />
+              </MenuTrigger>
+              <MenuPopup align="end" className="min-w-60 max-w-(--available-width)">
+                <MenuItem onClick={() => void detach()}>
+                  <UnplugIcon className="size-3.5" />
+                  Disconnect agent session
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
+          ) : null}
+        </>
       }
     >
       {launchedBy && launcherRef ? (

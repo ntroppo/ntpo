@@ -151,6 +151,7 @@ import {
   stableThreadId,
 } from "./stableCommandId.ts";
 import { makeContinueReviewTask } from "./reviewContinuation.ts";
+import { resolveTaskBuildsOn } from "./taskBuildsOn.ts";
 import { makeRemoteTaskTargets } from "./ntpo/RemoteTaskTargets.ts";
 import { runStop, STOP_TURN_ITEM_TYPES, statusFromShell, threadRun } from "./threadStatus.ts";
 import * as View from "./threadListView.ts";
@@ -2012,12 +2013,15 @@ const make = Effect.gen(function* () {
           "Delegated tasks require an active run owned by this MCP provider session.",
         );
       }
+      const builtOn = yield* resolveTaskBuildsOn(input.buildsOn, (ids) =>
+        loadTasks(scope.thread.threadId, ids),
+      );
       if (input.continueFrom !== undefined)
         return yield* continueReviewTask({
           scope,
           parent,
           parentRun: { id: parentRun.id, rootNodeId: parentRun.rootNodeId },
-          input: { ...input, continueFrom: input.continueFrom },
+          input: { ...input, ...builtOn, continueFrom: input.continueFrom },
           memoryGrantCeiling,
           channelChildWork,
           commandReceipts,
@@ -2106,6 +2110,7 @@ const make = Effect.gen(function* () {
           yield* threadManagement
             .dispatch({
               type: "delegated_task.remote.register",
+              ...builtOn,
               ...(input.role === undefined ? {} : { role: input.role }),
               parentModelSelection: parentRun.modelSelection,
               memoryGrantCeiling: record.memoryGrantCeiling,
@@ -2414,6 +2419,7 @@ const make = Effect.gen(function* () {
       const result = yield* threadManagement
         .dispatch({
           type: "delegated_task.request",
+          ...builtOn,
           ...(input.role === undefined ? {} : { role: input.role }),
           parentModelSelection: parentRun.modelSelection,
           memoryGrantCeiling,

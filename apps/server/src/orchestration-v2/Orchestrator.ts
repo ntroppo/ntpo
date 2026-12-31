@@ -7639,6 +7639,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         model: command.modelSelection.model,
         modelSelection: command.modelSelection,
         ...(command.role === undefined ? {} : { role: command.role }),
+        ...(command.buildsOn === undefined ? {} : { buildsOn: command.buildsOn }),
         parentModelSelection: parentRun.modelSelection,
         ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),
         ...(isCloudExecution(targetCapabilities)

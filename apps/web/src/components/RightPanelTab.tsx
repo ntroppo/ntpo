@@ -1,5 +1,6 @@
 import { getTerminalLabel } from "@ntpo/shared/terminalLabels";
 import { getResearchLocale, researchMessages } from "../research/i18n";
+import { taskMapTitle } from "./taskMap/taskMapTitle";
 import type { SourceControlProviderKind } from "@ntpo/contracts";
 import { pullRequestTabReference } from "./pullRequestTabReference";
 import type { EnvironmentThreadShell } from "@ntpo/client-runtime/state/shell";
@@ -30,6 +31,7 @@ import {
   GlobeIcon as Globe2,
   MessagesSquareIcon,
   CompassIcon,
+  WorkflowIcon,
   TerminalIcon as TerminalSquare,
   XIcon,
   VolumeIcon,
@@ -174,6 +176,8 @@ function SurfaceIcon({
       return <MessagesSquareIcon className="size-3 shrink-0" />;
     case "research":
       return <CompassIcon className="size-3 shrink-0" />;
+    case "tasks":
+      return <WorkflowIcon className="size-3 shrink-0" />;
     case "device":
       return surface.target?.platform === "ios" ? (
         <AppleIcon className="size-3 shrink-0" />
@@ -578,6 +582,8 @@ export function surfaceTitle(
       return "Side chat";
     case "research":
       return researchMessages(getResearchLocale()).panelTitle;
+    case "tasks":
+      return taskMapTitle();
     case "device":
       return surface.title ?? surface.target?.name ?? "Device";
     case "preview": {

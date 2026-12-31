@@ -23,6 +23,7 @@ import { PullRequestDetailGhost } from "../pullRequest/PullRequestGhosts";
 import { pullRequestLinkRevealProps } from "../pullRequest/pullRequestLinkedSelection";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
 import { ThreadPullRequestsPanel } from "../pullRequest/ThreadPullRequestsPanel";
+import { TaskMapPanel } from "../taskMap/TaskMapPanel";
 import { ResearchRightPanel } from "../../research/shell/ResearchRightPanel";
 
 const DiffPanel = lazy(() => import("../DiffPanel"));
@@ -156,6 +157,8 @@ export function RightPanelSurfaceContent(props: {
       return <ThreadPullRequestsPanel threadRef={threadRef} />;
     case "research":
       return <ResearchRightPanel threadRef={threadRef} projectId={props.pullRequest.projectId} />;
+    case "tasks":
+      return <TaskMapPanel key={scopedThreadKey(threadRef)} threadRef={threadRef} />;
     case "device":
       return (
         <Suspense fallback={null}>

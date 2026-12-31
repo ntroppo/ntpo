@@ -73,6 +73,8 @@ import {
   ReviewLedgerEntryInput,
 } from "./reviewLedger.ts";
 export * from "./reviewLedger.ts";
+import { OrchestrationV2TaskBuildsOn } from "./taskBuildsOn.ts";
+export * from "./taskBuildsOn.ts";
 import {
   GitRefName,
   CheckpointId,
@@ -770,6 +772,7 @@ export const OrchestrationV2Subagent = Schema.Struct({
   parentModelSelection: Schema.optional(ModelSelection),
   reviewLedger: Schema.optional(Schema.Array(ReviewLedgerEntry)),
   continuedFrom: Schema.optional(NodeId),
+  buildsOn: Schema.optional(OrchestrationV2TaskBuildsOn),
   completionWake: Schema.optional(Schema.Literals(["always", "settled_only"])),
   completionDelivery: Schema.optional(OrchestrationV2DelegatedCompletionTaskDelivery),
   cancelledRunId: Schema.optional(RunId),
@@ -3144,6 +3147,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("delegated_task.request"),
+    buildsOn: Schema.optional(OrchestrationV2TaskBuildsOn),
     role: Schema.optional(OrchestrationV2TaskRole),
     parentModelSelection: Schema.optional(ModelSelection),
     memoryGrantCeiling: MemoryTaskGrantCeilingField,
@@ -3238,6 +3242,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
   HandoffTransitionCommand,
   Schema.Struct({
     type: Schema.Literal("delegated_task.remote.register"),
+    buildsOn: Schema.optional(OrchestrationV2TaskBuildsOn),
     role: Schema.optional(OrchestrationV2TaskRole),
     parentModelSelection: Schema.optional(ModelSelection),
     memoryGrantCeiling: MemoryTaskGrantCeilingField,
@@ -3378,6 +3383,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   forceStopThread: "orchestration.forceStopThread",
   stopHeldTurn: "orchestration.stopHeldTurn",
   getTurnItem: "orchestration.getTurnItem",
+  getThreadTasks: "orchestration.getThreadTasks",
   launchThread: "orchestration.launchThread",
   forkThread: "orchestration.forkThread",
   subscribeArchivedShell: "orchestration.subscribeArchivedShell",
@@ -3829,6 +3835,15 @@ export const OrchestrationV2GetTurnItemResult = Schema.Struct({
 });
 export type OrchestrationV2GetTurnItemResult = typeof OrchestrationV2GetTurnItemResult.Type;
 
+export const OrchestrationV2GetThreadTasksInput = Schema.Struct({ threadId: ThreadId });
+export type OrchestrationV2GetThreadTasksInput = typeof OrchestrationV2GetThreadTasksInput.Type;
+
+/** Every task a thread handed to another thread, past the turns a client holds. Bodies are cut. */
+export const OrchestrationV2GetThreadTasksResult = Schema.Struct({
+  subagents: Schema.Array(OrchestrationV2Subagent),
+});
+export type OrchestrationV2GetThreadTasksResult = typeof OrchestrationV2GetThreadTasksResult.Type;
+
 export const OrchestrationV2SearchThreadInput = Schema.Struct({
   threadId: ThreadId,
   skills: Schema.optionalKey(
@@ -3937,6 +3952,10 @@ export const OrchestrationV2RpcSchemas = {
   getNativeChildWork: {
     input: OrchestrationV2GetNativeChildWorkInput,
     output: OrchestrationV2GetNativeChildWorkResult,
+  },
+  getThreadTasks: {
+    input: OrchestrationV2GetThreadTasksInput,
+    output: OrchestrationV2GetThreadTasksResult,
   },
   getTurnItem: {
     input: OrchestrationV2GetTurnItemInput,

@@ -167,6 +167,7 @@ export const makeRemoteDelegatedTasks = (deps: RemoteDelegatedTaskDeps) => {
         model: command.modelSelection.model,
         modelSelection: command.modelSelection,
         ...(command.role === undefined ? {} : { role: command.role }),
+        ...(command.buildsOn === undefined ? {} : { buildsOn: command.buildsOn }),
         parentModelSelection: run.modelSelection,
         ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),
         status: "running",

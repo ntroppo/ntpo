@@ -292,6 +292,7 @@ export const makeContinueReviewTask = (deps: ContinueReviewDeps) => {
             parentRunId: parentRun.id,
             parentNodeId: parentRun.rootNodeId,
             continueFrom: input.continueFrom,
+            ...(input.buildsOn === undefined ? {} : { buildsOn: input.buildsOn }),
             childThreadId,
             task: input.task,
             ...(input.title === undefined ? {} : { title: input.title }),

@@ -258,6 +258,7 @@ export const makeReviewContinuation = (deps: ReviewContinuationDeps) => {
       ...earlier,
       id: taskId,
       continuedFrom: earlier.id,
+      buildsOn: command.buildsOn,
       runId: parentRun.id,
       parentNodeId: command.parentNodeId,
       parentModelSelection: parentRun.modelSelection,

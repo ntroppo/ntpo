@@ -30,6 +30,7 @@ const RIGHT_PANEL_KINDS = [
   "pull-requests",
   "side-chat",
   "research",
+  "tasks",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -89,7 +90,8 @@ export type RightPanelSurface =
   | { id: "pull-requests"; kind: "pull-requests" }
   /** The thread's side chat (`/side`), a hidden thread rendered with the ordinary chat view. */
   | { id: "side-chat"; kind: "side-chat" }
-  | { id: "research"; kind: "research" };
+  | { id: "research"; kind: "research" }
+  | { id: "tasks"; kind: "tasks" };
 
 const RIGHT_PANEL_STORAGE_KEY = "ntpo:right-panel-state:v2";
 const RIGHT_PANEL_STORAGE_VERSION = 14;
@@ -223,22 +225,7 @@ const DEFAULT_THREAD_PANEL_VISIBILITY: ThreadPanelVisibility = {
 
 const singletonSurface = (
   kind: Exclude<RightPanelKind, "file" | "preview" | "terminal" | "pull-request">,
-): RightPanelSurface => {
-  switch (kind) {
-    case "diff":
-      return { id: "diff", kind };
-    case "files":
-      return { id: "files", kind };
-    case "pull-requests":
-      return { id: "pull-requests", kind };
-    case "side-chat":
-      return { id: "side-chat", kind };
-    case "research":
-      return { id: "research", kind };
-    case "device":
-      return { id: "device", kind };
-  }
-};
+): RightPanelSurface => ({ id: kind, kind }) as RightPanelSurface;
 
 const browserSurface = (tabId: string | null): RightPanelSurface =>
   tabId

@@ -18,6 +18,7 @@ import {
   FilesIcon as Files,
   PlusIcon as Plus,
   TerminalIcon as TerminalSquare,
+  WorkflowIcon,
 } from "~/components/solar";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
@@ -68,6 +69,7 @@ import {
   tabAudioState,
 } from "./RightPanelTab";
 import { usePanelTabLayout } from "./usePanelTabLayout";
+import { taskMapTitle } from "./taskMap/taskMapTitle";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 
 export interface RightPanelTabsProps {
@@ -104,6 +106,7 @@ export interface RightPanelTabsProps {
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
   onAddDevice: () => void;
+  onAddTasks?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -169,6 +172,7 @@ function RightPanelEmptyState(props: {
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
   onAddDevice: () => void;
+  onAddTasks?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -225,6 +229,15 @@ function RightPanelEmptyState(props: {
       available: props.pullRequestsAvailable,
       disabledReason: SURFACE_UNAVAILABLE_HINTS.pullRequests,
       onClick: props.onAddPullRequests,
+    },
+    {
+      label: taskMapTitle(),
+      kind: "tasks",
+      icon: WorkflowIcon,
+      shortcut: "K",
+      available: props.onAddTasks !== undefined,
+      disabledReason: SURFACE_UNAVAILABLE_HINTS.tasks,
+      onClick: () => props.onAddTasks?.(),
     },
     {
       label: "Device",
@@ -431,6 +444,15 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
       available: props.pullRequestsAvailable,
       disabledReason: SURFACE_DISABLED_REASONS.pullRequests,
       onClick: props.onAddPullRequests,
+    },
+    {
+      label: taskMapTitle(),
+      kind: "tasks",
+      icon: WorkflowIcon,
+      shortcut: "K",
+      available: props.onAddTasks !== undefined,
+      disabledReason: SURFACE_DISABLED_REASONS.tasks,
+      onClick: () => props.onAddTasks?.(),
     },
     {
       label: "Device",
@@ -826,6 +848,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
             onAddPullRequest={props.onAddPullRequest}
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
+            onAddTasks={props.onAddTasks}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
             diffAvailable={props.diffAvailable}
