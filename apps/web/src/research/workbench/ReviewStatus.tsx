@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
-import { ChevronRightIcon } from "~/components/solar";
+import { CollapsibleRegion, DisclosureChevron } from "~/components/ui/collapsible";
 import type { Evidence } from "../../../../../packages/research-workbench-core/src/model";
 import { shortMeasure } from "./tableMeasures";
 import { tr } from "./translations";
@@ -20,13 +20,10 @@ export function EvidenceList({
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <ChevronRightIcon
-          aria-hidden
-          className={`size-4 motion-safe:transition-[rotate] duration-enter ${open ? "rotate-90" : ""}`}
-        />
+        <DisclosureChevron open={open} placement="leading" className="size-4" />
         {tr("근거 {n}개").replace("{n}", String(items.length))}
       </Button>
-      {open && (
+      <CollapsibleRegion open={open}>
         <span className="mt-1 block divide-y divide-border rounded-md bg-muted/40 px-2">
           {items.map((e) => (
             <Button
@@ -48,7 +45,7 @@ export function EvidenceList({
             </Button>
           ))}
         </span>
-      )}
+      </CollapsibleRegion>
     </span>
   );
 }

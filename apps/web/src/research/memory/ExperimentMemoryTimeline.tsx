@@ -5,6 +5,7 @@ import { useInsertIntoComposer } from "~/components/chat/useInsertIntoComposer";
 import { PlusIcon } from "~/components/solar";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { CollapsibleRegion } from "~/components/ui/collapsible";
 import { Input } from "~/components/ui/input";
 import { Switch } from "~/components/ui/switch";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
@@ -219,7 +220,7 @@ export function ExperimentMemoryTimeline({
           onMigrated={log.reload}
         />
       ) : null}
-      {adding ? (
+      <CollapsibleRegion open={adding}>
         <AddMemoryForm
           projectKey={projectKey}
           ko={ko}
@@ -231,7 +232,7 @@ export function ExperimentMemoryTimeline({
             setSearch("");
           }}
         />
-      ) : null}
+      </CollapsibleRegion>
       {editForm && !editedRowShown ? (
         <div className="border-y border-border/60 py-4">{editForm}</div>
       ) : null}

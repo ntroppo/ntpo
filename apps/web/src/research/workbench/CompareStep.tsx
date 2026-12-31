@@ -1,6 +1,7 @@
 import { MarkdownMath } from "~/components/chat/MarkdownMath";
 import { equation } from "./reportMath";
 import { Button } from "~/components/ui/button";
+import { CollapsibleRegion } from "~/components/ui/collapsible";
 import { Input } from "~/components/ui/input";
 import { ChoiceSelect } from "~/components/ui/choice-select";
 import { initialMeasure, inferMeasure, measures, shortMeasure } from "./tableMeasures";
@@ -404,7 +405,7 @@ function Comparison({
           />
         </label>
       )}
-      {more && (
+      <CollapsibleRegion open={more}>
         <div className="min-w-0 space-y-3 border-t border-border py-2">
           <label className="grid min-w-0 gap-1 text-sm text-muted-foreground">
             {tr("비교 표")}
@@ -483,7 +484,7 @@ function Comparison({
               </label>
             ))}
         </div>
-      )}
+      </CollapsibleRegion>
       <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-border bg-popover py-2">
         <Button
           variant="ghost-muted"

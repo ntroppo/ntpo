@@ -33,6 +33,7 @@ import {
 import { useNowSecond } from "../../hooks/useNowSecond";
 import { Input } from "../ui/input";
 import { Checkbox } from "../ui/checkbox";
+import { CollapsibleRegion } from "../ui/collapsible";
 import {
   Dialog,
   DialogClose,
@@ -378,96 +379,100 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
           </Button>
         </div>
       </div>
-      {isQrPanelOpen && qrPairingUrl !== null ? (
-        <div
-          id={qrPanelId}
-          className="mt-3 flex flex-col gap-4 border-t border-border/50 pt-3 sm:flex-row sm:items-start sm:justify-between"
-        >
-          <div className="min-w-0 flex-1 space-y-3">
-            {endpointCopyOptions.length > 1 ? (
-              <div
-                className="space-y-1.5"
-                role="radiogroup"
-                aria-label={gt("Endpoint the pairing QR code and URL use")}
-              >
-                <p className="text-2xs text-muted-foreground/70">{gt("Reach this machine via")}</p>
-                {endpointCopyOptions.map((option) => {
-                  const isSelected = option.id === selectedQrOption?.id;
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={isSelected}
-                      className={cn(
-                        "flex w-full items-baseline gap-2 rounded-lg border px-2.5 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                        isSelected
-                          ? "border-foreground/60 bg-muted/30"
-                          : "border-border/50 hover:bg-muted/20",
-                      )}
-                      onClick={() => setQrEndpointId(option.id)}
-                    >
-                      <span
+      <CollapsibleRegion open={isQrPanelOpen && qrPairingUrl !== null}>
+        {qrPairingUrl !== null ? (
+          <div
+            id={qrPanelId}
+            className="mt-3 flex flex-col gap-4 border-t border-border/50 pt-3 sm:flex-row sm:items-start sm:justify-between"
+          >
+            <div className="min-w-0 flex-1 space-y-3">
+              {endpointCopyOptions.length > 1 ? (
+                <div
+                  className="space-y-1.5"
+                  role="radiogroup"
+                  aria-label={gt("Endpoint the pairing QR code and URL use")}
+                >
+                  <p className="text-2xs text-muted-foreground/70">
+                    {gt("Reach this machine via")}
+                  </p>
+                  {endpointCopyOptions.map((option) => {
+                    const isSelected = option.id === selectedQrOption?.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
                         className={cn(
-                          "text-xs font-medium",
-                          isSelected ? "text-foreground" : "text-muted-foreground",
+                          "flex w-full items-baseline gap-2 rounded-lg border px-2.5 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                          isSelected
+                            ? "border-foreground/60 bg-muted/30"
+                            : "border-border/50 hover:bg-muted/20",
                         )}
+                        onClick={() => setQrEndpointId(option.id)}
                       >
-                        {option.label}
-                      </span>
-                      <span className="min-w-0 truncate text-2xs text-muted-foreground/70">
-                        {option.detail}
-                      </span>
-                    </button>
-                  );
-                })}
+                        <span
+                          className={cn(
+                            "text-xs font-medium",
+                            isSelected ? "text-foreground" : "text-muted-foreground",
+                          )}
+                        >
+                          {option.label}
+                        </span>
+                        <span className="min-w-0 truncate text-2xs text-muted-foreground/70">
+                          {option.detail}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+              <div className="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5">
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <code className="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground">
+                        {qrPairingUrl}
+                      </code>
+                    }
+                  />
+                  <TooltipPopup side="top">{qrPairingUrl}</TooltipPopup>
+                </Tooltip>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  className="shrink-0"
+                  onClick={() => copyPairingValue(qrPairingUrl, copyKindForUrl(qrPairingUrl))}
+                >
+                  {gt("Copy link")}
+                </Button>
               </div>
-            ) : null}
-            <div className="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5">
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <code className="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground">
-                      {qrPairingUrl}
-                    </code>
-                  }
-                />
-                <TooltipPopup side="top">{qrPairingUrl}</TooltipPopup>
-              </Tooltip>
-              <Button
-                size="xs"
-                variant="ghost"
-                className="shrink-0"
-                onClick={() => copyPairingValue(qrPairingUrl, copyKindForUrl(qrPairingUrl))}
-              >
-                {gt("Copy link")}
+              <Button size="xs" variant="ghost" onClick={handleCopyCode}>
+                {gt("Copy code only")}
               </Button>
             </div>
-            <Button size="xs" variant="ghost" onClick={handleCopyCode}>
-              {gt("Copy code only")}
-            </Button>
+            {canRenderQrForSelection ? (
+              <div className="w-fit shrink-0 self-center rounded-xl bg-white p-3 sm:self-start">
+                <QRCodeSvg
+                  value={buildClientPairingQrPayload(qrPairingUrl)}
+                  size={168}
+                  level="M"
+                  marginSize={1}
+                  title={gt("Scan with the ntpo app on your phone: Connect hub → Scan QR code.")}
+                />
+              </div>
+            ) : (
+              <div className="flex size-[192px] shrink-0 items-center justify-center self-center rounded-xl border border-border/50 p-4 sm:self-start">
+                <p className="text-center text-2xs text-muted-foreground/70">
+                  {gt(
+                    "No QR for this endpoint. Another device scanning a loopback link would dial itself; copy the URL for use on this machine instead.",
+                  )}
+                </p>
+              </div>
+            )}
           </div>
-          {canRenderQrForSelection ? (
-            <div className="w-fit shrink-0 self-center rounded-xl bg-white p-3 sm:self-start">
-              <QRCodeSvg
-                value={buildClientPairingQrPayload(qrPairingUrl)}
-                size={168}
-                level="M"
-                marginSize={1}
-                title={gt("Scan with the ntpo app on your phone: Connect hub → Scan QR code.")}
-              />
-            </div>
-          ) : (
-            <div className="flex size-[192px] shrink-0 items-center justify-center self-center rounded-xl border border-border/50 p-4 sm:self-start">
-              <p className="text-center text-2xs text-muted-foreground/70">
-                {gt(
-                  "No QR for this endpoint. Another device scanning a loopback link would dial itself; copy the URL for use on this machine instead.",
-                )}
-              </p>
-            </div>
-          )}
-        </div>
-      ) : null}
+        ) : null}
+      </CollapsibleRegion>
     </div>
   );
 });

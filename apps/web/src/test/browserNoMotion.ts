@@ -11,5 +11,9 @@ style.textContent = [
   "  animation-duration: 0s !important;",
   "  animation-delay: 0s !important;",
   "}",
+  "*::details-content {",
+  "  transition-duration: 0s !important;",
+  "  transition-delay: 0s !important;",
+  "}",
 ].join("\n");
 document.head.append(style);

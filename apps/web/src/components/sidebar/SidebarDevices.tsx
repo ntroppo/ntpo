@@ -11,7 +11,8 @@ import {
 } from "../fleet/terminalWorkspaceRequest";
 import { useOpenServerChat } from "~/hooks/useOpenServerChat";
 import { AGENT_OPTIONS, serverChatLabel } from "../quickChatAgents";
-import { ChevronDownIcon, ChevronRightIcon, Columns2Icon, XIcon } from "../solar";
+import { Columns2Icon, XIcon } from "../solar";
+import { CollapsibleRegion, DisclosureChevron } from "../ui/collapsible";
 import { SidebarTool } from "./SidebarTool";
 import { SidebarDeviceTasks } from "./SidebarDeviceTasks";
 import { usePrimaryEnvironmentId } from "~/state/environments";
@@ -67,7 +68,6 @@ export function SidebarDevices({ onNavigate }: { onNavigate?: () => void }) {
     return !!alias && panes.some((pane) => paneNeedsAttention(pane) || paneIsWorking(pane));
   });
   const title = ko ? "기기" : "Devices";
-  const DockChevron = dockOpen ? ChevronDownIcon : ChevronRightIcon;
   return (
     <section
       aria-label={title}
@@ -81,7 +81,7 @@ export function SidebarDevices({ onNavigate }: { onNavigate?: () => void }) {
             onClick={() => setDockOpen((open) => !open)}
             className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-left text-xs font-medium text-sidebar-muted-foreground outline-hidden hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
-            <DockChevron aria-hidden className="size-3.5 shrink-0" />
+            <DisclosureChevron open={dockOpen} placement="leading" />
             <span className="truncate">{title}</span>
             <span className="tabular-nums text-sidebar-muted-foreground/80">{devices.length}</span>
             {totalRunning > 0 ? (
@@ -97,7 +97,7 @@ export function SidebarDevices({ onNavigate }: { onNavigate?: () => void }) {
         )}
         {enabled ? <RegisterDevices ko={ko} saved={saved} /> : null}
       </div>
-      {dockOpen && devices.length > 0 ? (
+      <CollapsibleRegion open={dockOpen && devices.length > 0}>
         <ul className="mt-0.5 space-y-0.5">
           {devices.map(({ key, label, machine, aliases }) => {
             const alias = aliases[0];
@@ -143,7 +143,6 @@ export function SidebarDevices({ onNavigate }: { onNavigate?: () => void }) {
             const hasExpandableTasks =
               !!alias && panes.some((pane) => paneNeedsAttention(pane) || paneIsWorking(pane));
             const isExpanded = expandedDevices.has(key);
-            const RowChevron = isExpanded ? ChevronDownIcon : ChevronRightIcon;
             return (
               <li key={key}>
                 <div className="group/device relative flex items-center">
@@ -161,7 +160,7 @@ export function SidebarDevices({ onNavigate }: { onNavigate?: () => void }) {
                       }
                       onClick={() => toggleDevice(key)}
                     >
-                      <RowChevron aria-hidden className="size-3.5" />
+                      <DisclosureChevron open={isExpanded} placement="leading" />
                     </SidebarTool>
                   ) : anyExpandable ? (
                     <span aria-hidden className="size-6 shrink-0" />
@@ -246,23 +245,25 @@ export function SidebarDevices({ onNavigate }: { onNavigate?: () => void }) {
                     </div>
                   ) : null}
                 </div>
-                {alias && isExpanded ? (
-                  <SidebarDeviceTasks
-                    alias={alias}
-                    panes={panes}
-                    ko={ko}
-                    onNavigate={onNavigate}
-                    onShowDevice={() => {
-                      show();
-                      void navigate({ to: "/fleet" });
-                    }}
-                  />
-                ) : null}
+                <CollapsibleRegion open={Boolean(alias && isExpanded)}>
+                  {alias ? (
+                    <SidebarDeviceTasks
+                      alias={alias}
+                      panes={panes}
+                      ko={ko}
+                      onNavigate={onNavigate}
+                      onShowDevice={() => {
+                        show();
+                        void navigate({ to: "/fleet" });
+                      }}
+                    />
+                  ) : null}
+                </CollapsibleRegion>
               </li>
             );
           })}
         </ul>
-      ) : null}
+      </CollapsibleRegion>
     </section>
   );
 }

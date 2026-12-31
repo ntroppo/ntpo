@@ -1,5 +1,6 @@
 import type { ProjectId, ResearchCompass as Compass } from "@ntpo/contracts";
 import { useState } from "react";
+import { CollapsibleRegion } from "~/components/ui/collapsible";
 
 import { useRefreshResearch, useResearchResource } from "../context";
 import { useResearchText } from "../i18n";
@@ -42,23 +43,25 @@ export function ResearchCompass(props: { readonly projectId: ProjectId }) {
       ) : (
         <CompassBar compass={compass.value} open={open} onOpen={setOpen} />
       )}
-      {compass.value !== null && open !== null ? (
-        <div className="border-b border-border bg-muted/20 px-3 py-3" data-compass-section={open}>
-          {open === "goal" ? (
-            <CompassEditor compass={compass.value} onChanged={changed} onStale={reload} />
-          ) : null}
-          {open === "decisions" ? (
-            <LockedDecisionsEditor
-              projectId={projectId}
-              decisions={compass.value.lockedDecisions}
-              onChanged={afterDecisionChange}
-            />
-          ) : null}
-          {open === "direction" ? (
-            <DirectionContextPanel compass={compass.value} onChanged={changed} />
-          ) : null}
-        </div>
-      ) : null}
+      <CollapsibleRegion open={compass.value !== null && open !== null}>
+        {compass.value !== null && open !== null ? (
+          <div className="border-b border-border bg-muted/20 px-3 py-3" data-compass-section={open}>
+            {open === "goal" ? (
+              <CompassEditor compass={compass.value} onChanged={changed} onStale={reload} />
+            ) : null}
+            {open === "decisions" ? (
+              <LockedDecisionsEditor
+                projectId={projectId}
+                decisions={compass.value.lockedDecisions}
+                onChanged={afterDecisionChange}
+              />
+            ) : null}
+            {open === "direction" ? (
+              <DirectionContextPanel compass={compass.value} onChanged={changed} />
+            ) : null}
+          </div>
+        ) : null}
+      </CollapsibleRegion>
     </section>
   );
 }

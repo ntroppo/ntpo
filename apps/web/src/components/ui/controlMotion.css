@@ -51,6 +51,22 @@
         color var(--duration-adjust),
         border-color var(--duration-adjust);
     }
+    details:not([data-timeline-root] *, [data-motion="none"])::details-content {
+      display: flow-root;
+      overflow-y: clip;
+      interpolate-size: allow-keywords;
+      block-size: 0;
+      opacity: 0;
+      transition:
+        block-size var(--duration-exit) var(--ease-legato),
+        opacity var(--duration-exit) var(--ease-legato),
+        content-visibility var(--duration-exit) allow-discrete;
+    }
+    details[open]:not([data-timeline-root] *, [data-motion="none"])::details-content {
+      block-size: auto;
+      opacity: 1;
+      transition-duration: var(--duration-enter);
+    }
   }
 }
 
@@ -85,5 +101,8 @@
   }
   [data-slot="button"]:active {
     scale: none !important;
+  }
+  details::details-content {
+    transition: none !important;
   }
 }

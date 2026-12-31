@@ -1,7 +1,8 @@
 import { useRef, useState, type ReactNode } from "react";
 import type { ScopedThreadRef } from "@ntpo/contracts";
-import { ChevronDownIcon, ChevronUpIcon, MessageSquareIcon, PencilIcon } from "~/components/solar";
+import { MessageSquareIcon, PencilIcon } from "~/components/solar";
 import { Button } from "~/components/ui/button";
+import { CollapsibleRegion, DisclosureChevron } from "~/components/ui/collapsible";
 import { cn } from "~/lib/utils";
 import { useThreadProjection } from "~/state/entities";
 import { useResearchLocale } from "../i18n";
@@ -286,10 +287,10 @@ export function StudyDesignDocument({
             : ko
               ? "실험 계획 보기"
               : "View experiment plan"}
-          {showPlan ? <ChevronUpIcon aria-hidden /> : <ChevronDownIcon aria-hidden />}
+          <DisclosureChevron open={showPlan} placement="trailing" />
         </Button>
       </div>
-      {showPlan && (
+      <CollapsibleRegion open={showPlan}>
         <section
           ref={revealPlan}
           className="mt-6 grid min-w-0 scroll-mt-20 gap-4 border-t pt-5"
@@ -333,7 +334,7 @@ export function StudyDesignDocument({
             {review}
           </fieldset>
         </section>
-      )}
+      </CollapsibleRegion>
       <div className="mt-4 grid min-w-0 gap-3 empty:hidden">
         <DraftStorageNotice scope={scope} compact />
         {notices}

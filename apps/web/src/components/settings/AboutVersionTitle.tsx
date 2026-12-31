@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useGT } from "gt-react";
 import ntpoMark from "../../../../../assets/prod/logo.svg?url";
 import { desktopVersionLabel } from "../desktopUpdate.logic";
-import { CheckIcon, ChevronDownIcon, CopyIcon } from "../solar";
+import { CheckIcon, CopyIcon } from "../solar";
+import { CollapsibleRegion, DisclosureChevron } from "../ui/collapsible";
 import { APP_VERSION } from "../../branding";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { InlineButton } from "../ui/button";
@@ -45,13 +46,9 @@ export function AboutVersionTitle({ version }: { version?: string | undefined })
             className="inline-flex cursor-pointer items-center gap-1 rounded-sm text-xs font-normal text-muted-foreground tabular-nums transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             <span className="[overflow-wrap:anywhere]">{gt("App version")}</span>
-            <ChevronDownIcon
-              aria-hidden
-              className="size-3.5 shrink-0 motion-safe:transition-transform"
-              style={{ transform: expanded ? "rotate(180deg)" : undefined }}
-            />
+            <DisclosureChevron open={expanded} placement="trailing" />
           </button>
-          {expanded ? (
+          <CollapsibleRegion open={expanded}>
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -84,7 +81,7 @@ export function AboutVersionTitle({ version }: { version?: string | undefined })
               />
               <TooltipPopup>{isCopied ? gt("Copied") : gt("Copy version")}</TooltipPopup>
             </Tooltip>
-          ) : null}
+          </CollapsibleRegion>
         </span>
       </span>
     );

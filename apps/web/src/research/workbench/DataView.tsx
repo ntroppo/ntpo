@@ -1,6 +1,7 @@
 import { initialMeasure, shortMeasure } from "./tableMeasures";
 import { PlotStatsStrip } from "./PlotStatsStrip";
 import { Button } from "~/components/ui/button";
+import { CollapsibleRegion } from "~/components/ui/collapsible";
 import { Checkbox } from "~/components/ui/checkbox";
 import { ChartNoAxesColumnIcon, Columns2Icon } from "~/components/solar";
 import { observeSelectionActions } from "~/lib/selectionActions";
@@ -499,7 +500,7 @@ function Table({
           </Button>
         )}
       </div>
-      {columnsOpen && (
+      <CollapsibleRegion open={columnsOpen}>
         <div
           role="group"
           aria-label={tr("표시할 열")}
@@ -520,7 +521,7 @@ function Table({
             </label>
           ))}
         </div>
-      )}
+      </CollapsibleRegion>
       {graphOpen && (
         <>
           <div data-review="row" className="flex min-w-0 flex-wrap items-center gap-2">

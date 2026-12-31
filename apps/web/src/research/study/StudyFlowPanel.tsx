@@ -665,13 +665,13 @@ export function StudyFlowPanel(props: {
     study && !showForm && !props.compact && hasSavedEntries(current) ? (
       <details
         key={study.studyId}
-        className="group/entries mx-auto w-full max-w-2xl min-w-0 border-t border-border open:rounded-xl open:border open:bg-muted/35 open:px-4 open:py-1"
+        className="group/entries mx-auto w-full max-w-2xl min-w-0 rounded-xl border border-transparent border-t-border px-4 py-1 transition-colors duration-enter ease-legato motion-reduce:transition-none open:border-border open:bg-muted/35"
       >
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-md text-base font-medium focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
           {ko ? "연구 기록" : "Study history"}
           <ChevronDownIcon
             aria-hidden
-            className="size-4 shrink-0 text-muted-foreground group-open/entries:rotate-180"
+            className="size-4 shrink-0 text-muted-foreground transition-transform duration-enter ease-legato motion-reduce:transition-none group-open/entries:rotate-180"
           />
         </summary>
         <SavedStudyEntries state={current} />

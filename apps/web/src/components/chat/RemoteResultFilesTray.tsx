@@ -1,17 +1,11 @@
 import type { ScopedThreadRef } from "@ntpo/contracts";
 import { useId, useState } from "react";
 
-import {
-  ChevronDownIcon,
-  ChevronUpIcon,
-  DownloadIcon,
-  FileTextIcon,
-  ImageIcon,
-  TableIcon,
-} from "~/components/solar";
+import { DownloadIcon, FileTextIcon, ImageIcon, TableIcon } from "~/components/solar";
 import { cn } from "~/lib/utils";
 import { useResearchLocale } from "~/research/i18n";
 import { Spinner } from "../ui/spinner";
+import { CollapsibleRegion, DisclosureChevron } from "../ui/collapsible";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { RemoteResultFilePreview } from "./RemoteResultFilePreview";
 import { extractRemoteResultFiles, type RemoteResultFileEntry } from "./remoteResultFilesModel";
@@ -82,17 +76,19 @@ function SettledTray({
           />
         ))}
       </div>
-      {selectedFile ? (
-        <div id={previewId}>
-          <RemoteResultFilePreview
-            key={selectedFile.path}
-            file={selectedFile}
-            threadRef={threadRef}
-            onClose={() => setSelectedPath(null)}
-            onImageExpand={onImageExpand}
-          />
-        </div>
-      ) : null}
+      <CollapsibleRegion open={selectedFile !== undefined}>
+        {selectedFile ? (
+          <div id={previewId}>
+            <RemoteResultFilePreview
+              key={selectedFile.path}
+              file={selectedFile}
+              threadRef={threadRef}
+              onClose={() => setSelectedPath(null)}
+              onImageExpand={onImageExpand}
+            />
+          </div>
+        ) : null}
+      </CollapsibleRegion>
     </div>
   );
 }
@@ -116,7 +112,6 @@ function ResultFileChip({
 }) {
   const { saving, save } = useRemoteResultDownload(file, threadRef, ko);
   const KindIcon = KIND_ICONS[file.kind];
-  const Caret = open ? ChevronUpIcon : ChevronDownIcon;
   return (
     <div
       className={cn(
@@ -133,7 +128,7 @@ function ResultFileChip({
       >
         <KindIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="max-w-72 truncate">{label}</span>
-        <Caret aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+        <DisclosureChevron open={open} placement="trailing" tone="muted" className="size-3" />
       </button>
       <button
         type="button"

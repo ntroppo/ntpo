@@ -14,13 +14,12 @@ import { cpuPercent, memoryPercent } from "@ntpo/client-runtime/state/host-metri
 import type { EnvironmentId, ServerEventLoopStall } from "@ntpo/contracts";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
-import { Activity, memo, useEffect, useId, useRef, useState } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 
 import { ClaudeAI, OpenAI } from "../Icons";
 import {
   ActivityIcon,
   ChartNoAxesColumnIcon,
-  ChevronDownIcon,
   CircleCheckIcon,
   CpuIcon,
   GaugeIcon,
@@ -40,6 +39,7 @@ import { environmentThreadShells } from "~/state/threads";
 
 import { omittedSectionsView, platformLabel } from "../settings/hostStatusView";
 import { Button } from "../ui/button";
+import { CollapsibleRegion, DisclosureChevron } from "../ui/collapsible";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { fleetHostCount } from "./fleetCount";
@@ -605,7 +605,7 @@ export default function FleetConsole(props: ConsoleProps) {
       </ConsoleHeader>
       {/* Mount charts on demand and keep any in-flight maintenance result across toggles. */}
       {(props.pinned || view !== "initial") && (
-        <Activity mode={expanded ? "visible" : "hidden"}>
+        <CollapsibleRegion open={expanded} keepMounted>
           <ConsoleDetails
             {...props}
             rows={rows}
@@ -614,7 +614,7 @@ export default function FleetConsole(props: ConsoleProps) {
             now={now}
             alerts={alerts}
           />
-        </Activity>
+        </CollapsibleRegion>
       )}
     </section>
   );
@@ -976,9 +976,11 @@ function ConsoleHeader({
           <span className="flex min-w-0 flex-1 items-center gap-3">{children}</span>
         ) : null}
         <span className="ml-auto flex shrink-0 items-center">
-          <ChevronDownIcon
-            aria-hidden
-            className={cn("size-5 text-secondary-ink", expanded && "rotate-180")}
+          <DisclosureChevron
+            open={expanded}
+            placement="trailing"
+            tone="secondary"
+            className="size-5"
           />
         </span>
       </Button>

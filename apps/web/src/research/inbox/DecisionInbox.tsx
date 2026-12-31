@@ -9,6 +9,7 @@ import { useRef, useState } from "react";
 
 import { PlusIcon } from "~/components/solar";
 import { Button } from "~/components/ui/button";
+import { CollapsibleRegion } from "~/components/ui/collapsible";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "~/components/ui/tabs";
 
 import { compassKey } from "../compass/ResearchCompass";
@@ -117,7 +118,7 @@ export function DecisionInbox(props: {
             {text.newCard}
           </Button>
         </div>
-        {composing ? (
+        <CollapsibleRegion open={composing}>
           <div className="mt-2">
             <CardComposer
               projectId={projectId}
@@ -129,7 +130,7 @@ export function DecisionInbox(props: {
               }}
             />
           </div>
-        ) : null}
+        </CollapsibleRegion>
         <p className="mt-1 text-2xs text-muted-foreground">{text.keyboardHint}</p>
         {INBOX_TABS.map((value) => (
           <TabsPanel key={value} value={value} className="mt-2">

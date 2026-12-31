@@ -248,8 +248,8 @@ function QuotaRow({ account, ko }: { account: UsageAccount; ko: boolean }) {
       <ChevronRightIcon
         aria-hidden
         className={
-          "size-4 text-muted-foreground motion-safe:transition-transform " +
-          (expanded ? "rotate-90" : "")
+          "size-4 text-muted-foreground transition-transform ease-legato motion-reduce:transition-none " +
+          (expanded ? "duration-enter rotate-90" : "duration-exit")
         }
       />
     </button>

@@ -2,6 +2,7 @@ import type { ResearchCompass, ResearchDirectionPayload } from "@ntpo/contracts"
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
+import { CollapsibleRegion } from "~/components/ui/collapsible";
 import { Switch } from "~/components/ui/switch";
 
 import { useResearch, useResearchAction, useResearchCan, useResearchResource } from "../context";
@@ -96,12 +97,15 @@ export function DirectionContextPanel(props: {
           {text.directionNeedsPreview}
         </p>
       ) : null}
-      {open && preview.value !== null ? (
-        <DirectionPayloadView payload={preview.value.payload} />
-      ) : null}
-      {open && preview.value === null && preview.loading ? (
-        <p className="text-reading text-muted-foreground">{text.loading}</p>
-      ) : null}
+      <CollapsibleRegion
+        open={open && (preview.value !== null || (preview.value === null && preview.loading))}
+      >
+        {preview.value !== null ? (
+          <DirectionPayloadView payload={preview.value.payload} />
+        ) : preview.loading ? (
+          <p className="text-reading text-muted-foreground">{text.loading}</p>
+        ) : null}
+      </CollapsibleRegion>
       <ResearchFailureNotice failure={preview.failure} onRetry={() => void preview.refresh()} />
       <ResearchFailureNotice failure={action.failure} />
     </div>

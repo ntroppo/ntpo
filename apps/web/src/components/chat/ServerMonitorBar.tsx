@@ -3,7 +3,7 @@ import { cpuPercent, memoryPercent } from "@ntpo/client-runtime/state/host-metri
 import type { EnvironmentId, HostGpuMetric, HostStatusMetrics } from "@ntpo/contracts";
 import { useContext, useId, useState } from "react";
 
-import { ChevronDownIcon } from "~/components/solar";
+import { CollapsibleRegion, DisclosureChevron } from "../ui/collapsible";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { cn } from "~/lib/utils";
 import { useResearchLocale } from "~/research/i18n";
@@ -252,12 +252,9 @@ export function ServerMonitorBar({ environmentId }: { readonly environmentId: En
             {formatDiskWarningPill(diskInfo.level, diskInfo.availableBytes, ko)}
           </span>
         ) : null}
-        <ChevronDownIcon
-          aria-hidden
-          className={cn("size-3.5 shrink-0 text-muted-foreground", expanded && "rotate-180")}
-        />
+        <DisclosureChevron open={expanded} placement="trailing" tone="muted" />
       </button>
-      {expanded ? (
+      <CollapsibleRegion open={expanded}>
         <div
           id={detailId}
           className="max-h-72 divide-y divide-border/60 overflow-y-auto border-t border-border/60 px-4"
@@ -294,7 +291,7 @@ export function ServerMonitorBar({ environmentId }: { readonly environmentId: En
             </div>
           ) : null}
         </div>
-      ) : null}
+      </CollapsibleRegion>
     </section>
   );
 }

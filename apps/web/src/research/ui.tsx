@@ -160,7 +160,7 @@ export function DisclosureSummary(props: { readonly children: ReactNode }) {
       <span className="min-w-0">{props.children}</span>
       <ChevronDownIcon
         aria-hidden
-        className="size-4 shrink-0 text-muted-foreground motion-safe:transition-transform [details[open]>summary>&]:rotate-180"
+        className="size-4 shrink-0 text-muted-foreground transition-transform duration-enter ease-legato motion-reduce:transition-none [details[open]>summary>&]:rotate-180"
       />
     </summary>
   );

@@ -1119,6 +1119,7 @@ const SidebarProjectThreadList = memo(function SidebarProjectThreadList(
                     stateByKey={launchFold.stateByKey}
                     shownChildren={launchGroups.shownChildren(threadKey)}
                     expanded={launchGroups.isExpanded(threadKey)}
+                    animate={false}
                     onToggle={launchGroups.toggle}
                     onShowAll={launchGroups.showAll}
                     renderRow={renderEntry}

@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
+import { CollapsibleRegion, DisclosureChevron } from "./collapsible";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "./tabs";
 import { Toggle, ToggleGroup } from "./toggle-group";
 
@@ -114,4 +116,69 @@ it("underlines the selected panel and snaps across rows", async () => {
   await expect.element(screen.getByText("Three")).toBeVisible();
   expect(mark.hasAttribute("data-slide")).toBe(false);
   await expectAligned(mark, third.element());
+});
+
+it("unmounts CollapsibleRegion immediately under the test no-motion guard and preserves closing content with motion", async () => {
+  function Demo() {
+    const [selected, setSelected] = useState<string | null>("Device list");
+    return (
+      <div>
+        <button
+          type="button"
+          aria-expanded={selected !== null}
+          onClick={() => setSelected(selected ? null : "Device list")}
+        >
+          <DisclosureChevron open={selected !== null} placement="leading" />
+          Devices
+        </button>
+        <CollapsibleRegion open={selected !== null}>
+          {selected ? <p>{selected}</p> : null}
+        </CollapsibleRegion>
+      </div>
+    );
+  }
+  await using screen = await render(<Demo />);
+  const toggle = screen.getByRole("button", { name: "Devices" });
+  await expect.element(screen.getByText("Device list")).toBeVisible();
+  await toggle.click();
+  expect(screen.getByText("Device list").query()).toBeNull();
+
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  using _motion = withMotion();
+  await toggle.click();
+  const panel = screen.container.querySelector<HTMLElement>('[data-slot="collapsible-panel"]');
+  expect(panel).not.toBeNull();
+  expect(getComputedStyle(panel!).transitionDuration).toBe("0.2s");
+  await toggle.click();
+  // Kept content stays rendered while closing and unmounts once the 150ms exit finishes.
+  await expect.element(screen.getByText("Device list")).not.toBeInTheDocument();
+});
+
+it("animates native details::details-content outside timeline roots and disables it under the test guard", async () => {
+  await using screen = await render(
+    <div>
+      <details open data-testid="regular">
+        <summary>Regular</summary>
+        <p>Regular body</p>
+      </details>
+      <div data-timeline-root>
+        <details open data-testid="timeline">
+          <summary>Timeline</summary>
+          <p>Timeline body</p>
+        </details>
+      </div>
+    </div>,
+  );
+  const regular = screen.getByTestId("regular").element();
+  const timeline = screen.getByTestId("timeline").element();
+  expect(getComputedStyle(regular, "::details-content").transitionDuration).toBe("0s");
+
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  using _motion = withMotion();
+  expect(getComputedStyle(regular, "::details-content").transitionDuration).toBe("0.2s");
+  regular.removeAttribute("open");
+  expect(getComputedStyle(regular, "::details-content").transitionDuration).toBe(
+    "0.15s, 0.15s, 0.15s",
+  );
+  expect(getComputedStyle(timeline, "::details-content").transitionDuration).toBe("0s");
 });

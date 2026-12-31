@@ -4,6 +4,7 @@ import type {
   NtpoBotActivityPlacement,
 } from "@ntpo/client-runtime/ntpoBot";
 import { createContext, useId, useState } from "react";
+import { CollapsibleRegion } from "../ui/collapsible";
 
 /** Where ntpo bot's activity lines sit in the open chat; null where no chat reads them. */
 export const NtpoBotStepsContext = createContext<NtpoBotActivityPlacement | null>(null);
@@ -49,7 +50,7 @@ function NtpoBotStepsLine({
         {line.live ? line.summary + " so far" : line.summary}
         {line.failedCount > 0 ? " · " + line.failedCount + " failed" : null}
       </button>
-      {open ? (
+      <CollapsibleRegion open={open}>
         <ol id={listId} className="mt-1 flex min-w-0 flex-col gap-0.5 border-s border-border ps-3">
           {line.earlier ? <li>Earlier work, not listed</li> : null}
           {line.steps.map((step) => (
@@ -63,7 +64,7 @@ function NtpoBotStepsLine({
             </li>
           ))}
         </ol>
-      ) : null}
+      </CollapsibleRegion>
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 
 import { useAtomValue } from "@effect/atom-react";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
-import { CheckIcon, ChevronDownIcon, MonitorIcon, CloudIcon } from "~/components/solar";
+import { CheckIcon, MonitorIcon, CloudIcon } from "~/components/solar";
 import { useState } from "react";
 import { squashAtomCommandFailure } from "@ntpo/client-runtime/state/runtime";
 import {
@@ -27,6 +27,7 @@ import { normalizeProviderAccentColor } from "../../providerInstances";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { Button } from "../ui/button";
+import { CollapsibleRegion, DisclosureChevron } from "../ui/collapsible";
 import { ChatGptConnectionButton } from "./ChatGptConnectionButton";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
@@ -487,16 +488,14 @@ export function AddProviderInstanceDialog({
                                   setExpanded((prev) => ({ ...prev, [key]: !prev[key] }))
                                 }
                               >
-                                <ChevronDownIcon
-                                  aria-hidden
-                                  className={cn(
-                                    "motion-safe:transition-transform",
-                                    !shown && "-rotate-90",
-                                  )}
-                                />
+                                <DisclosureChevron open={shown} placement="leading" />
                                 {label}
                               </Button>
-                              {shown && options.map(renderOption)}
+                              <CollapsibleRegion open={shown}>
+                                <div className="grid min-w-0 gap-1">
+                                  {options.map(renderOption)}
+                                </div>
+                              </CollapsibleRegion>
                             </div>
                           );
                         })}

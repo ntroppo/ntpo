@@ -1,5 +1,5 @@
 import { scopeThreadRef, scopedThreadKey } from "@ntpo/client-runtime/environment";
-import { ChevronRightIcon } from "~/components/solar";
+import { CollapsibleRegion, DisclosureChevron } from "../ui/collapsible";
 import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
@@ -29,6 +29,7 @@ export function SidebarLaunchGroup<T extends LaunchFoldThread>(props: {
   readonly stateByKey: ReadonlyMap<string, LaunchChildState>;
   readonly shownChildren: readonly T[];
   readonly expanded: boolean;
+  readonly animate?: boolean;
   readonly onToggle: (parentKey: string) => void;
   readonly onShowAll: (parentKey: string) => void;
   readonly renderRow: (thread: T) => ReactNode;
@@ -51,10 +52,7 @@ export function SidebarLaunchGroup<T extends LaunchFoldThread>(props: {
         onClick={() => props.onToggle(props.parentKey)}
         className={cn(LINE_CLASS, "pr-2 pl-3")}
       >
-        <ChevronRightIcon
-          aria-hidden
-          className={cn("size-3 shrink-0 transition-transform", props.expanded && "rotate-90")}
-        />
+        <DisclosureChevron open={props.expanded} placement="leading" className="size-3" />
         <span className="shrink-0 tabular-nums">{text}</span>
         <span
           aria-hidden
@@ -66,7 +64,7 @@ export function SidebarLaunchGroup<T extends LaunchFoldThread>(props: {
           ))}
         </span>
       </button>
-      {props.expanded ? (
+      <CollapsibleRegion open={props.expanded} animate={props.animate ?? true}>
         <ul role="group" aria-label="Launched threads" className="flex flex-col gap-px pl-3">
           {props.shownChildren.map((child) => props.renderRow(child))}
           {hidden > 0 ? (
@@ -81,7 +79,7 @@ export function SidebarLaunchGroup<T extends LaunchFoldThread>(props: {
             </li>
           ) : null}
         </ul>
-      ) : null}
+      </CollapsibleRegion>
     </div>
   );
 }
