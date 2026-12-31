@@ -1,5 +1,7 @@
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
+  ComposerContextId,
+  type ComposerContextRecord,
   EnvironmentId,
   MessageId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
@@ -9,10 +11,12 @@ import {
   expandAssistantCitationsForProvider,
   serializeAssistantCitation,
 } from "@ntpo/shared/assistantCitations";
+import { formatComposerContextReference } from "@ntpo/shared/composerContextReferences";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   isComposerSubmissionBlocked,
+  providerInputForValidation,
   sideChatCommandOverAnswer,
   submitComposerDraft,
 } from "./composerSubmission";
@@ -94,6 +98,74 @@ describe("submitComposerDraft", () => {
 
     expect(correctedResult).toEqual({ validationMessage: null, didDispatch: true });
     expect(onSend).toHaveBeenCalledOnce();
+  });
+
+  const pageUrl = "https://example.test";
+  const records = [
+    {
+      version: 1,
+      contextId: ComposerContextId.make("terminal_1"),
+      kind: "terminal",
+      label: "Build",
+      terminalId: "build",
+      terminalLabel: "Build",
+      lineStart: 1,
+      lineEnd: 30_000,
+      text: "x\n".repeat(30_000),
+    },
+    {
+      version: 1,
+      contextId: ComposerContextId.make("review_1"),
+      kind: "review-comment",
+      label: "Changes",
+      sectionId: "changes",
+      sectionTitle: "Changes",
+      filePath: "app.ts",
+      startIndex: 1,
+      endIndex: 8000,
+      rangeLabel: "1-8000",
+      text: "Review",
+      diff: "+<&\n".repeat(8000),
+    },
+    {
+      version: 1,
+      contextId: ComposerContextId.make("annotation_1"),
+      kind: "preview-annotation",
+      label: "Layout",
+      annotationId: "layout",
+      pageUrl,
+      pageTitle: null,
+      comment: "Review",
+      targetSummary: "50 elements",
+      styleChanges: [],
+      elements: Array.from({ length: 50 }, () => ({
+        pageUrl,
+        pageTitle: null,
+        tagName: "div",
+        selector: null,
+        htmlPreview: "x".repeat(2500),
+        componentName: null,
+        source: null,
+        styles: "",
+      })),
+    },
+  ] satisfies ComposerContextRecord[];
+
+  it.each(records)("rejects oversized $kind context before dispatch", (record) => {
+    const prompt =
+      (record.kind === "review-comment" ? "x".repeat(90_000) : "") +
+      formatComposerContextReference(record);
+    const onSend = vi.fn();
+    const result = submitComposerDraft({
+      prompt,
+      providerInput: providerInputForValidation(prompt, { version: 1, records: [record] }),
+      submissionTarget: "provider-turn",
+      event: undefined,
+      onSend,
+    });
+    expect(result.validationMessage).toContain("over the 120,000-character limit");
+    expect(result.didDispatch).toBe(false);
+    expect(onSend).not.toHaveBeenCalled();
   });
 
   it("does not finish submission when the send boundary rejects composed provider input", () => {

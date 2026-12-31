@@ -1,3 +1,4 @@
+import { providerInputForValidation } from "./composerSubmission";
 import { usePendingApprovalRefs } from "./usePendingApprovalRefs";
 import { usePreviewAnnotationLimit } from "./usePreviewAnnotationLimit";
 import {
@@ -737,37 +738,28 @@ export function useComposerSend(input: ComposerSendInput) {
         effort: ctxSelectedPromptEffort,
         text: followUp.text.trim(),
       });
-      if (composerRef.current?.validateProviderInput(outgoingFollowUpText) === false) return;
-      const followUpPromptSnapshot = promptRef.current;
-      const followUpTerminalContexts = [...sendableComposerTerminalContexts];
-      const followUpReviewComments = [...composerReviewComments];
-      const followUpPreviewAnnotations = [...composerPreviewAnnotations];
-      const followUpThreadContexts = [...composerThreadContexts];
+      const snapshot = {
+        prompt: promptRef.current,
+        terminalContexts: [...sendableComposerTerminalContexts],
+        reviewComments: [...composerReviewComments],
+        previewAnnotations: [...composerPreviewAnnotations],
+        threadContexts: [...composerThreadContexts],
+        replyTo,
+      };
+      const context = buildMessageContext({ ...snapshot, text: followUp.text });
+      const providerInput = providerInputForValidation(outgoingFollowUpText, context);
+      if (composerRef.current?.validateProviderInput(providerInput) === false) return;
       promptRef.current = "";
       clearComposerDraftContent(composerDraftTarget);
       composerRef.current?.resetCursorState();
       const followUpSent = await submitPlanFollowUp({
         text: followUp.text,
-        context: buildMessageContext({
-          terminalContexts: sendableComposerTerminalContexts,
-          reviewComments: composerReviewComments,
-          previewAnnotations: composerPreviewAnnotations,
-          threadContexts: composerThreadContexts,
-          replyTo,
-          text: followUp.text,
-        }),
+        context,
         interactionMode: followUp.interactionMode,
       });
       if (!followUpSent) {
         restorePlanFollowUpComposer({
-          snapshot: {
-            prompt: followUpPromptSnapshot,
-            terminalContexts: followUpTerminalContexts,
-            reviewComments: followUpReviewComments,
-            previewAnnotations: followUpPreviewAnnotations,
-            threadContexts: followUpThreadContexts,
-            replyTo,
-          },
+          snapshot,
           draftHasUserContent: composerDraftHasUserContent(
             useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
           ),
@@ -929,9 +921,11 @@ export function useComposerSend(input: ComposerSendInput) {
       effort: ctxSelectedPromptEffort,
       text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
     });
-    if (composerRef.current?.validateProviderInput(outgoingMessageText) === false) {
-      return;
-    }
+    const validateInput = (text: string) =>
+      composerRef.current?.validateProviderInput(
+        providerInputForValidation(text, outgoingMessageContext),
+      );
+    if (validateInput(outgoingMessageText) === false) return;
     const readLiveAttachmentCapabilities = () =>
       liveAttachmentCapabilities(environmentId, composerFilesSnapshot);
     const multipleTargets: MultipleModelTarget[] = [];
@@ -946,7 +940,7 @@ export function useComposerSend(input: ComposerSendInput) {
         setThreadError(threadIdForSend, resolved.error);
         return;
       }
-      if (composerRef.current?.validateProviderInput(resolved.text) === false) return;
+      if (validateInput(resolved.text) === false) return;
       multipleTargets.push(resolved);
     }
     sendInFlightRef.current = true;

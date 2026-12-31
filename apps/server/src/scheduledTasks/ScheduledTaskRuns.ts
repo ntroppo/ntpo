@@ -26,6 +26,11 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 import { latestRootProviderFailure } from "@ntpo/shared/orchestrationV2ThreadError";
+import {
+  activeScheduledFiring,
+  CONSECUTIVE_FAILURE_PAUSE_THRESHOLD,
+  pauseAfterFailures,
+} from "./scheduledTaskGuard.ts";
 import { nextScheduledRunAt } from "./Schedule.ts";
 
 /** A firing answered by ntpo bot through channel input: no orchestration run or message. */
@@ -322,12 +327,15 @@ export const make = Effect.fn("ScheduledTaskRuns.make")(function* (
   const prune = Effect.fn("ScheduledTaskRuns.prune")(function* (
     row: Pick<Row, "task_id" | "task_created_at">,
   ) {
-    // A bot routine keeps its seven most recent firings, what its history strip shows. Only finished
-    // firings are deleted, so more can stay while they run. Other tasks keep one finished firing.
+    // Keep the terminal window across admissions and restarts, plus the bot history strip.
     yield* sql`DELETE FROM scheduled_task_runs
       WHERE task_id=${row.task_id} AND task_created_at=${row.task_created_at} AND dispatch_bookkept_at IS NOT NULL
       AND dispatch_status <> 'dispatching' AND status IN ('completed','failed','interrupted','cancelled','rolled_back')
       AND firing_id IS NOT (SELECT last_firing_id FROM scheduled_tasks WHERE task_id=${row.task_id})
+      AND firing_id NOT IN (SELECT firing_id FROM scheduled_task_runs
+        WHERE task_id=${row.task_id} AND task_created_at=${row.task_created_at} AND trigger_kind <> 'webhook'
+          AND status IN ('completed','failed','interrupted','cancelled','rolled_back')
+        ORDER BY requested_at DESC,firing_id DESC LIMIT ${CONSECUTIVE_FAILURE_PAUSE_THRESHOLD})
       AND NOT (message_id LIKE ${ROUTINE_MESSAGE_PREFIX + "%"} AND firing_id IN (SELECT firing_id FROM scheduled_task_runs
         WHERE task_id=${row.task_id} AND task_created_at=${row.task_created_at}
         ORDER BY requested_at DESC,firing_id DESC LIMIT ${SCHEDULED_TASK_RECENT_RUNS}))
@@ -420,6 +428,11 @@ export const make = Effect.fn("ScheduledTaskRuns.make")(function* (
             )
               return { created: false, dispatch: false };
           }
+          if (
+            input.triggerKind === "scheduled" &&
+            (yield* activeScheduledFiring(sql, input.task)).length > 0
+          )
+            return { created: false, dispatch: false, deferred: true } as const;
           const busy = yield* intakeBusy(input.task, input.firingId);
           if (busy && input.triggerKind === "webhook" && input.task.routineMode === "work")
             return { created: false, dispatch: false, deferred: true } as const;
@@ -459,7 +472,7 @@ export const make = Effect.fn("ScheduledTaskRuns.make")(function* (
           VALUES (${input.firingId},${input.task.id},${input.task.createdAt},${input.messageId},${input.triggerKind},${task.next_run_at},${task.schedule_json},${task.enabled},${input.webhookDeliveryId},'dispatching','dispatching',${input.requestedAt},${json},${firstBindProject})`;
           }
           yield* sql`UPDATE scheduled_tasks SET last_firing_id=${input.firingId},last_run_at=${input.requestedAt},last_run_status='running',last_run_error=NULL,
-        last_run_webhook_delivery_id=${input.webhookDeliveryId},updated_at=${input.requestedAt},run_count=run_count+1 WHERE task_id=${input.task.id} AND created_at=${input.task.createdAt}`;
+        last_run_webhook_delivery_id=${input.webhookDeliveryId},run_count=run_count+1 WHERE task_id=${input.task.id} AND created_at=${input.task.createdAt}`;
           yield* prune({ task_id: input.task.id, task_created_at: input.task.createdAt });
           return { created: !existing, dispatch: true };
         }),
@@ -467,6 +480,20 @@ export const make = Effect.fn("ScheduledTaskRuns.make")(function* (
     },
     Effect.mapError(failure("Could not admit scheduled firing.")),
   );
+
+  const checkFailures = Effect.fn("ScheduledTaskRuns.checkFailures")(function* (
+    row: Row,
+    at: string,
+  ) {
+    if (row.trigger_kind === "webhook") return false;
+    const paused = yield* pauseAfterFailures(sql, row, at);
+    if (paused.length === 0) return false;
+    yield* Effect.logWarning("Paused scheduled task after consecutive failures", {
+      taskId: row.task_id,
+      consecutiveFailures: CONSECUTIVE_FAILURE_PAUSE_THRESHOLD,
+    });
+    return true;
+  });
 
   // EventSink owns the batch span; this reducer also runs within finishDispatch's transaction.
   const writeResolvedSnapshots = Effect.fnUntraced(function* (
@@ -592,8 +619,10 @@ export const make = Effect.fn("ScheduledTaskRuns.make")(function* (
             ? sql`last_run_error`
             : safeError(next);
       const current =
-        yield* sql`UPDATE scheduled_tasks SET last_run_status=${legacyStatus(next.status)},last_run_error=${error},updated_at=${at}
+        yield* sql`UPDATE scheduled_tasks SET last_run_status=${legacyStatus(next.status)},last_run_error=${error}
         WHERE task_id=${row.task_id} AND created_at=${row.task_created_at} AND last_firing_id=${row.firing_id} RETURNING task_id`;
+      if (next.status === "failed" && before.status !== "failed" && (yield* checkFailures(row, at)))
+        visible = true;
       visible ||= current.length > 0;
       if (ended) {
         switch (next.status) {
@@ -731,8 +760,9 @@ export const make = Effect.fn("ScheduledTaskRuns.make")(function* (
             if (row.webhook_delivery_id !== null && error !== null)
               yield* sql`UPDATE scheduled_task_webhook_deliveries SET outcome='dispatch_failed', error=${error}
                 WHERE delivery_id=${row.webhook_delivery_id} AND outcome='accepted'`;
-            yield* sql`UPDATE scheduled_tasks SET last_run_status=${legacyStatus(next.status)},last_run_error=${error},updated_at=${input.at}
+            yield* sql`UPDATE scheduled_tasks SET last_run_status=${legacyStatus(next.status)},last_run_error=${error}
               WHERE task_id=${row.task_id} AND created_at=${row.task_created_at} AND last_firing_id=${row.firing_id}`;
+            if (next.status === "failed") yield* checkFailures(row, input.at);
           }
           yield* advanceOccurrence(row, input.at);
           yield* prune(row);

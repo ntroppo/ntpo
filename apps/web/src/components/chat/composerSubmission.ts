@@ -1,4 +1,8 @@
-import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@ntpo/contracts";
+import { projectComposerContextForProvider } from "@ntpo/shared/composerContextReferences";
+import {
+  type OrchestrationMessageContext,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+} from "@ntpo/contracts";
 import { expandAssistantCitationsForProvider } from "@ntpo/shared/assistantCitations";
 export { sideChatCommandOverAnswer } from "@ntpo/client-runtime/state/unsent-question-answers";
 
@@ -20,6 +24,15 @@ type ComposerSubmissionInput = {
   providerInput?: string;
   submissionTarget: "provider-turn" | "pending-user-input";
 };
+
+export function providerInputForValidation(
+  text: string,
+  context: OrchestrationMessageContext | undefined,
+) {
+  if (!context?.records.length) return text;
+  const expanded = projectComposerContextForProvider({ text, records: context.records });
+  return expanded.length > text.length ? expanded : text;
+}
 
 export function getComposerPromptLengthValidationMessage(prompt: string): string | null {
   const normalizedPrompt = prompt.trim();

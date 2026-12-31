@@ -353,15 +353,21 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("an ordinary task still keeps only its last finished firing", () =>
+it.effect("a timed task retains only its five latest terminal firings across admissions", () =>
   Effect.gen(function* () {
     const runs = yield* Runs.ScheduledTaskRuns;
     const task = makeTask();
     yield* seed(task);
-    for (let index = 0; index < 3; index++) {
+    for (let index = 0; index < 6; index++) {
       yield* admit(task, `ordinary:${index}`, "manual", minute(index));
-      yield* runs.finishDispatch(finish(`ordinary:${index}`, true));
+      yield* runs.finishDispatch({ ...finish(`ordinary:${index}`, true), at: minute(index) });
     }
-    assert.deepEqual(yield* firingIds, ["ordinary:2"]);
+    assert.deepEqual(yield* firingIds, [
+      "ordinary:5",
+      "ordinary:4",
+      "ordinary:3",
+      "ordinary:2",
+      "ordinary:1",
+    ]);
   }).pipe(Effect.provide(layer)),
 );
