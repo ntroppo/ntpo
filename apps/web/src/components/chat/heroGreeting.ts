@@ -32,26 +32,19 @@ export function useNtpoHeroGreeting(ko: boolean): string {
   );
 }
 
-/** The name comes from "allegro ma non troppo", so every greeting speaks in tempo. */
 export function getNtpoHeroGreeting(hour: number, ko: boolean): string {
   const normalized = ((Math.floor(hour) % 24) + 24) % 24;
   if (normalized < 6) {
-    return ko
-      ? "고요한 새벽이에요. 한 박자 쉬어 가도 돼요."
-      : "Quiet hours. Skip a beat if you like.";
+    return ko ? "어디서부터 이어 갈까요?" : "Where did we leave off?";
   }
   if (normalized < 12) {
-    return ko
-      ? "새 아침이에요. 첫 박자를 맞춰 볼까요?"
-      : "A new morning. Ready for the first beat?";
+    return ko ? "오늘은 무엇부터 할까요?" : "Where should we start today?";
   }
   if (normalized < 18) {
-    return ko ? "빠르게, 하지만 너무 빠르지 않게." : "Fast, but not too fast.";
+    return ko ? "어떤 작업을 할까요?" : "What should we work on?";
   }
   if (normalized < 22) {
-    return ko
-      ? "오늘의 마지막 박자예요. 무엇을 마무리할까요?"
-      : "Today's last beat. What should we wrap up?";
+    return ko ? "확인할 결과가 있나요?" : "Any results to check?";
   }
-  return ko ? "밤에는 한 박자 느리게 가요." : "At night, we play it slower.";
+  return ko ? "밤새 맡길 일이 있나요?" : "Anything to run overnight?";
 }
