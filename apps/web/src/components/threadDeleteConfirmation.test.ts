@@ -1,7 +1,9 @@
+import type { EnvironmentThreadShell } from "@ntpo/client-runtime/state/models";
 import {
   EnvironmentId,
   type LocalApi,
   ProviderInstanceId,
+  RunId,
   type ServerConfig,
 } from "@ntpo/contracts";
 import type { useGT } from "gt-react";
@@ -25,8 +27,15 @@ const thread = {
   title: "Learning rates",
   environmentId,
   providerInstanceId: ProviderInstanceId.make("work-claude"),
-  latestRunId: "run",
-};
+  latestRun: {
+    runId: RunId.make("run"),
+    status: "completed",
+    requestedAt: null,
+    startedAt: null,
+    completedAt: null,
+    assistantMessageId: null,
+  },
+} satisfies Partial<EnvironmentThreadShell>;
 const config = (over: { driver?: string; originals?: string[]; installed?: boolean }) =>
   ({
     environment: {
@@ -69,11 +78,7 @@ it.each([
     config({ originals: ["claudeAgent"], installed: false }),
     thread,
   ],
-  [
-    "a chat that never ran",
-    config({ originals: ["claudeAgent"] }),
-    { ...thread, latestRunId: null },
-  ],
+  ["a chat that never ran", config({ originals: ["claudeAgent"] }), { ...thread, latestRun: null }],
 ])("asks without the checkbox for %s", async (_name, serverConfig, target) => {
   const { api, confirm } = setup(serverConfig, { confirmed: true, checked: false });
   expect(await confirmThreadDeletion(gt, api, target)).toEqual({});

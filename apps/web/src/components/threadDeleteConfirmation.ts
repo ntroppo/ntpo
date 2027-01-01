@@ -1,10 +1,5 @@
-import {
-  PROVIDER_DISPLAY_NAMES,
-  type EnvironmentId,
-  type LocalApi,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-} from "@ntpo/contracts";
+import type { EnvironmentThreadShell } from "@ntpo/client-runtime/state/models";
+import { PROVIDER_DISPLAY_NAMES, type LocalApi, type ProviderDriverKind } from "@ntpo/contracts";
 import type { useGT } from "gt-react";
 
 import { requestConfirmDialogWithCheckbox } from "../confirmDialog";
@@ -40,15 +35,14 @@ export const deletionChoice = ({
 }: ThreadDeletionChoice): ThreadDeletionChoice =>
   deleteOriginalFrom === undefined ? {} : { deleteOriginalFrom };
 
-interface ThreadToDelete {
-  readonly environmentId: EnvironmentId;
-  readonly providerInstanceId: ProviderInstanceId;
-  readonly latestRunId: string | null;
-}
+type ThreadToDelete = Pick<
+  EnvironmentThreadShell,
+  "environmentId" | "providerInstanceId" | "latestRun"
+>;
 
 /** The agent whose own copy of this chat the server can delete, or null. */
 function originalChatOwner(thread: Partial<ThreadToDelete>): ProviderDriverKind | null {
-  if (!thread.environmentId || !thread.latestRunId) return null;
+  if (!thread.environmentId || !thread.latestRun) return null;
   const config = appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId);
   const provider = config?.providers.find(
     (candidate) => candidate.instanceId === thread.providerInstanceId,
