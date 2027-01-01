@@ -48,9 +48,9 @@ import { AgentMemoryLimitSetting, resolveAgentMemoryPlatformMode } from "./Agent
 describe("resolveAgentMemoryPlatformMode", () => {
   it("classifies single and mixed OS scopes accurately", () => {
     expect(resolveAgentMemoryPlatformMode(["darwin"])).toBe("macos");
-    expect(resolveAgentMemoryPlatformMode(["linux"])).toBe("linux");
+    expect(resolveAgentMemoryPlatformMode(["linux"])).toBe("automatic");
     expect(resolveAgentMemoryPlatformMode(["win32"])).toBe("windows");
-    expect(resolveAgentMemoryPlatformMode(["linux", "win32"])).toBe("linux_and_windows");
+    expect(resolveAgentMemoryPlatformMode(["linux", "win32"])).toBe("automatic_except_windows");
     expect(resolveAgentMemoryPlatformMode(["darwin", "win32"])).toBe("mixed_with_macos");
     expect(resolveAgentMemoryPlatformMode([])).toBe("macos");
   });
@@ -108,16 +108,17 @@ describe("agent memory limit", () => {
     expect(
       screen.getByRole("spinbutton", { name: "Agent memory limit in GiB" }).query(),
     ).toBeNull();
-    await expect.element(screen.getByText("Not supported on Windows")).toBeVisible();
+    await expect.element(screen.getByText("Not supported", { exact: true })).toBeVisible();
   });
 
-  it("hides the numeric control on Linux and notes automatic systemd protection", async () => {
+  it("hides the numeric control where the limit is automatic, without naming another system", async () => {
     state.platforms = ["linux"];
     await using screen = await render(<AgentMemoryLimitSetting />);
     expect(
       screen.getByRole("spinbutton", { name: "Agent memory limit in GiB" }).query(),
     ).toBeNull();
-    await expect.element(screen.getByText("Managed by systemd")).toBeVisible();
+    await expect.element(screen.getByText("Automatic", { exact: true })).toBeVisible();
+    expect(screen.container.textContent).not.toMatch(/Linux|systemd/u);
   });
 
   it("keeps the control editable with a macOS badge in mixed scopes", async () => {

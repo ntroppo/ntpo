@@ -1,4 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
+import { useGT } from "gt-react";
 import { useContext } from "react";
 
 import { sshRuntime } from "~/state/sshRuntime";
@@ -18,6 +19,7 @@ export function PendingSshAddRow({
   readonly onReviewTrust: (() => void) | undefined;
 }) {
   const registry = useContext(RegistryContext);
+  const gt = useGT();
   const failed = add.error !== null;
   const route = add.routeEnvironmentId !== null;
   return (
@@ -26,11 +28,13 @@ export function PendingSshAddRow({
       label={add.label}
       subtitle={
         failed ? (
-          <span className="text-destructive">{route ? "Couldn't add route" : "Couldn't add"}</span>
+          <span className="text-destructive">
+            {route ? gt("Couldn't add route") : gt("Couldn't add")}
+          </span>
         ) : route ? (
-          `Adding SSH route ${add.target.alias}`
+          gt("Adding SSH route {host}", { host: add.target.alias })
         ) : (
-          "Adding over SSH"
+          gt("Adding over SSH")
         )
       }
       below={
@@ -61,7 +65,7 @@ export function PendingSshAddRow({
             size="xs"
             onClick={() => void retryPendingSshAdd(registry, add.key)}
           >
-            Retry
+            {gt("Retry")}
           </Button>
           <Button
             variant="ghost"
@@ -71,7 +75,7 @@ export function PendingSshAddRow({
               sshRuntime.forget(registry, { environmentId: add.environmentId, target: add.target });
             }}
           >
-            Dismiss
+            {gt("Dismiss")}
           </Button>
         </>
       ) : null}

@@ -1,5 +1,6 @@
 import { PenDiscovery, PenMembership, type PenMemberStatus } from "@ntpo/client-runtime/connection";
 import { createRuntimeCommand } from "@ntpo/client-runtime/state/runtime";
+import { useGT, useMessages } from "gt-react";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -56,34 +57,38 @@ export function PenMachinesView({
 }) {
   const settings = useScopedSettings();
   const update = useUpdateScopedSettings();
+  const gt = useGT();
+  const m = useMessages();
   return (
-    <SettingsSection title="Pen machines">
+    <SettingsSection title={gt("Pen machines")}>
       <SettingsRow
-        title="Show my Pen machines"
-        description="Every machine in this computer's Pen mesh that already runs ntpo appears here and in the sidebar, and leaves when it leaves Pen. ntpo is never installed on a machine without you choosing Set up."
+        title={gt("Show my Pen machines")}
+        description={gt(
+          "Every machine in this computer's Pen mesh that already runs ntpo appears here and in the sidebar, and leaves when it leaves Pen. ntpo is never installed on a machine without you choosing Set up.",
+        )}
         control={
           <Switch
-            aria-label="Show my Pen machines"
+            aria-label={gt("Show my Pen machines")}
             checked={settings.showPenMachines}
             onCheckedChange={(value) => update({ showPenMachines: Boolean(value) })}
           />
         }
       />
-      {settings.showPenMachines && guidance !== null ? <SettingsRow title={guidance} /> : null}
+      {settings.showPenMachines && guidance !== null ? <SettingsRow title={m(guidance)} /> : null}
       {settings.showPenMachines
         ? statuses.map((member) => (
             <SettingsRow
               key={member.nodeId}
               title={member.name}
-              description={penMemberText(member)}
+              description={m(penMemberText(member))}
               control={
                 member.state === "not-set-up" ? (
                   <Button size="sm" variant="outline" onClick={() => onSetUp(member.nodeId)}>
-                    Set up
+                    {gt("Set up")}
                   </Button>
                 ) : member.state === "failed" || member.state === "key-rejected" ? (
                   <Button size="sm" variant="outline" onClick={() => onRetry(member.nodeId)}>
-                    Retry
+                    {gt("Retry")}
                   </Button>
                 ) : undefined
               }

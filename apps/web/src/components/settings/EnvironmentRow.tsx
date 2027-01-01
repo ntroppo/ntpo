@@ -1,4 +1,5 @@
 import type { EnvironmentMachineKind } from "@ntpo/contracts";
+import { useGT } from "gt-react";
 import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import type { EnvironmentPresentation } from "~/state/environments";
@@ -10,13 +11,24 @@ import { environmentTransportLabel } from "./EnvironmentRow.logic";
 export { environmentTransportLabel, formatDesktopSshTarget } from "./EnvironmentRow.logic";
 
 export function useEnvironmentTransportLabel(environment: EnvironmentPresentation): string {
+  const gt = useGT();
   const prepared = usePreparedConnection(environment.environmentId);
-  return environmentTransportLabel(
+  const label = environmentTransportLabel(
     environment,
     environment.connection.phase === "connected" && prepared._tag === "Some"
       ? prepared.value.target
       : null,
   );
+  switch (label) {
+    case "This machine":
+      return gt("This machine");
+    case "Local device":
+      return gt("Local device");
+    case "Remote link":
+      return gt("Remote link");
+    default:
+      return label;
+  }
 }
 
 export function EnvironmentTransportLabel(props: {

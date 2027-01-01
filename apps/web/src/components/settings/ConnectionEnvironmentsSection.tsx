@@ -706,7 +706,7 @@ export function ConnectionEnvironmentsSection({
     ) {
       toastManager.add({
         type: "error",
-        title: "Device saved on this desktop, but couldn't be added to the hub",
+        title: gt("Device saved on this desktop, but couldn't be added to the hub"),
         actionProps: {
           children: "Retry",
           onClick: () => {
@@ -1703,14 +1703,14 @@ export function ConnectionEnvironmentsSection({
                         ? renderConnectionModeCard({
                             mode: "ssh",
                             title: "SSH",
-                            description: "Connect using this device’s SSH settings.",
+                            description: gt("Connect using this device’s SSH settings."),
                             icon: <TerminalIcon aria-hidden className="size-4" />,
                           })
                         : null}
                       {renderConnectionModeCard({
                         mode: "remote",
-                        title: "Tailscale (ntpo server)",
-                        description: "Pair with an ntpo server on your tailnet.",
+                        title: gt("Tailscale (ntpo server)"),
+                        description: gt("Pair with an ntpo server on your tailnet."),
                         icon: <ChevronsLeftRightEllipsisIcon aria-hidden className="size-4" />,
                       })}
                     </div>

@@ -47,7 +47,7 @@ it("stops its countdown timer at the retry deadline while the summary remains mo
   await screen.rerender(summary(2_500));
   await act(() => vi.advanceTimersByTime(2_500));
   expect(vi.getTimerCount()).toBe(0);
-  await expect.element(screen.container).toMatchTextContent(/retrying(?! in)/);
+  await expect.element(screen.container).toMatchTextContent(/Retrying(?! in)/);
 });
 
 it("restarts the countdown for a new deadline and leaves expired deadlines idle", async () => {
@@ -62,7 +62,7 @@ it("restarts the countdown for a new deadline and leaves expired deadlines idle"
   expect(vi.getTimerCount()).toBeGreaterThan(0);
   await act(() => vi.advanceTimersByTime(2_000));
   expect(vi.getTimerCount()).toBe(0);
-  await expect.element(screen.container).toMatchTextContent(/retrying(?! in)/);
+  await expect.element(screen.container).toMatchTextContent(/Retrying(?! in)/);
 });
 
 const STUDIO = new PrimaryConnectionTarget({

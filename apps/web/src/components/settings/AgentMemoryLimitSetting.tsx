@@ -16,9 +16,9 @@ import {
 export type AgentMemoryPlatformMode =
   | "macos"
   | "mixed_with_macos"
-  | "linux"
-  | "windows"
-  | "linux_and_windows";
+  | "automatic"
+  | "automatic_except_windows"
+  | "windows";
 
 export function resolveAgentMemoryPlatformMode(
   platforms: ReadonlyArray<string>,
@@ -32,8 +32,7 @@ export function resolveAgentMemoryPlatformMode(
   const hasWin = known.has("win32");
   if (hasMac && (hasLinux || hasWin)) return "mixed_with_macos";
   if (hasMac) return "macos";
-  if (hasLinux && hasWin) return "linux_and_windows";
-  if (hasLinux) return "linux";
+  if (hasLinux) return hasWin ? "automatic_except_windows" : "automatic";
   if (hasWin) return "windows";
   return "macos";
 }
@@ -77,19 +76,19 @@ export function AgentMemoryLimitSetting() {
         )
       : mode === "mixed_with_macos"
         ? ko
-          ? "연결된 macOS 기기에만 이 제한이 적용돼요. Linux는 systemd 메모리 보호가 자동으로 동작하고, Windows는 아직 에이전트 메모리 제한을 지원하지 않아요."
-          : "Applies only to connected macOS devices. Linux uses automatic systemd memory protection, and Windows does not support agent memory limits yet."
-        : mode === "linux"
+          ? "여기서 정한 한도는 macOS 기기에만 적용돼요."
+          : "This limit applies only to macOS devices."
+        : mode === "windows"
           ? ko
-            ? "Linux에서는 이 수치 설정 대신 systemd cgroup이 시스템 메모리에 맞춰 에이전트 메모리를 자동으로 보호해요."
-            : "On Linux, systemd cgroups automatically protect host memory based on total RAM instead of using this manual limit."
-          : mode === "windows"
+            ? "Windows 기기에서는 아직 쓸 수 없어요."
+            : "Not available on Windows devices yet."
+          : mode === "automatic"
             ? ko
-              ? "Windows에서는 아직 에이전트 메모리 제한 기능을 지원하지 않아요. macOS 기기를 선택하면 기기별 한도를 설정할 수 있어요."
-              : "Agent memory limits are not supported on Windows yet. Select a macOS device to configure a per-device limit."
+              ? "에이전트가 메모리를 너무 많이 쓰지 않도록 자동으로 막아요."
+              : "Agents are automatically kept from using too much memory."
             : ko
-              ? "선택한 환경에 macOS 기기가 없어요. Linux는 systemd로 자동 보호되며, Windows는 아직 메모리 제한을 지원하지 않아요."
-              : "No macOS devices are in this scope. Linux uses automatic systemd protection, and Windows does not support memory limits yet.";
+              ? "에이전트가 메모리를 너무 많이 쓰지 않도록 자동으로 막아요. Windows 기기에는 아직 적용되지 않아요."
+              : "Agents are automatically kept from using too much memory, except on Windows devices for now.";
   return (
     <SettingsRow
       {...setting("agent-memory-limit")}
@@ -143,12 +142,10 @@ export function AgentMemoryLimitSetting() {
             />
             <span>GiB</span>
           </div>
-        ) : mode === "linux" ? (
-          <Badge variant="secondary">{ko ? "systemd 자동 보호" : "Managed by systemd"}</Badge>
         ) : mode === "windows" ? (
-          <Badge variant="outline">{ko ? "Windows 미지원" : "Not supported on Windows"}</Badge>
+          <Badge variant="outline">{ko ? "지원 안 함" : "Not supported"}</Badge>
         ) : (
-          <Badge variant="secondary">{ko ? "macOS 기기 없음" : "No macOS devices"}</Badge>
+          <Badge variant="secondary">{ko ? "자동" : "Automatic"}</Badge>
         )
       }
     />

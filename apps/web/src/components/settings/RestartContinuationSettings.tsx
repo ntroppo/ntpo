@@ -77,7 +77,7 @@ export function RestartContinuationSettings() {
         {...setting("codex-turn-survival")}
         serverScoped
         settingKeys={["codexTurnsSurviveServerStop"]}
-        description={gt("Keep a running Codex turn alive when ntpo stops on macOS or Linux.")}
+        description={gt("Keep a running Codex turn alive when ntpo stops.")}
         status={
           !supportsCodexSurvival
             ? gt("All selected environments must support Codex turn survival.")

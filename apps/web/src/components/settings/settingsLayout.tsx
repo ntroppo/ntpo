@@ -18,7 +18,7 @@ import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useOptionalSettingsScope } from "./SettingsScopeContext";
 import { SettingsScopeSentence } from "./SettingsScopeSentence";
-import { SettingsPageLead } from "./SettingsPageLead";
+import { SettingsPageTitle } from "./SettingsPageTitle";
 import { isProjectScopedSettingKey, scopedSettingsSource } from "./scopedSettings";
 import { useClearScopedSettings } from "./useScopedSettings";
 
@@ -499,7 +499,7 @@ export function SettingsPageContainer({
       >
         <WorkspacePageContainer width={width} className={cn("gap-8", className)}>
           <div className="flex flex-col gap-3">
-            <SettingsPageLead />
+            <SettingsPageTitle />
             <SettingsScopeSentence />
           </div>
           {children}
