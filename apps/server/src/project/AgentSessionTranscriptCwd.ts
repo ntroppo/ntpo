@@ -22,12 +22,19 @@ export function isPathWithinDirectory(
   return normalized.startsWith(normalizeForWorktreeMatch(directoryPath, caseFold));
 }
 
+// The desktop app (`~/.ntpo/desktop`), a headless server (`~/.ntpo`) and dev servers
+// (`<checkout>/.ntpo`) share a machine, so one server also sees the others' sandboxes.
+const NTPO_HOME_WORKTREES = /\/\.ntpo\/(?:desktop\/)?worktrees\//;
+
 export function isNtpoManagedWorktree(
   candidatePath: string,
   worktreesDir: string,
   caseFold: boolean,
 ): boolean {
-  return isPathWithinDirectory(candidatePath, worktreesDir, caseFold);
+  return (
+    isPathWithinDirectory(candidatePath, worktreesDir, caseFold) ||
+    NTPO_HOME_WORKTREES.test(normalizeForWorktreeMatch(candidatePath, caseFold))
+  );
 }
 
 export function makeExcludedProjectPath(

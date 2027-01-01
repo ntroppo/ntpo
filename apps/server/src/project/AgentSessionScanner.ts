@@ -670,7 +670,7 @@ export const make = Effect.gen(function* () {
       const codexState =
         source === "codex"
           ? yield* readCodexProjectState(stateHomes, (cwd) =>
-              isImportExcluded(path.resolve(expandHomePath(cwd.trim(), homeDir))),
+              isExcluded(path.resolve(expandHomePath(cwd.trim(), homeDir))),
             )
           : null;
       truncated ||= codexState?.complete === false;
