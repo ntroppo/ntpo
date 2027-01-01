@@ -9,7 +9,6 @@ import * as Layer from "effect/Layer";
 import * as Sink from "effect/Sink";
 import * as SqlClient from "effect/sql/SqlClient";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import * as ComputerUseLeases from "../cua/ComputerUseLeases.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as Settings from "../serverSettings.ts";
 import { describe, expect, it } from "@effect/vitest";
@@ -122,11 +121,10 @@ const runChanged = {
 } as OrchestrationV2StoredEvent;
 
 const setupWatcher = Effect.fn("test.setupKeepAwake")(function* (
-  enabled = true,
+  initial: Partial<typeof DEFAULT_SERVER_SETTINGS> = {},
   spawnerOverride?: ChildProcessSpawner.ChildProcessSpawner["Service"],
   options?: {
     readonly platform?: NodeJS.Platform;
-    readonly desktopControlActive?: Stream.Stream<boolean>;
     readonly hasInitialRun?: boolean;
   },
 ) {
@@ -144,6 +142,7 @@ const setupWatcher = Effect.fn("test.setupKeepAwake")(function* (
   }>();
   const cursorReads = yield* Ref.make(0);
   const subscriptions = yield* Ref.make(0);
+  const watchingRuns = yield* Deferred.make<void>();
   const fakeSpawner = ChildProcessSpawner.make((command) =>
     Effect.acquireRelease(
       Effect.gen(function* () {
@@ -174,7 +173,7 @@ const setupWatcher = Effect.fn("test.setupKeepAwake")(function* (
       ),
     ),
   );
-  const baseDeps = Layer.mergeAll(
+  const deps = Layer.mergeAll(
     Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawnerOverride ?? fakeSpawner),
     Layer.succeed(SqlClient.SqlClient, sql),
     Layer.succeed(HostProcess.Platform, options?.platform ?? "darwin"),
@@ -183,7 +182,9 @@ const setupWatcher = Effect.fn("test.setupKeepAwake")(function* (
       streamApplicationEvents: () =>
         Stream.unwrap(
           Effect.acquireRelease(
-            Ref.update(subscriptions, (n) => n + 1),
+            Ref.update(subscriptions, (n) => n + 1).pipe(
+              Effect.andThen(Deferred.succeed(watchingRuns, undefined)),
+            ),
             () => Ref.update(subscriptions, (n) => n - 1),
           ).pipe(Effect.as(Stream.fromQueue(events))),
         ),
@@ -191,23 +192,22 @@ const setupWatcher = Effect.fn("test.setupKeepAwake")(function* (
     Layer.mock(Settings.ServerSettingsService)({
       getSettings: Effect.succeed({
         ...DEFAULT_SERVER_SETTINGS,
-        keepAwakeWhileAgentsWork: enabled,
+        ...initial,
       }),
       subscribeChanges: Effect.succeed(Stream.fromQueue(settings)),
     }),
   );
-  const deps =
-    options?.desktopControlActive === undefined
-      ? baseDeps
-      : Layer.merge(
-          baseDeps,
-          Layer.mock(ComputerUseLeases.ComputerUseLeases)({
-            desktopControlActive: options.desktopControlActive,
-            proxy: undefined,
-          }),
-        );
   yield* Layer.build(KeepAwake.layer.pipe(Layer.provide(deps)));
-  return { sql, transitions, spawnedCommands, settings, events, cursorReads, subscriptions };
+  return {
+    sql,
+    transitions,
+    spawnedCommands,
+    settings,
+    events,
+    cursorReads,
+    subscriptions,
+    watchingRuns,
+  };
 });
 
 const sqlite = NodeSqliteClient.layer({ filename: ":memory:" });
@@ -257,7 +257,7 @@ it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
       );
       const child = yield* Effect.scoped(
         Effect.gen(function* () {
-          yield* setupWatcher(true, spawner);
+          yield* setupWatcher({}, spawner);
           const command = yield* Deferred.await(options);
           expect(
             command._tag === "StandardCommand" && command.options.forceKillAfter,
@@ -292,7 +292,7 @@ it.effect("seeks the recovery partial index for the active-run snapshot", () =>
 
 it.effect("takes its first activity snapshot when keep-awake is enabled", () =>
   Effect.gen(function* () {
-    const h = yield* setupWatcher(false);
+    const h = yield* setupWatcher({ keepAwakeWhileAgentsWork: false });
     yield* TestClock.adjust("1 second");
     expect(yield* Ref.get(h.cursorReads)).toBe(0);
     yield* Queue.offer(h.settings, DEFAULT_SERVER_SETTINGS);
@@ -304,86 +304,57 @@ it.effect("takes its first activity snapshot when keep-awake is enabled", () =>
   }).pipe(Effect.provide(sqlite)),
 );
 
-it.effect(
-  "upgrades macOS caffeinate to display-awake while desktop computer use is active and downgrades when it ends",
-  () =>
-    Effect.gen(function* () {
-      const desktopControlActive = yield* Queue.unbounded<boolean>();
-      const h = yield* setupWatcher(true, undefined, {
-        platform: "darwin",
-        desktopControlActive: Stream.fromQueue(desktopControlActive),
-      });
+const display = { "display on": true, "display left alone": false } as const;
+const inhibitors = [
+  ["darwin", "display on", "caffeinate", "-d"],
+  ["darwin", "display left alone", "caffeinate", "-i"],
+  ["win32", "display on", "powershell.exe", "[uint32]2147483651"],
+  ["win32", "display left alone", "powershell.exe", "[uint32]2147483649"],
+  ["linux", "display on", "systemd-inhibit", "--what=idle:sleep"],
+  ["linux", "display left alone", "systemd-inhibit", "--what=sleep"],
+] as const;
 
-      expect(yield* Queue.take(h.transitions)).toBe("held");
-      expect(yield* Queue.take(h.spawnedCommands)).toEqual({
-        command: "caffeinate",
-        args: ["-i", "-w", String(process.pid)],
-      });
-
-      yield* Queue.offer(desktopControlActive, true);
-      expect(yield* Queue.take(h.transitions)).toBe("released");
-      expect(yield* Queue.take(h.transitions)).toBe("held");
-      expect(yield* Queue.take(h.spawnedCommands)).toEqual({
-        command: "caffeinate",
-        args: ["-d", "-i", "-w", String(process.pid)],
-      });
-
-      yield* Queue.offer(desktopControlActive, false);
-      expect(yield* Queue.take(h.transitions)).toBe("released");
-      expect(yield* Queue.take(h.transitions)).toBe("held");
-      expect(yield* Queue.take(h.spawnedCommands)).toEqual({
-        command: "caffeinate",
-        args: ["-i", "-w", String(process.pid)],
-      });
-
-      yield* h.sql`DELETE FROM orchestration_v2_projection_runs`;
-      yield* Queue.offer(h.events, runChanged);
-      yield* TestClock.adjust("1 second");
-      yield* TestClock.adjust("60 seconds");
-      expect(yield* Queue.take(h.transitions)).toBe("released");
-    }).pipe(Effect.provide(sqlite)),
-);
-
-it.effect("uses display execution state flags on Windows when desktop computer use is active", () =>
+it.effect.each(inhibitors)("on %s with %s runs %s %s", ([platform, screen, command, flag]) =>
   Effect.gen(function* () {
-    const desktopControlActive = yield* Queue.unbounded<boolean>();
-    const h = yield* setupWatcher(true, undefined, {
-      platform: "win32",
-      desktopControlActive: Stream.fromQueue(desktopControlActive),
-    });
-
-    expect(yield* Queue.take(h.transitions)).toBe("held");
-    const idleCommand = yield* Queue.take(h.spawnedCommands);
-    expect(idleCommand.command).toBe("powershell.exe");
-    expect(idleCommand.args.join(" ")).toContain("[uint32]2147483649");
-
-    yield* Queue.offer(desktopControlActive, true);
-    expect(yield* Queue.take(h.transitions)).toBe("released");
-    expect(yield* Queue.take(h.transitions)).toBe("held");
-    const displayCommand = yield* Queue.take(h.spawnedCommands);
-    expect(displayCommand.command).toBe("powershell.exe");
-    expect(displayCommand.args.join(" ")).toContain("[uint32]2147483651");
+    const h = yield* setupWatcher({ keepDisplayAwake: display[screen] }, undefined, { platform });
+    const spawned = yield* Queue.take(h.spawnedCommands);
+    expect(spawned.command).toBe(command);
+    expect(spawned.args.join(" ")).toContain(flag);
+    expect(spawned.args.includes("-d")).toBe(platform === "darwin" && display[screen]);
   }).pipe(Effect.provide(sqlite)),
 );
 
-it.effect("holds systemd-inhibit on Linux for both idle turns and desktop computer use", () =>
+it.effect("always holds without any run and lets go once it returns to working only", () =>
   Effect.gen(function* () {
-    const desktopControlActive = yield* Queue.unbounded<boolean>();
-    const h = yield* setupWatcher(true, undefined, {
-      platform: "linux",
-      desktopControlActive: Stream.fromQueue(desktopControlActive),
-      hasInitialRun: false,
-    });
-
-    yield* Queue.offer(desktopControlActive, true);
+    const h = yield* setupWatcher({ keepAwakeAlways: true }, undefined, { hasInitialRun: false });
     expect(yield* Queue.take(h.transitions)).toBe("held");
-    const displayCommand = yield* Queue.take(h.spawnedCommands);
-    expect(displayCommand.command).toBe("systemd-inhibit");
-    expect(displayCommand.args).toContain("--what=idle:sleep");
+    yield* TestClock.adjust("10 minutes");
+    expect(yield* Queue.size(h.transitions)).toBe(0);
+    expect(yield* Ref.get(h.cursorReads)).toBe(0);
 
-    yield* Queue.offer(desktopControlActive, false);
+    yield* Queue.offer(h.settings, DEFAULT_SERVER_SETTINGS);
+    yield* Deferred.await(h.watchingRuns);
     yield* TestClock.adjust("1 second");
     yield* TestClock.adjust("60 seconds");
     expect(yield* Queue.take(h.transitions)).toBe("released");
+  }).pipe(Effect.provide(sqlite)),
+);
+
+it.effect("an older client turning the switch off also ends always", () =>
+  Effect.gen(function* () {
+    const always = { ...DEFAULT_SERVER_SETTINGS, keepAwakeAlways: true };
+    const h = yield* setupWatcher({ keepAwakeAlways: true });
+    expect(yield* Queue.take(h.transitions)).toBe("held");
+    yield* Queue.offer(h.settings, { ...always, keepAwakeWhileAgentsWork: false });
+    expect(yield* Queue.take(h.transitions)).toBe("released");
+  }).pipe(Effect.provide(sqlite)),
+);
+
+it.effect("switches the running inhibitor when the screen choice changes", () =>
+  Effect.gen(function* () {
+    const h = yield* setupWatcher();
+    expect((yield* Queue.take(h.spawnedCommands)).args).not.toContain("-d");
+    yield* Queue.offer(h.settings, { ...DEFAULT_SERVER_SETTINGS, keepDisplayAwake: true });
+    expect((yield* Queue.take(h.spawnedCommands)).args).toContain("-d");
   }).pipe(Effect.provide(sqlite)),
 );

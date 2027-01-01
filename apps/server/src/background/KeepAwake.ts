@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { keepAwakeMode, type KeepAwakeMode } from "@ntpo/contracts";
 import * as HostProcess from "@ntpo/shared/HostProcess";
 
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
@@ -47,7 +48,7 @@ function inhibitorCommand(
         args: [
           level === "display" ? "--what=idle:sleep" : "--what=sleep",
           "--who=NTPO",
-          "--why=Agents are working",
+          "--why=Keeping this computer awake for agents",
           "--mode=block",
           "tail",
           `--pid=${serverPid}`,
@@ -80,14 +81,17 @@ function normalizeWanted(value: KeepAwakeWanted): KeepAwakeAssertion | "idle_gra
   return "release";
 }
 
-function combineActivityWanted(
-  runActive: boolean | "unknown",
-  desktopCuaActive: boolean,
-): KeepAwakeWanted {
-  if (desktopCuaActive) return "display";
-  if (runActive === true) return "idle";
-  return runActive;
+interface KeepAwakePolicy {
+  readonly mode: KeepAwakeMode;
+  readonly level: KeepAwakeAssertion;
 }
+
+const policyOf = (
+  settings: Parameters<typeof keepAwakeMode>[0] & { readonly keepDisplayAwake: boolean },
+): KeepAwakePolicy => ({
+  mode: keepAwakeMode(settings),
+  level: settings.keepDisplayAwake ? "display" : "idle",
+});
 
 export const holdWhileWanted = <E, R>(
   wanted: Stream.Stream<KeepAwakeWanted, E, R>,
@@ -180,26 +184,27 @@ export const layer = Layer.effectDiscard(
       ),
       Stream.retry(Schedule.spaced("5 seconds")),
     );
-    const enabled = Stream.unwrap(
+    const policy = Stream.unwrap(
       Effect.gen(function* () {
         const changes = yield* settings.subscribeChanges;
         const current = yield* settings.getSettings.pipe(
-          Effect.map((value) => value.keepAwakeWhileAgentsWork),
+          Effect.map(policyOf),
           Effect.tapError((cause) =>
             Effect.logWarning("keep-awake could not read settings", { cause }),
           ),
-          Effect.orElseSucceed(() => false),
+          Effect.orElseSucceed((): KeepAwakePolicy => ({ mode: "off", level: "idle" })),
         );
-        return Stream.concat(
-          Stream.succeed(current),
-          Stream.map(changes, (value) => value.keepAwakeWhileAgentsWork),
-        );
+        return Stream.concat(Stream.succeed(current), Stream.map(changes, policyOf));
       }),
     );
 
-    const wantedActivity = active.pipe(
-      Stream.map((runActive) => combineActivityWanted(runActive, false)),
-    );
+    const wantedFor = ({ mode, level }: KeepAwakePolicy) => {
+      if (mode === "off") return Stream.succeed<KeepAwakeWanted>("disabled");
+      if (mode === "always") return Stream.succeed<KeepAwakeWanted>(level);
+      return active.pipe(
+        Stream.map((running): KeepAwakeWanted => (running === true ? level : running)),
+      );
+    };
     const hold = (level: KeepAwakeAssertion) => {
       const command = inhibitorCommand(platform, process.pid, level);
       if (command === undefined) return Effect.void;
@@ -238,11 +243,9 @@ export const layer = Layer.effectDiscard(
 
     yield* forkParked(
       holdWhileWanted(
-        enabled.pipe(
-          Stream.changes,
-          Stream.switchMap((on) =>
-            on ? wantedActivity : Stream.succeed<KeepAwakeWanted>("disabled"),
-          ),
+        policy.pipe(
+          Stream.changesWith((a, b) => a.mode === b.mode && a.level === b.level),
+          Stream.switchMap(wantedFor),
         ),
         hold,
       ).pipe(Effect.catchCause((cause) => Effect.logWarning("keep-awake stopped", { cause }))),

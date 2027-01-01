@@ -65,6 +65,8 @@ export const SETTINGS_ACCESS = {
   chatVisualizationMode: agent,
   enableProviderUpdateChecks: agent,
   keepAwakeWhileAgentsWork: person("A person controls whether this machine is allowed to sleep."),
+  keepAwakeAlways: person("A person controls whether this machine is allowed to sleep."),
+  keepDisplayAwake: person("A person controls whether this machine's screen may turn off."),
   continueThreadsAfterServerUpdate: agent,
   codexTurnsSurviveServerStop: agent,
   codexAppServerIsolation: agent,

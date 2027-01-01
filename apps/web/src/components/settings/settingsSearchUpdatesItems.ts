@@ -19,10 +19,17 @@ export const UPDATES_SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "keep-awake-while-agents-work",
-    title: msg("Keep awake while agents work"),
+    title: msg("Keep computer awake"),
     to: "/settings/general",
     scope: "environment-defaults",
-    searchTerms: ["stay awake sleep idle power caffeinate active runs"],
+    searchTerms: ["stay awake sleep idle power caffeinate active runs always while agents work"],
+  },
+  {
+    id: "keep-display-awake",
+    title: msg("Keep the screen on too"),
+    to: "/settings/general",
+    scope: "environment-defaults",
+    searchTerms: ["display monitor screen off blank awake sleep"],
   },
   {
     id: "background-activity",

@@ -423,7 +423,9 @@ export const make = Effect.gen(function* () {
       ...(serverSelfUpdate === "boot-service" ? { serverUpdateStaging: true } : {}),
       ...(desktopAppUpdate ? { desktopAppUpdate: true } : {}),
       replyToResponse: true,
-      ...(supportsKeepAwake(hostPlatform) ? { keepAwakeWhileAgentsWork: true } : {}),
+      ...(supportsKeepAwake(hostPlatform)
+        ? { keepAwakeWhileAgentsWork: true, keepAwakeModes: true }
+        : {}),
       sshActivity: true,
       hubProxy: true,
       drainRestart: true,

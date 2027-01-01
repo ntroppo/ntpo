@@ -346,6 +346,11 @@ Agent work on the host keeps running while you are away. A rejected SSH key, a
 changed host key, or a runtime that refuses this app stops retrying until you
 choose **Reconnect**; the connection's status says what to fix.
 
+To stop a host from falling asleep between jobs, set **Settings → General → Keep
+computer awake** to **Always** for that server. The default keeps it awake only
+while agents work. On Linux, the system may refuse a manual Suspend while ntpo
+keeps it awake.
+
 ### Recovering a watched thread while its host is offline
 
 Ask the launching agent to enable checkpoint copies for a remote watch with

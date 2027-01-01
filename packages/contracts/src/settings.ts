@@ -144,6 +144,7 @@ import {
 } from "./secretReference.ts";
 export { SecretProviderId } from "./secretReference.ts";
 import * as Restart from "./codexTurnSurvival.ts";
+import { KeepAwakeSettingsFields, KeepAwakeSettingsPatchFields } from "./keepAwake.ts";
 export * from "./settingsFontSizes.ts";
 export {
   CODEX_APP_SERVER_ISOLATION_DEFAULT,
@@ -1207,7 +1208,7 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("smart" as const)),
   ),
   enableProviderUpdateChecks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  keepAwakeWhileAgentsWork: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  ...KeepAwakeSettingsFields,
   automaticServerUpdates: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   ...Restart.RestartSettingsFields,
   ...Restart.CodexAppServerSettingsFields,
@@ -1636,7 +1637,7 @@ const ServerSettingsPatchFields = Schema.Struct({
   responseStreamingMode: Schema.optionalKey(ResponseStreamingMode),
   chatVisualizationMode: Schema.optionalKey(ChatVisualizationMode),
   enableProviderUpdateChecks: Schema.optionalKey(Schema.Boolean),
-  keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
+  ...KeepAwakeSettingsPatchFields,
   ...Restart.RestartSettingsPatchFields,
   ...Restart.CodexAppServerSettingsPatchFields,
   automaticServerUpdates: Schema.optionalKey(Schema.Boolean),
