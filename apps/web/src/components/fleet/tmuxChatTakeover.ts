@@ -1,5 +1,5 @@
 import type { EnvironmentProject, EnvironmentThreadShell } from "@ntpo/client-runtime/state/shell";
-import type { DesktopTmuxPane, EnvironmentId } from "@ntpo/contracts";
+import type { AgentSessionPane, DesktopTmuxPane, EnvironmentId } from "@ntpo/contracts";
 import { normalizeProjectPathForComparison } from "@ntpo/shared/path";
 
 import { logoDriver } from "./FleetTopologyNodes";
@@ -21,6 +21,18 @@ export function tmuxAgentDriver(pane: DesktopTmuxPane): TmuxTakeoverDriver | nul
   if (pane.dead || !!pane.jobState) return null;
   const driver = logoDriver(programOf(pane.command).toLowerCase());
   return driver === "claudeAgent" || driver === "codex" ? driver : null;
+}
+
+/** Names a pane to the server it runs on. A pane key is `$session|created|tmux pid|%pane`. */
+export function tmuxPaneRef(
+  pane: DesktopTmuxPane,
+  provider: TmuxTakeoverDriver,
+): AgentSessionPane | null {
+  const match = /^\$\d+\|\d+\|(\d+)\|(%\d{1,12})$/u.exec(pane.key);
+  const [, tmuxPid, paneId] = match ?? [];
+  return tmuxPid === undefined || paneId === undefined
+    ? null
+    : { provider, paneId, tmuxPid: Number(tmuxPid) };
 }
 
 /** True only when the pane is live, not a background job, and explicitly idle or waiting on input. */
@@ -53,8 +65,8 @@ export function tmuxContinueDescription(
   const program = programOf(command).toLowerCase();
   const target = program || (ko ? "에이전트" : "agent");
   return ko
-    ? `이 서버의 tmux ${target} 세션을 NTPO 채팅으로 가져와 이어서 대화해요.`
-    : `Import this server's tmux ${target} session into an NTPO chat thread.`;
+    ? `이 서버의 tmux ${target} 세션을 ntpo 채팅으로 가져와 이어서 대화해요.`
+    : `Import this server's tmux ${target} session into a ntpo chat.`;
 }
 
 export function tmuxCwdLabel(cwd: string | undefined, paneName: string): string | null {

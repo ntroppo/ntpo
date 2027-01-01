@@ -1,5 +1,11 @@
 import * as Schema from "effect/Schema";
-import { IsoDateTime, NonNegativeInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  IsoDateTime,
+  NonNegativeInt,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
 export const AgentSessionSource = Schema.Literals(["claudeAgent", "codex", "pi"]);
@@ -60,11 +66,22 @@ export const AgentSessionScanResult = Schema.Struct({
 });
 export type AgentSessionScanResult = typeof AgentSessionScanResult.Type;
 
+/** A tmux pane on the importing server that runs an agent. */
+export const AgentSessionPane = Schema.Struct({
+  provider: Schema.Literals(["claudeAgent", "codex"]),
+  paneId: Schema.String.check(Schema.isPattern(/^%\d{1,12}$/u)),
+  /** Pane IDs repeat after the tmux server restarts. */
+  tmuxPid: NonNegativeInt,
+});
+export type AgentSessionPane = typeof AgentSessionPane.Type;
+
 export const AgentSessionImportInput = Schema.Struct({
   projectId: ProjectId,
   includePi: AgentSessionScanInput.fields.includePi,
   windowDays: AgentSessionScanInput.fields.windowDays,
   expectedWorkspaceRoot: Schema.optional(TrimmedNonEmptyString),
+  // Imports only the conversation this pane has open, and brings it back if it was deleted here.
+  pane: Schema.optionalKey(AgentSessionPane),
 });
 export type AgentSessionImportInput = typeof AgentSessionImportInput.Type;
 
@@ -89,6 +106,8 @@ export class AgentSessionImportProjectChangedError extends Schema.TaggedError<Ag
 export const AgentSessionImportResult = Schema.Struct({
   importedCount: NonNegativeInt,
   skippedCount: NonNegativeInt,
+  // The threads that can be the pane's. Missing when the pane's agent could not be identified.
+  paneThreadIds: Schema.optionalKey(Schema.Array(ThreadId)),
   skippedDetailsOmitted: Schema.optionalKey(NonNegativeInt),
   skippedThreads: Schema.optionalKey(
     Schema.Array(

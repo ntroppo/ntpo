@@ -4,6 +4,7 @@ import {
   CommandId,
   type DesktopTmuxPane,
   type EnvironmentId,
+  type ThreadId,
 } from "@ntpo/contracts";
 import type { EnvironmentThreadShell } from "@ntpo/client-runtime/state/shell";
 import { useNavigate } from "@tanstack/react-router";
@@ -31,6 +32,7 @@ import {
   matchProjectForTmuxCwd,
   tmuxAgentDriver,
   tmuxCwdLabel,
+  tmuxPaneRef,
   type TmuxContinueMode,
   type TmuxTakeoverDriver,
 } from "./tmuxChatTakeover";
@@ -97,12 +99,8 @@ export function useResumeTmuxInChat({
     return created._tag === "Success" ? waitForProject(scopeProjectRef(target, nextId)) : null;
   }
 
-  function openThread(
-    target: EnvironmentId,
-    thread: EnvironmentThreadShell,
-    pane: DesktopTmuxPane,
-  ) {
-    const ref = scopeThreadRef(target, thread.id);
+  function openThread(target: EnvironmentId, threadId: ThreadId, pane: DesktopTmuxPane) {
+    const ref = scopeThreadRef(target, threadId);
     setWorkspaceView(scopedThreadKey(ref), "chat");
     void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
     const siblingCount =
@@ -157,6 +155,7 @@ export function useResumeTmuxInChat({
     const threadsAtom = environmentThreadShells.threadShellsForProjectRefsAtom([projectRef]);
     const beforeIds = new Set<string>(appAtomRegistry.get(threadsAtom).map(({ id }) => id));
     const isAdded = (thread: EnvironmentThreadShell) => !beforeIds.has(thread.id);
+    const paneRef = tmuxPaneRef(pane, driver);
     const imported = await importThreads({
       environmentId: target,
       input: {
@@ -164,18 +163,34 @@ export function useResumeTmuxInChat({
         expectedWorkspaceRoot: project.workspaceRoot,
         includePi: false,
         windowDays: IMPORT_WINDOW_DAYS,
+        ...(paneRef === null ? {} : { pane: paneRef }),
       },
     });
+    const paneThreadIds = imported._tag === "Success" ? imported.value.paneThreadIds : undefined;
     // Until every imported thread has synced, the ones already here can look like the only match.
     const synced =
       imported._tag === "Success" &&
       (await waitForAtomValue({
         registry: appAtomRegistry,
         atom: threadsAtom,
-        predicate: (threads) => threads.filter(isAdded).length >= imported.value.importedCount,
+        predicate: (threads) =>
+          threads.filter(isAdded).length >= imported.value.importedCount &&
+          (paneThreadIds ?? []).every((id) => threads.some((thread) => thread.id === id)),
         timeoutMs: IMPORTED_THREAD_TIMEOUT_MS,
       }));
-    if (!synced) {
+    // The list leaves out long-settled threads, so the pane's own thread opens by its ID alone.
+    const [paneThreadId, otherPaneThreadId] = paneThreadIds ?? [];
+    if (paneThreadId !== undefined && otherPaneThreadId === undefined) {
+      openThread(target, paneThreadId, pane);
+      return true;
+    }
+    const shown = appAtomRegistry.get(threadsAtom);
+    // Older servers cannot tell which conversations the pane can have open.
+    const paneThreads =
+      paneThreadIds === undefined
+        ? shown
+        : shown.filter((thread) => paneThreadIds.includes(thread.id));
+    if (!synced && (paneThreadIds === undefined || paneThreads.length === 0)) {
       setError(
         ko
           ? "대화 기록을 불러오지 못했어요. 서버 연결을 확인하거나 터미널로 열어 주세요."
@@ -185,7 +200,7 @@ export function useResumeTmuxInChat({
     }
 
     const providers = appAtomRegistry.get(serverEnvironment.providersValueAtom(target)) ?? [];
-    const candidates = listResumedThreadCandidates(appAtomRegistry.get(threadsAtom), {
+    const candidates = listResumedThreadCandidates(paneThreads, {
       driver,
       matchingInstanceIds: new Set<string>(
         providers
@@ -194,10 +209,11 @@ export function useResumeTmuxInChat({
       ),
       beforeIds,
     });
-    const added = candidates.filter(isAdded);
+    // The server already narrowed the pane's threads, so being new does not decide between them.
+    const added = paneThreadIds === undefined ? candidates.filter(isAdded) : [];
     const [only] = added.length === 1 ? added : candidates.length === 1 ? candidates : [];
     if (only !== undefined) {
-      openThread(target, only, pane);
+      openThread(target, only.id, pane);
       return true;
     }
     if (candidates.length > 0) {
@@ -214,8 +230,8 @@ export function useResumeTmuxInChat({
       type: "info",
       title: ko ? "새 대화로 열었어요" : "Opened a new chat",
       description: ko
-        ? "가져올 기존 대화 기록이 없어 이 폴더에서 새 대화를 시작했어요."
-        : "No previous transcript was found, so a new chat opened in this folder.",
+        ? "이 tmux 창의 대화 기록을 찾지 못해 같은 폴더에서 새 대화를 시작했어요."
+        : "This tmux window's conversation was not found, so a new chat opened in the same folder.",
     });
     return true;
   }
@@ -258,7 +274,7 @@ export function useResumeTmuxInChat({
   function selectCandidate(thread: EnvironmentThreadShell) {
     if (pendingChoice === null) return;
     setPendingChoice(null);
-    openThread(pendingChoice.environmentId, thread, pendingChoice.pane);
+    openThread(pendingChoice.environmentId, thread.id, pendingChoice.pane);
   }
 
   return {

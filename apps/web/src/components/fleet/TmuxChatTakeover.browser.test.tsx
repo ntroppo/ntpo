@@ -581,13 +581,50 @@ it("starts a new chat in the same folder when it holds no conversation yet", asy
   await using screen = await render(ui);
   await takeOver(screen);
   await expect
-    .element(page.getByText("가져올 기존 대화 기록이 없어 이 폴더에서 새 대화를 시작했어요."))
+    .element(
+      page.getByText("이 tmux 창의 대화 기록을 찾지 못해 같은 폴더에서 새 대화를 시작했어요."),
+    )
     .toBeVisible();
   expect(state.openServerChat).toHaveBeenCalledExactlyOnceWith({
     environmentId: gpu01,
     driver: "claudeAgent",
     projectRef: { environmentId: gpu01, projectId: "bench" },
   });
+});
+
+it("opens the conversation the server found in the pane, even with others in the folder", async () => {
+  const target = { ...review, key: "$1|1700000000|4242|%7" };
+  const { ui, bridge, takeOver } = setupCard({
+    target,
+    threads: [thread("newer", 21), thread("open", 20)],
+  });
+  state.importThreads.mockResolvedValue({
+    _tag: "Success",
+    value: { importedCount: 0, skippedCount: 0, paneThreadIds: ["import:claude:open"] },
+  });
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(ui);
+  await takeOver(screen);
+  await vi.waitFor(() => expect(pathOf(screen)).toBe("/gpu-01/import:claude:open"));
+  expect(state.importThreads).toHaveBeenCalledExactlyOnceWith({
+    environmentId: gpu01,
+    input: expect.objectContaining({
+      pane: { provider: "claudeAgent", paneId: "%7", tmuxPid: 4242 },
+    }),
+  });
+});
+
+it("starts a new chat instead of another conversation when the pane's own was not found", async () => {
+  const { ui, bridge, takeOver } = setupCard({ threads: [thread("unrelated", 20)] });
+  state.importThreads.mockResolvedValue({
+    _tag: "Success",
+    value: { importedCount: 0, skippedCount: 0, paneThreadIds: [] },
+  });
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(ui);
+  await takeOver(screen);
+  await vi.waitFor(() => expect(state.openServerChat).toHaveBeenCalledOnce());
+  expect(pathOf(screen)).toBe("/");
 });
 
 it("drafts an SSH task on this device for a host without ntpo", async () => {

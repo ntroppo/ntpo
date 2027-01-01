@@ -4,6 +4,8 @@ import type {
   ProviderInstanceId,
 } from "@ntpo/contracts";
 
+import type { CodexHistoryThreadRef } from "./CodexThreadHistory.ts";
+
 export type AgentSessionSource = AgentSessionProjectCandidate["sources"][number];
 
 export interface AgentSessionThreadMessage {
@@ -39,3 +41,23 @@ export type AgentSessionRecentThread =
       readonly messages: AgentSessionThread["messages"];
     }
   | { readonly _tag: "Skipped"; readonly thread: string; readonly reason: string };
+
+export interface RawCandidate {
+  readonly cwd: string;
+  readonly source: AgentSessionSource;
+  readonly providerInstanceId: ProviderInstanceId;
+  readonly homePath: string;
+  readonly lastActiveAtMs: number | null;
+  readonly transcripts: ReadonlyArray<{
+    readonly filePath: string;
+    readonly mtimeMs: number | null;
+    readonly historyThread?: CodexHistoryThreadRef;
+  }>;
+}
+
+export interface MetadataReadBudget {
+  bytesRemaining: number;
+  operationsRemaining: number;
+  recordsRemaining: number;
+  truncated: boolean;
+}

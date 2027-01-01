@@ -231,6 +231,32 @@ const make = Effect.gen(function* () {
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
   const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+  /** Clears a thread's deleted and archived marks. Its native conversation is still its own. */
+  const restoreThread = Effect.fn("AgentSessionImporter.restoreThread")(function* (
+    threadId: ThreadId,
+  ) {
+    yield* threadCommands.withLock(
+      threadId,
+      Effect.gen(function* () {
+        const { thread } = yield* orchestrator.getThreadRecords(threadId, []);
+        if (thread.deletedAt === null && thread.archivedAt === null) return;
+        const restoredAt = yield* DateTime.now;
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              // Clients that saw the deletion load a recreated thread from a fresh snapshot.
+              type: "thread.created",
+              threadId,
+              providerInstanceId: thread.providerInstanceId,
+              occurredAt: restoredAt,
+              payload: { ...thread, deletedAt: null, archivedAt: null, updatedAt: restoredAt },
+            },
+          ],
+        });
+      }),
+    );
+  });
   const importRecentAgentThreads = Effect.fn("importRecentAgentThreadsV2")(function* (
     input: AgentSessionImportInput,
   ) {
@@ -258,13 +284,21 @@ const make = Effect.gen(function* () {
           (cause) => new AgentSessionScanError({ operation: "read-projects", cause }),
         ),
       );
+    const paneAgent = input.pane === undefined ? null : yield* scanner.findPaneAgent(input.pane);
+    // The person asked for this pane's own conversation, so a deleted or archived one comes back.
+    const isHidden = (thread: OrchestrationV2AppThread) =>
+      thread.deletedAt !== null || thread.archivedAt !== null;
     const completedSources = (yield* Effect.forEach(runtimeRows, (runtime) => {
       const imported = decodeImportedTranscriptPayload(runtime.runtimePayload).pipe(
         Option.flatMapNullishOr((payload) => payload.importedTranscripts),
       );
       if (Option.isNone(imported) || imported.value.length === 0) return Effect.succeed([]);
       return orchestrator.getThreadRecords(runtime.threadId, []).pipe(
-        Effect.map(({ thread }) => (thread.projectId === input.projectId ? imported.value : [])),
+        Effect.map(({ thread }) =>
+          thread.projectId === input.projectId && !(paneAgent !== null && isHidden(thread))
+            ? imported.value
+            : [],
+        ),
         Effect.catch((cause) =>
           isThreadNotFound(cause.cause)
             ? Effect.succeed([])
@@ -272,7 +306,12 @@ const make = Effect.gen(function* () {
         ),
       );
     })).flat();
-    const outcomes = scanner.recentThreads(project.workspaceRoot, completedSources, input);
+    const outcomes = scanner.recentThreads(project.workspaceRoot, completedSources, {
+      ...input,
+      rescan: input.pane !== undefined,
+      ...(paneAgent === null ? {} : { paneAgent }),
+    });
+    const paneThreadIds = new Set<ThreadId>();
     const importedThreadIds = new Set<ThreadId>();
     let importedCount = 0;
     let skippedCount = 0;
@@ -296,6 +335,7 @@ const make = Effect.gen(function* () {
         );
         if (outcome._tag === "AlreadyImported") {
           importedThreadIds.add(threadId);
+          paneThreadIds.add(threadId);
           return;
         }
         if (outcome._tag === "Duplicate") {
@@ -359,6 +399,10 @@ const make = Effect.gen(function* () {
             }
             if (existing.value.thread.historyOrigin !== "v1_import") {
               return yield* new AgentSessionThreadModifiedError({ threadId });
+            }
+            if (paneAgent !== null) {
+              yield* restoreThread(threadId);
+              paneThreadIds.add(threadId);
             }
             const current = yield* threadCommands.withLock(
               threadId,
@@ -519,6 +563,7 @@ const make = Effect.gen(function* () {
             ],
           });
           if (committed.length === 0) return null;
+          paneThreadIds.add(threadId);
           yield* persistRuntime;
           yield* runtimes.recordImportedTranscript({ threadId, source });
           return true;
@@ -557,6 +602,7 @@ const make = Effect.gen(function* () {
     return {
       importedCount,
       skippedCount,
+      ...(paneAgent === null ? {} : { paneThreadIds: [...paneThreadIds] }),
       ...(skippedThreads.length ? { skippedThreads } : {}),
       ...(skippedCount > skippedThreads.length
         ? { skippedDetailsOmitted: skippedCount - skippedThreads.length }

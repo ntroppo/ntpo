@@ -446,6 +446,11 @@ the connection open. Selecting the same pane again returns to its tab. Other
 clients sharing that tmux session may see the selection change. Closing the
 tab detaches this client and leaves the session running.
 
+To carry on a Claude Code or Codex session from tmux as a ntpo thread, choose **Continue in chat** on
+its pane. The server needs ntpo. ntpo imports the conversation that pane has open and brings the
+thread back if you deleted or archived it. Codex does not say which conversation a pane has open, so
+ntpo asks you to choose when several are recent.
+
 To end a session, select the trash button beside its name and confirm. Every program in the
 session stops, and a deleted session cannot be restored.
 

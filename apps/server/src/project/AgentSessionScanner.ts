@@ -1,6 +1,11 @@
 import { discoverOtherHomes } from "./AgentSessionOtherDiscovery.ts";
 import { discoverClaudeHomes } from "./AgentSessionClaudeDiscovery.ts";
-import type { AgentSessionRecentThread, AgentSessionSource } from "./AgentSessionScannerTypes.ts";
+import type {
+  AgentSessionRecentThread,
+  AgentSessionSource,
+  MetadataReadBudget,
+  RawCandidate,
+} from "./AgentSessionScannerTypes.ts";
 export type {
   AgentSessionThreadMessage,
   AgentSessionThread,
@@ -18,7 +23,10 @@ import {
   createClaudeHistoryWindow,
 } from "./AgentSessionTranscriptParser.ts";
 import { makeCodexInheritedHistory } from "./CodexInheritedHistory.ts";
-import { selectMetadataTranscripts } from "./AgentSessionTranscriptSelection.ts";
+import {
+  newestTranscriptsFirst,
+  selectMetadataTranscripts,
+} from "./AgentSessionTranscriptSelection.ts";
 import { resolveClaudeConfigDir } from "./AgentSessionClaudeHome.ts";
 import {
   codexStateOnlyCandidateGroups,
@@ -26,15 +34,19 @@ import {
   readCodexProjectState,
   readCodexThreadNames,
 } from "./CodexStateDatabase.ts";
-import { countCandidateThreadsInWindow } from "./AgentSessionCandidateWindow.ts";
+import { byLatestActivity, countCandidateThreadsInWindow } from "./AgentSessionCandidateWindow.ts";
 import { makeGitIdentityReader } from "./AgentSessionGitIdentities.ts";
 import {
   codexHistoryThread,
   codexHistoryThreadSource,
   codexThreadHistoryReader,
-  type CodexHistoryThreadRef,
 } from "./CodexThreadHistory.ts";
-import { transcriptIdentity, sameTranscriptIdentity } from "./AgentSessionTranscriptIdentity.ts";
+import {
+  isSameOrGrownTranscript,
+  sameTranscriptIdentity,
+  transcriptIdentity,
+} from "./AgentSessionTranscriptIdentity.ts";
+import { makeFindPaneAgent, selectPaneTranscripts, type PaneAgent } from "./AgentSessionPane.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
 import { importedTranscriptsByFile } from "./AgentSessionImportedTranscripts.ts";
 import {
@@ -45,6 +57,7 @@ import {
 import type { TranscriptCandidate } from "./AgentSessionTranscriptDiscovery.ts";
 import * as NodeOS from "node:os";
 import {
+  type AgentSessionPane,
   AgentSessionScanError,
   DEFAULT_AGENT_SESSION_WINDOW_DAYS,
   ProviderDriverKind,
@@ -117,29 +130,10 @@ export class AgentSessionScanner extends Context.Service<
   AgentSessionScanner,
   {
     readonly scan: ScanCompatibility.ScanAgentSessions;
+    readonly findPaneAgent: (pane: AgentSessionPane) => Effect.Effect<PaneAgent | null>;
     readonly recentThreads: ScanCompatibility.RecentAgentSessions<AgentSessionRecentThread>;
   }
 >()("ntpo/project/AgentSessionScanner") {}
-
-interface RawCandidate {
-  readonly cwd: string;
-  readonly source: AgentSessionSource;
-  readonly providerInstanceId: ProviderInstanceId;
-  readonly homePath: string;
-  readonly lastActiveAtMs: number | null;
-  readonly transcripts: ReadonlyArray<{
-    readonly filePath: string;
-    readonly mtimeMs: number | null;
-    readonly historyThread?: CodexHistoryThreadRef;
-  }>;
-}
-
-interface MetadataReadBudget {
-  bytesRemaining: number;
-  operationsRemaining: number;
-  recordsRemaining: number;
-  truncated: boolean;
-}
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -338,6 +332,7 @@ export const make = Effect.gen(function* () {
     source: AgentSessionSource,
     decompressionBudget: { bytesRemaining: number },
     prefix?: { readonly endByteOffset: number; readonly historyBytes: number },
+    sameFile = sameTranscriptIdentity,
   ) {
     const compressed = isCompressedTranscript(filePath);
     const readBytes =
@@ -353,7 +348,7 @@ export const make = Effect.gen(function* () {
       fileSystem.open(filePath, { flag: "r" }).pipe(
         Effect.flatMap((file) =>
           Effect.gen(function* () {
-            if (!sameTranscriptIdentity(expected, transcriptIdentity(filePath, yield* file.stat))) {
+            if (!sameFile(expected, transcriptIdentity(filePath, yield* file.stat))) {
               return "Transcript changed during import." as const;
             }
             const readChunk = yield* transcriptChunkReader(file, filePath);
@@ -449,9 +444,15 @@ export const make = Effect.gen(function* () {
               Option.isSome(yield* readChunk(1))
             )
               return "Transcript exceeds the decompression budget." as const;
-            if (recordStarted && !(yield* Effect.try(finishRecord)))
+            const after = transcriptIdentity(filePath, yield* file.stat);
+            // A file that grew may have been cut in the middle of its last record.
+            const lastRecord =
+              after.size > expected.size
+                ? Effect.try(finishRecord).pipe(Effect.orElseSucceed(() => true))
+                : Effect.try(finishRecord);
+            if (recordStarted && !(yield* lastRecord))
               return "Transcript exceeds the record limit." as const;
-            return sameTranscriptIdentity(expected, transcriptIdentity(filePath, yield* file.stat))
+            return sameFile(expected, after)
               ? {
                   records: source === "claudeAgent" ? claudeHistory.records() : records,
                   droppedMessageCount: claudeHistory.droppedMessageCount(),
@@ -839,12 +840,7 @@ export const make = Effect.gen(function* () {
       });
     }
 
-    candidates.sort((left, right) => {
-      if (left.lastActiveAt === right.lastActiveAt) return left.path.localeCompare(right.path);
-      if (left.lastActiveAt === null) return 1;
-      if (right.lastActiveAt === null) return -1;
-      return right.lastActiveAt.localeCompare(left.lastActiveAt);
-    });
+    candidates.sort(byLatestActivity);
 
     return {
       candidates,
@@ -856,7 +852,7 @@ export const make = Effect.gen(function* () {
   const prepareRecentThreads = Effect.fn("AgentSessionScanner.prepareRecentThreads")(function* (
     workspaceRoot: string,
     completedSources: ReadonlyArray<AgentSessionImportSource>,
-    input: AgentSessionScanInput,
+    input: ScanCompatibility.RecentAgentSessionsInput,
   ) {
     const root = path.resolve(expandHomePath(workspaceRoot.trim(), homeDir));
     const realRoot = yield* fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => root));
@@ -864,10 +860,13 @@ export const make = Effect.gen(function* () {
     const rootIdentity = yield* directoryIdentity(root);
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     const windowDays = input.windowDays ?? DEFAULT_AGENT_SESSION_WINDOW_DAYS;
-    const cutoffMs = nowMs - windowDays * MS_PER_DAY;
+    const { paneAgent } = input;
+    const cutoffMs = paneAgent === undefined ? nowMs - windowDays * MS_PER_DAY : 0;
+    // An agent writes its conversation while this runs.
+    const latestMs = paneAgent === undefined ? nowMs : Number.POSITIVE_INFINITY;
 
     const { candidates } =
-      cachedCandidates === null || cachedCandidates.metadataTruncated
+      input.rescan === true || cachedCandidates === null || cachedCandidates.metadataTruncated
         ? yield* collectCandidates()
         : cachedCandidates;
 
@@ -910,7 +909,7 @@ export const make = Effect.gen(function* () {
       return worktree;
     });
 
-    const eligibleTranscripts: Array<{
+    const inWindow: Array<{
       readonly candidate: RawCandidate;
       readonly transcript: RawCandidate["transcripts"][number] & { readonly mtimeMs: number };
     }> = [];
@@ -924,24 +923,22 @@ export const make = Effect.gen(function* () {
         if (
           transcript.mtimeMs === null ||
           transcript.mtimeMs < cutoffMs ||
-          transcript.mtimeMs > nowMs
+          transcript.mtimeMs > latestMs
         ) {
           continue;
         }
-        eligibleTranscripts.push({
+        inWindow.push({
           candidate,
           transcript: { ...transcript, mtimeMs: transcript.mtimeMs },
         });
       }
     }
 
-    eligibleTranscripts.sort((left, right) => {
-      if (left.transcript.mtimeMs !== right.transcript.mtimeMs) {
-        return right.transcript.mtimeMs - left.transcript.mtimeMs;
-      }
-      return left.transcript.filePath.localeCompare(right.transcript.filePath);
-    });
-
+    const eligibleTranscripts = newestTranscriptsFirst(
+      paneAgent === undefined
+        ? inWindow
+        : yield* selectPaneTranscripts(paneAgent, inWindow, { fileSystem, path }),
+    );
     const completedByFile = Map.groupBy(
       completedSources,
       (source) => `${source.providerInstanceId}\0${source.filePath}`,
@@ -1125,6 +1122,8 @@ export const make = Effect.gen(function* () {
             identity,
             candidate.source,
             decompressionBudget,
+            undefined,
+            paneAgent === undefined ? sameTranscriptIdentity : isSameOrGrownTranscript,
           );
           if (typeof snapshot === "string") {
             return skipped(snapshot);
@@ -1239,7 +1238,8 @@ export const make = Effect.gen(function* () {
     input = {},
   ) => Stream.unwrap(prepareRecentThreads(workspaceRoot, completedSources, input));
 
-  return AgentSessionScanner.of({ scan, recentThreads });
+  const findPaneAgent = makeFindPaneAgent(processRunner);
+  return AgentSessionScanner.of({ scan, findPaneAgent, recentThreads });
 });
 
 export const layer = Layer.effect(AgentSessionScanner, make).pipe(

@@ -22,3 +22,12 @@ export function selectMetadataTranscripts<
   }
   return selected;
 }
+
+export function newestTranscriptsFirst<
+  T extends { readonly transcript: { readonly filePath: string; readonly mtimeMs: number } },
+>(entries: ReadonlyArray<T>): ReadonlyArray<T> {
+  return entries.toSorted(
+    ({ transcript: left }, { transcript: right }) =>
+      right.mtimeMs - left.mtimeMs || left.filePath.localeCompare(right.filePath),
+  );
+}

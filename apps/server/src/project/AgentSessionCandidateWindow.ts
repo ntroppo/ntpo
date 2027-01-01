@@ -36,3 +36,14 @@ export function countCandidateThreadsInWindow(
   }
   return ids.size;
 }
+
+/** Latest first, folders without activity last, and equal times by path. */
+export function byLatestActivity(
+  left: { readonly lastActiveAt: string | null; readonly path: string },
+  right: { readonly lastActiveAt: string | null; readonly path: string },
+): number {
+  if (left.lastActiveAt === right.lastActiveAt) return left.path.localeCompare(right.path);
+  if (left.lastActiveAt === null) return 1;
+  if (right.lastActiveAt === null) return -1;
+  return right.lastActiveAt.localeCompare(left.lastActiveAt);
+}

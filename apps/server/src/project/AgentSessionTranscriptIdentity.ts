@@ -23,6 +23,17 @@ export type TranscriptIdentity = Pick<
 
 const fileIdKey = (inode: TranscriptIdentity["inode"]) => (inode === null ? null : String(inode));
 
+/** True when `current` is the same file with only more written to its end, or unchanged. */
+export function isSameOrGrownTranscript(
+  before: TranscriptIdentity,
+  current: TranscriptIdentity,
+): boolean {
+  return (
+    current.size >= before.size &&
+    sameTranscriptIdentity(before, { ...current, size: before.size, mtimeMs: before.mtimeMs })
+  );
+}
+
 export function sameTranscriptIdentity(
   left: TranscriptIdentity,
   right: TranscriptIdentity,

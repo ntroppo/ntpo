@@ -42,6 +42,7 @@ import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterReg
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as AgentSessionImporter from "./AgentSessionImporter.ts";
 import * as AgentSessionScanner from "./AgentSessionScanner.ts";
+import type { PaneAgent } from "./AgentSessionPane.ts";
 import * as ProjectService from "./ProjectService.ts";
 
 const decodeImport = Schema.decodeUnknownOption(
@@ -187,6 +188,7 @@ const makeImporter = Effect.fn(function* (
   fixture?:
     | ProviderAdapterRegistry.ProviderAdapterRegistryV2Shape["get"]
     | { workspaceRoot: string; scanner: AgentSessionScanner.AgentSessionScanner["Service"] },
+  paneAgent: PaneAgent | null = null,
 ) {
   const [getAdapter, realScan] =
     typeof fixture === "function" ? [fixture, undefined] : [undefined, fixture];
@@ -235,6 +237,7 @@ const makeImporter = Effect.fn(function* (
           ),
           realScan === undefined
             ? Layer.mock(AgentSessionScanner.AgentSessionScanner)({
+                findPaneAgent: () => Effect.succeed(paneAgent),
                 recentThreads: () => Stream.fromIterable(candidates),
               })
             : Layer.succeed(AgentSessionScanner.AgentSessionScanner, realScan.scanner),
@@ -509,6 +512,47 @@ it.effect("counts only new threads when re-importing cached and recovered transc
       recovered.source,
       duplicate,
     ]);
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("brings a deleted chat back only when its tmux pane is taken over", () =>
+  Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const source = candidate(
+      CLAUDE_MODEL_SELECTION,
+      "020e7f00-dce6-406b-8ec6-ed90498945d6",
+      "claudeAgent",
+    );
+    const threadId = importId(source);
+    const pane = { provider: "claudeAgent", paneId: "%3", tmuxPid: 100 } as const;
+    const agent = { provider: "claudeAgent", pid: 200, startedAtMs: 0 } as const;
+    const { importer, run } = yield* makeImporter([source], Effect.void, undefined, agent);
+    expect(yield* run).toEqual({ importedCount: 1, skippedCount: 0 });
+    const { thread } = yield* projections.getThreadRecords(threadId, []);
+    yield* sink.write({
+      events: [
+        {
+          id: EventId.make(`${threadId}:deleted`),
+          type: "thread.deleted",
+          threadId,
+          occurredAt: now,
+          payload: { ...thread, archivedAt: now, deletedAt: now },
+        },
+      ],
+    });
+    // The conversation went on in tmux after the chat was deleted.
+    source.source.size += 100;
+    source.thread.messages.push({ role: "user", text: "Ship it", createdAt: timestamp });
+
+    expect(yield* run).toEqual({ importedCount: 0, skippedCount: 0 });
+    expect((yield* projections.getThreadRecords(threadId, [])).thread.deletedAt).not.toBeNull();
+
+    const takenOver = yield* importer.importRecentAgentThreads({ projectId, pane });
+    expect(takenOver).toEqual({ importedCount: 0, skippedCount: 0, paneThreadIds: [threadId] });
+    const restored = yield* projections.getThreadRecords(threadId, ["messages"]);
+    expect(restored.thread).toMatchObject({ deletedAt: null, archivedAt: null });
+    expect(restored.messages.map(({ text }) => text)).toEqual(["Fix it", "Fixed", "Ship it"]);
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
