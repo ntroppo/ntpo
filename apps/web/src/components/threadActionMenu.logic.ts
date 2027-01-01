@@ -34,6 +34,7 @@ export type ThreadActionMenuId =
   | "copy-branch"
   | "copy-thread"
   | "copy-thread-id"
+  | "report-answer"
   | "archive"
   | "delete";
 
@@ -100,6 +101,8 @@ export interface ThreadActionMenuState {
   readonly isRegeneratingTitle: boolean;
   /** The thread is a delegated task the user may turn into a top-level thread. */
   readonly canPromote?: boolean | undefined;
+  /** A terminal chat has no answer rows to report from, so its menu offers it. */
+  readonly canReportAnswer?: boolean;
   /** Archive rejects attached providers, so disable it while running. */
   readonly isRunning: boolean;
   /** The server marks unread against the latest run's completion, so in-flight runs cannot be. */
@@ -192,6 +195,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "copy-branch",
     "copy-thread",
     "copy-thread-id",
+    "report-answer",
   ].includes(action);
 }
 
@@ -361,6 +365,9 @@ export function buildThreadActionMenuItems(
       ],
     },
     { id: "project-settings", label: gt("Project settings"), icon: "settings" },
+    ...(state.canReportAnswer
+      ? [{ id: "report-answer" as const, label: gt("Report answer"), icon: "flag" }]
+      : []),
     {
       id: "archive",
       label: gt("Archive thread"),

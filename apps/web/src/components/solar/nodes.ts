@@ -17,6 +17,7 @@ export const CONTEXT_MENU_ICONS: Readonly<Record<string, IconNode>> = {
   clock: solar.clockCircle,
   pencil: solar.pen,
   copy: solar.copy,
+  flag: solar.flag,
   folder: solar.folder,
   "git-branch": solar.gitBranch,
   "git-fork": solar.gitFork,

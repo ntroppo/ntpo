@@ -5,10 +5,12 @@ import {
   assistantReplyStatusBadge,
   canForkProjectedAssistantItem,
 } from "@ntpo/client-runtime/state/thread-workflows";
+import { useGT } from "gt-react";
 import { memo, use, useState } from "react";
 import { type ChatMessage, type TurnDiffSummary } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
-import { GitForkIcon, ReplyIcon } from "~/components/solar";
+import { FlagIcon, GitForkIcon, ReplyIcon } from "~/components/solar";
+import { openAnswerReport } from "~/answerReport";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { readResponseSubagents } from "~/state/responseSubagents";
@@ -263,6 +265,12 @@ function AssistantMessageMeta({
           itemId={projectedItem.sourceItemId}
         />
       ) : null}
+      {!message.streaming && message.text.trim() ? (
+        <AssistantReportButton
+          text={message.text}
+          model={ctx.runs.find((run) => run.id === message.runId)?.modelSelection.model}
+        />
+      ) : null}
       {!message.streaming && (
         <Tooltip>
           <TooltipTrigger render={<p className="text-muted-foreground text-xs tabular-nums" />}>
@@ -359,6 +367,28 @@ function AssistantReplyButton({
         <ReplyIcon className="size-3" />
       </TooltipTrigger>
       <TooltipPopup side="top">Reply to this response</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+function AssistantReportButton({ text, model }: { text: string; model: string | undefined }) {
+  const gt = useGT();
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost-muted"
+            onClick={() => openAnswerReport({ text, model })}
+            aria-label={gt("Report answer")}
+          />
+        }
+      >
+        <FlagIcon className="size-3" />
+      </TooltipTrigger>
+      <TooltipPopup side="top">{gt("Report answer")}</TooltipPopup>
     </Tooltip>
   );
 }

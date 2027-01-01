@@ -1,4 +1,5 @@
 import { MAC_PERMISSION_SETTINGS_URLS, type MacPermission } from "../permissions/MacPermission.ts";
+import { isAnswerReportMailUrl } from "@ntpo/shared/answerReport";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -44,8 +45,18 @@ const confirmExternal = (url: string) =>
     return true;
   }).pipe(Effect.orElseSucceed(() => false));
 
+// The person already chose to write this mail and still sends it themselves, so nothing else asks.
+const openAnswerReportMail = (url: string) =>
+  Effect.tryPromise(() => Electron.shell.openExternal(url)).pipe(
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
+
 export const make = ElectronShell.of({
   openExternal: Effect.fn("ElectronShell.openExternal")(function (rawUrl) {
+    if (typeof rawUrl === "string" && isAnswerReportMailUrl(rawUrl)) {
+      return openAnswerReportMail(rawUrl);
+    }
     return Option.match(parseSafeExternalUrl(rawUrl), {
       onNone: () => Effect.succeed(false),
       onSome: confirmExternal,

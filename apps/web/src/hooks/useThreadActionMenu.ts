@@ -7,6 +7,7 @@ import {
 import { requestSshThreadHandoff } from "../components/chat/sshThreadHandoffActionBus";
 import { threadChipCopyTarget } from "@ntpo/client-runtime/thread-reference";
 import { copyThreadReference } from "../lib/copyThreadReference";
+import { openTerminalAnswerReport } from "../answerReport";
 import { requestCustomSnooze } from "../components/CustomSnoozeDialog";
 import {
   type AtomCommandResult,
@@ -172,6 +173,7 @@ export function useThreadActionMenu(input: {
       canPromote: canPromoteThread(thread, {
         threadPromotion: readEnvironmentSupportsPromotion(threadRef.environmentId),
       }),
+      canReportAnswer: thread.terminalScreen !== undefined,
       supports,
       snoozePresets,
       snoozeLabels,
@@ -326,6 +328,9 @@ export function useThreadActionMenu(input: {
           return;
         case "copy-thread-id":
           copyThreadIdToClipboard(thread.id, { threadId: thread.id });
+          return;
+        case "report-answer":
+          openTerminalAnswerReport(thread);
           return;
         case "archive": {
           if (confirmThreadArchive) {

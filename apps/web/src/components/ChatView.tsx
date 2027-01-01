@@ -265,6 +265,7 @@ import {
 } from "./chat/ChatOverlayHosts";
 import { useCitationRequest, useCitedHistory } from "./chat/citationProcedure";
 import { useThreadHistoryControls } from "./chat/useThreadHistoryControls";
+import { openTerminalAnswerReport } from "../answerReport";
 import { TerminalChat } from "./chat/TerminalChat";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
 import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
@@ -3381,6 +3382,9 @@ export default function ChatView(props: ChatViewProps) {
                   onNewThreadInProject={handleNewThreadInActiveProjectStable}
                   {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
                   onToggleSideChat={sideChatAvailable ? toggleSideChat : undefined}
+                  onReportAnswer={
+                    serverThread?.terminalScreen && (() => openTerminalAnswerReport(serverThread))
+                  }
                   sideChatOpen={sideChatOpen}
                   sideChatShortcutLabel={shortcutLabelForCommand(keybindings, "sideChat.toggle")}
                   {...(activeDraftLogicalProjectKey && !isGlobalAgentActive

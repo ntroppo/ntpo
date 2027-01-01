@@ -51,6 +51,27 @@ describe("ElectronShell", () => {
     }).pipe(Effect.provide(ElectronShell.layer)),
   );
 
+  it.effect("opens a mail draft only to the report address, without asking again", () =>
+    Effect.gen(function* () {
+      openExternalMock.mockResolvedValue(undefined);
+      const shell = yield* ElectronShell.ElectronShell;
+      const draft = "mailto:support@ntpo.dev?subject=Report&body=Line%201%0D%0ALine%202";
+      assert.isTrue(yield* shell.openExternal(draft));
+      for (const link of [
+        "mailto:someone@example.test?subject=Report",
+        "mailto:support@ntpo.dev,someone@example.test",
+        "mailto:support@ntpo.dev?bcc=someone@example.test",
+        "mailto:support@ntpo.dev?body=x&attach=/etc/passwd",
+      ]) {
+        assert.isFalse(yield* shell.openExternal(link));
+      }
+      assert.deepEqual(openExternalMock.mock.calls, [[draft]]);
+      assert.isEmpty(dialogMock.mock.calls);
+      openExternalMock.mockRejectedValueOnce(new Error("no mail app"));
+      assert.isFalse(yield* shell.openExternal(draft));
+    }).pipe(Effect.provide(ElectronShell.layer)),
+  );
+
   it.effect("opens only the displayed URL after explicit confirmation", () =>
     Effect.gen(function* () {
       const shell = yield* ElectronShell.ElectronShell;

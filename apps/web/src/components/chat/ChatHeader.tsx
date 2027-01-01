@@ -12,7 +12,13 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@ntpo/client-runtime/state/runtime";
-import { ChevronDownIcon, EllipsisIcon, GlobeIcon, MessagesSquareIcon } from "~/components/solar";
+import {
+  ChevronDownIcon,
+  EllipsisIcon,
+  FlagIcon,
+  GlobeIcon,
+  MessagesSquareIcon,
+} from "~/components/solar";
 import {
   memo,
   useEffect,
@@ -89,6 +95,8 @@ interface ChatHeaderProps {
   sideChatOpen?: boolean | undefined;
   sideChatShortcutLabel?: string | null | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
+  /** Present for a terminal chat, which has no answer rows to report from. */
+  onReportAnswer?: (() => void) | undefined;
 }
 
 function resolveRenameCommit(input: {
@@ -121,6 +129,7 @@ export const ChatHeader = memo(function ChatHeader({
   sideChatOpen = false,
   sideChatShortcutLabel = null,
   onFindInThread,
+  onReportAnswer,
   trailing,
 }: ChatHeaderProps) {
   const gt = useGT();
@@ -532,6 +541,12 @@ export const ChatHeader = memo(function ChatHeader({
             </TooltipPopup>
           </Tooltip>
         ) : null}
+        {onReportAnswer ? (
+          <Button size="sm" variant="ghost" onClick={onReportAnswer}>
+            <FlagIcon className="size-4" />
+            {gt("Report answer")}
+          </Button>
+        ) : null}
       </div>
     </div>
   );
@@ -587,6 +602,7 @@ export function ChatHeaderTools({
             {...props}
             onNewThreadInProject={closeAndRun(props.onNewThreadInProject)}
             onToggleSideChat={props.onToggleSideChat && closeAndRun(props.onToggleSideChat)}
+            onReportAnswer={props.onReportAnswer && closeAndRun(props.onReportAnswer)}
           />
           {!documentOnly && <div className="empty:hidden" ref={attachTools} />}
         </PopoverPopup>

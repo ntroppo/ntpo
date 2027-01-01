@@ -363,6 +363,7 @@ const PRECISION_LINE_GLYPHS: Record<string, ReadonlyArray<GlyphElement>> = {
   ],
   fileText: [P(DOC_BODY), P(DOC_FOLD), P("M8.625 12.375 H15.375 M8.625 15.75 H13.5")],
   filter: [P("M4.5 5.25 H19.5 L13.5 12.75 V18.75 L10.5 17.25 V12.75 Z")],
+  flag: [P("M6 20.25 V4.5 M6 5.25 H18 L15.375 9.375 L18 13.5 H6")],
   folder: [P(FOLDER_BODY)],
   folderGit: [
     P(FOLDER_BODY),

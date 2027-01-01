@@ -13,6 +13,7 @@ import { copyThreadReference } from "~/lib/copyThreadReference";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { threadContextDragListProps } from "./sidebar/useThreadContextDrag";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
+import { openTerminalAnswerReport } from "../answerReport";
 import { requestCustomSnooze } from "./CustomSnoozeDialog";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
@@ -1470,6 +1471,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
               canTurnIntoProject: canTurnThreadIntoProject(threadRef),
               canRename: true,
+              canReportAnswer: thread.terminalScreen !== undefined,
               fork: readThreadForkMenuState(threadRef),
               supports: {
                 settlement: supportsSettlement,
@@ -1487,6 +1489,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         if (clicked._tag === "Failure" || clicked.value === null) return;
         const botAction = handleWebThreadFollowAction(threadRef, clicked.value, position);
         if (botAction) return await botAction;
+        if (clicked.value === "report-answer") return openTerminalAnswerReport(thread);
         if (threadActionRequiresOperate(clicked.value) && !checkThreadOperations([thread])) return;
         if (clicked.value?.startsWith("snooze:")) {
           const preset =

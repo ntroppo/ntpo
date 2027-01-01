@@ -37,6 +37,16 @@ describe("buildThreadActionMenuItems", () => {
     const items = buildThreadActionMenuItems({ ...baseState, canRename: false });
     expect(items.filter((item) => item.disabled).map((item) => item.id)).toEqual(["rename"]);
   });
+  it("offers a report only for a terminal chat, also to read-only clients", () => {
+    expect(allIds(baseState)).not.toContain("report-answer");
+    const report = buildThreadActionMenuItems({
+      ...baseState,
+      canReportAnswer: true,
+      canOperate: false,
+    }).find((item) => item.id === "report-answer");
+    expect(report).toBeDefined();
+    expect(report?.disabled).toBeFalsy();
+  });
   it("offers separate thread chip and ID actions to read-only clients", () => {
     const copy = buildThreadActionMenuItems({ ...baseState, canOperate: false }).find(
       (item) => item.id === "copy",

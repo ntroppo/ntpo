@@ -106,6 +106,30 @@ it("keeps the Escape that cancels a rename from also reaching window shortcuts",
   expect(windowEscapes).toEqual([true]);
 });
 
+it("closes the chat tools before it reports a terminal chat's answer", async () => {
+  using _locale = researchLocaleScope("ko");
+  const onReportAnswer = vi.fn();
+  await using screen = await render(
+    <ChatHeaderTools
+      activeThreadEnvironmentId={EnvironmentId.make("environment")}
+      activeThreadId={ThreadId.make("terminal-thread")}
+      activeThreadTitle="Benchmark"
+      isServerThread={false}
+      activeProject={null}
+      parentThreadLink={null}
+      onOpenThread={() => {}}
+      rightPanelOpen={false}
+      onNewThreadInProject={() => {}}
+      onReportAnswer={onReportAnswer}
+    />,
+  );
+  await screen.getByRole("button", { name: "대화 도구" }).click();
+  const menu = page.getByRole("dialog", { name: "대화 도구" });
+  await menu.getByRole("button", { name: "Report answer" }).click();
+  expect(onReportAnswer).toHaveBeenCalledOnce();
+  await expect.element(menu).not.toBeInTheDocument();
+});
+
 it("toggles the server terminal from the top bar and leaves it out of the chat tools menu", async () => {
   using _locale = researchLocaleScope("ko");
   const tools = (environment: string) => (

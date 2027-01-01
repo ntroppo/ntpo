@@ -137,6 +137,7 @@ export const FileSpreadsheetIcon = solarIcon(solar.fileSpreadsheet, "FileSpreads
 export const FileTextIcon = solarIcon(solar.fileText, "FileTextIcon");
 export const FilesIcon = solarIcon(solar.documents, "FilesIcon");
 export const FilmIcon = solarIcon(solar.clapperboardPlay, "FilmIcon");
+export const FlagIcon = solarIcon(solar.flag, "FlagIcon");
 export const FlaskConicalIcon = solarIcon(solar.testTube, "FlaskConicalIcon");
 export const FolderClosedIcon = solarIcon(solar.folder, "FolderClosedIcon");
 export const FolderGitIcon = solarIcon(solar.folderGit, "FolderGitIcon");

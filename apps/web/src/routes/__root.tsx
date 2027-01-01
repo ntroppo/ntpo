@@ -21,6 +21,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
 import { CommandPalette } from "../components/CommandPalette";
+import { AnswerReportDialogHost } from "../components/AnswerReportDialog";
 import { CustomSnoozeDialogHost } from "../components/CustomSnoozeDialog";
 import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
@@ -209,6 +210,7 @@ function RootRouteBranch() {
         <ConfirmDialogHost />
         <TmuxTakeoverDialogHost />
         <CustomSnoozeDialogHost />
+        <AnswerReportDialogHost />
         <CommandPalette>
           <AppSidebarLayout>
             <Outlet />
@@ -265,6 +267,7 @@ function RootRouteBranch() {
         <ConfirmDialogHost />
         <TmuxTakeoverDialogHost />
         <CustomSnoozeDialogHost />
+        <AnswerReportDialogHost />
         <SlowRpcRequestToastCoordinator />
         {isElectron ? <ConnectionCatalogUnreadableToast /> : null}
         <ProjectCloneToastCoordinator />

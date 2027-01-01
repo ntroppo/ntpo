@@ -203,6 +203,18 @@ runs an ntpo version that supports it, and, on a response a fork or side chat sh
 it started from, only while ntpo can find that thread: not after it was deleted or archived. Mobile
 shows a received reply as a chip and has no Reply action.
 
+## Report an answer
+
+If an agent's answer is harmful, wrong, or has a privacy or copyright problem, select the flag
+button under it. Choose a reason, add details if you want, and decide whether to include the answer.
+ntpo opens a mail to support@ntpo.dev in your mail app, and nothing is sent until you send it there.
+
+In a terminal chat, choose **Report answer** from the **⋯** menu at the top and describe the answer
+yourself.
+
+A long report does not fit in the mail. ntpo tells you when it was shortened, and **Copy report**
+copies the whole text.
+
 ## Recall a sent prompt
 
 Press `ArrowUp` in an empty composer to bring back the last prompt you sent in this thread. Press
