@@ -2,6 +2,7 @@ import type { SkillSourceEntry } from "@ntpo/contracts";
 import { useGT } from "gt-react";
 import { useState } from "react";
 
+import { FolderIcon } from "~/components/solar";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import {
@@ -118,53 +119,53 @@ function SourceForm({
   const [address, setAddress] = useState("");
   const pending = flow.state?.pending === true;
   return (
-    <>
-      <DialogPanel>
-        <form
-          id="skill-source"
-          className="grid gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (address.trim() && !pending) void flow.inspect(address);
-          }}
-        >
-          <Input
-            autoFocus
-            aria-label={gt("Skill address")}
-            placeholder="https://github.com/…"
-            value={address}
-            disabled={pending}
-            onChange={(event) => setAddress(event.target.value)}
-          />
-          <p className="text-xs text-muted-foreground">
-            {pickFolder
-              ? gt("You can also choose a folder on this computer.")
-              : gt("You can also enter the path of a folder on {computer}.", { computer })}
-          </p>
-          {failure}
-        </form>
-      </DialogPanel>
-      <DialogFooter>
-        {pickFolder ? (
+    <DialogPanel>
+      <form
+        className="grid gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (address.trim() && !pending) void flow.inspect(address);
+        }}
+      >
+        <label htmlFor="skill-address" className="text-sm font-medium">
+          {pickFolder
+            ? gt("GitHub address")
+            : gt("GitHub address, or a folder path on {computer}", { computer })}
+        </label>
+        <div className="flex gap-2">
+          <div className="min-w-0 flex-1">
+            <Input
+              id="skill-address"
+              autoFocus
+              placeholder="github.com/anthropics/skills"
+              value={address}
+              disabled={pending}
+              onChange={(event) => setAddress(event.target.value)}
+            />
+          </div>
+          <Button type="submit" disabled={pending || address.trim() === ""}>
+            {pending ? gt("Loading…") : gt("Load", { $context: "Read the skills at an address" })}
+          </Button>
+        </div>
+        {failure}
+      </form>
+      {pickFolder ? (
+        <div className="grid">
           <Button
             variant="outline"
             disabled={pending}
             onClick={() =>
               void pickFolder().then((folder) => {
-                if (!folder) return;
-                setAddress(folder);
-                void flow.inspect(folder);
+                if (folder) void flow.inspect(folder);
               })
             }
           >
-            {gt("Choose folder")}
+            <FolderIcon aria-hidden />
+            {gt("Add from a folder on this computer")}
           </Button>
-        ) : null}
-        <Button type="submit" form="skill-source" disabled={pending || address.trim() === ""}>
-          {pending ? gt("Checking…") : gt("Check")}
-        </Button>
-      </DialogFooter>
-    </>
+        </div>
+      ) : null}
+    </DialogPanel>
   );
 }
 

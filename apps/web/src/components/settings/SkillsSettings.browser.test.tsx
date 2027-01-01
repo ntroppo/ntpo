@@ -15,6 +15,7 @@ import { render } from "../../../test/render";
 const state = vi.hoisted(() => ({
   skills: [] as unknown[],
   ownSkills: [] as unknown[],
+  codexSkills: [] as unknown[],
   origins: [] as unknown[],
   updates: [] as unknown[],
   installable: true,
@@ -60,7 +61,7 @@ vi.mock(import("../../state/server"), async (original) => {
             capabilities: { skillInstall: state.installable },
           },
           providers: [
-            { driver: "codex", enabled: true, skills: state.skills },
+            { driver: "codex", enabled: true, skills: [...state.skills, ...state.codexSkills] },
             { driver: "claudeAgent", enabled: true, skills: [...state.skills, ...state.ownSkills] },
           ],
         })),
@@ -76,7 +77,10 @@ vi.mock(import("../../state/environments"), async (original) => ({
   ...(await original()),
   usePrimaryEnvironmentId: () => null,
 }));
-vi.mock(import("./BuiltInSkillSettings"), () => ({ BuiltInSkillSettings: () => <></> }));
+vi.mock(import("./BuiltInSkillSettings"), () => ({
+  BuiltInSkillSetting: () => <></>,
+  useBuiltInSkills: () => [],
+}));
 vi.mock(import("./SettingsScopeContext"), async (original) => ({
   ...(await original()),
   useSettingsScope: (() => ({
@@ -133,6 +137,7 @@ function setup(over: Partial<typeof state> = {}) {
   Object.assign(state, {
     skills: [],
     ownSkills: [],
+    codexSkills: [],
     origins: [],
     updates: [],
     installable: true,
@@ -152,7 +157,7 @@ it("installs exactly the version whose contents were shown", async () => {
   await using screen = await render(<SkillsSettingsPanel />);
   await userEvent.click(screen.getByRole("button", { name: "Add skill" }));
   await userEvent.type(
-    screen.getByRole("textbox", { name: "Skill address" }),
+    screen.getByRole("textbox", { name: /GitHub address/ }),
     "github.com/acme/skills{Enter}",
   );
   await expect.element(screen.getByText("1 document, 2 programs")).toBeVisible();
@@ -183,7 +188,7 @@ it("installs only the chosen skills and refuses ones that clash with another ski
   await using screen = await render(<SkillsSettingsPanel />);
   await userEvent.click(screen.getByRole("button", { name: "Add skill" }));
   await userEvent.type(
-    screen.getByRole("textbox", { name: "Skill address" }),
+    screen.getByRole("textbox", { name: /GitHub address/ }),
     "acme/skills{Enter}",
   );
   await expect.element(screen.getByRole("checkbox", { name: "taken" })).toBeDisabled();
@@ -202,7 +207,7 @@ it("keeps the typed address and says why when nothing is there", async () => {
   );
   await using screen = await render(<SkillsSettingsPanel />);
   await userEvent.click(screen.getByRole("button", { name: "Add skill" }));
-  const address = screen.getByRole("textbox", { name: "Skill address" });
+  const address = screen.getByRole("textbox", { name: /GitHub address/ });
   await userEvent.type(address, "acme/typo{Enter}");
   await expect.element(screen.getByText(/Nothing was found there/)).toBeVisible();
   await expect.element(address).toHaveValue("acme/typo");
@@ -264,4 +269,56 @@ it("lists an agent's own skills without controls and hides installing on older s
   await expect.element(screen.getByText(/Update ntpo on Lab server/)).toBeVisible();
   expect(screen.getByRole("button").elements()).toEqual([]);
   expect(screen.getByRole("switch").elements()).toEqual([]);
+});
+
+const own = (home: string, name: string, description: string) => ({
+  name,
+  description,
+  path: `/home/me/${home}/skills/${name}/SKILL.md`,
+  scope: "user",
+  enabled: true,
+});
+
+it("shows copies of one skill as one row that names each agent", async () => {
+  setup({
+    codexSkills: [
+      own(".codex", "ingest", "Reads history"),
+      own(".agents", "ingest", "Reads history"),
+      own(".codex", "review", "Reviews code"),
+    ],
+    ownSkills: [
+      own(".claude", "ingest", "Reads history"),
+      own(".claude", "review", "Reviews papers"),
+    ],
+  });
+  await using screen = await render(<SkillsSettingsPanel />);
+  await expect.element(screen.getByText("Reads history")).toBeVisible();
+  expect(screen.getByText("Reads history").elements()).toHaveLength(1);
+  expect(screen.getByText("review", { exact: true }).elements()).toHaveLength(2);
+  expect(screen.getByText("Codex", { exact: true }).elements()).toHaveLength(2);
+  expect(screen.getByText("Claude", { exact: true }).elements()).toHaveLength(2);
+});
+
+it("searches both lists by name and description", async () => {
+  setup({
+    skills: [published("pdf")],
+    ownSkills: [
+      own(".claude", "paper-review", "Reviews papers"),
+      own(".claude", "ingest", "Reads history"),
+    ],
+  });
+  await using screen = await render(<SkillsSettingsPanel />);
+  const search = screen.getByRole("searchbox", { name: "Search skills" });
+  await userEvent.type(search, "REVIEWS pap");
+  await expect.element(screen.getByText("ingest")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("paper-review")).toBeVisible();
+  expect(screen.getByText("pdf", { exact: true }).query()).toBeNull();
+  expect(screen.getByRole("button", { name: "Add skill" }).query()).toBeNull();
+
+  await userEvent.fill(search, "pdf");
+  await expect.element(screen.getByText("pdf", { exact: true })).toBeVisible();
+  expect(screen.getByText("paper-review").query()).toBeNull();
+
+  await userEvent.type(search, "{Escape}");
+  await expect.element(screen.getByText("paper-review")).toBeVisible();
 });

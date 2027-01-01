@@ -8,12 +8,18 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
 import { providerClients } from "./providerDriverMeta";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
-import { agentOwnSkills } from "./skillsSettings.logic";
+import { agentOwnSkills, matchesSkillSearch } from "./skillsSettings.logic";
 
 const SHORT_LIST = 6;
 const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
 
-export function AgentOwnSkills({ environmentId }: { readonly environmentId: EnvironmentId }) {
+export function AgentOwnSkills({
+  environmentId,
+  query,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly query: string;
+}) {
   const gt = useGT();
   const providers = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
@@ -23,17 +29,22 @@ export function AgentOwnSkills({ environmentId }: { readonly environmentId: Envi
   const skills = agentOwnSkills(
     providers,
     (driver) => providerClients.get(driver)?.executionLocation !== "cloud",
+  ).filter(({ skill }) =>
+    matchesSkillSearch(
+      query,
+      skill.name,
+      skill.displayName,
+      skill.shortDescription,
+      skill.description,
+    ),
   );
   if (skills.length === 0) return null;
-  const shown = all || skills.length <= SHORT_LIST + 1 ? skills : skills.slice(0, SHORT_LIST);
+  const shown =
+    all || query.trim() !== "" || skills.length <= SHORT_LIST + 1
+      ? skills
+      : skills.slice(0, SHORT_LIST);
   return (
-    <SettingsSection
-      id="agent-skills"
-      title={gt("Skills in each agent's folder")}
-      description={gt(
-        "These are already in an agent's own folder, such as Claude's or Codex's. You can only view them here.",
-      )}
-    >
+    <SettingsSection id="agent-skills" title={gt("Skills by agent")}>
       {shown.map(({ skill, drivers }) => (
         <SettingsRow
           key={skill.path}

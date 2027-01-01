@@ -21,35 +21,37 @@ import { SettingsRow } from "./settingsLayout";
 import type { SettingsSearchItemId } from "./settingsSearch";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SkillControls } from "./SkillControls";
+import { matchesSkillSearch } from "./skillsSettings.logic";
 import { useScopedSettingsWriteAllowed, writeScopedSettings } from "./useScopedSettings";
 import { useTranslatedSearchableSetting } from "./useTranslatedSearchableSetting";
 
-export function BuiltInSkillSettings() {
-  const gt = useGT();
-  return (
-    <>
-      <BuiltInSkillSetting
-        name="ntpo-docs"
-        label={gt("ntpo guide")}
-        searchId="ntpo-docs-skill"
-        description={gt("Looks things up in the ntpo user guide and answers.")}
-      />
-      <BuiltInSkillSetting
-        name="ntpo-discipline"
-        label={gt("Development discipline")}
-        searchId="ntpo-discipline-skill"
-        description={gt("Follows ntpo's rules for changing code.")}
-      />
-    </>
-  );
-}
-
-function BuiltInSkillSetting(props: {
+interface BuiltInSkill {
   readonly name: BuiltInSkillName;
   readonly label: string;
   readonly searchId: SettingsSearchItemId;
   readonly description: string;
-}) {
+}
+
+export function useBuiltInSkills(query: string): ReadonlyArray<BuiltInSkill> {
+  const gt = useGT();
+  const skills: ReadonlyArray<BuiltInSkill> = [
+    {
+      name: "ntpo-docs",
+      label: gt("ntpo guide"),
+      searchId: "ntpo-docs-skill",
+      description: gt("Looks things up in the ntpo user guide and answers."),
+    },
+    {
+      name: "ntpo-discipline",
+      label: gt("Development discipline"),
+      searchId: "ntpo-discipline-skill",
+      description: gt("Follows ntpo's rules for changing code."),
+    },
+  ];
+  return skills.filter(({ label, description }) => matchesSkillSearch(query, label, description));
+}
+
+export function BuiltInSkillSetting(props: BuiltInSkill) {
   const gt = useGT();
   const localizedSetting = useTranslatedSearchableSetting();
   const { scope, connectedEnvironments, targets } = useSettingsScope();

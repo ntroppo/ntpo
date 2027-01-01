@@ -28,15 +28,15 @@ import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { BuiltInSkillSettings } from "./BuiltInSkillSettings";
+import { BuiltInSkillSetting, useBuiltInSkills } from "./BuiltInSkillSettings";
 import { SkillControls } from "./SkillControls";
 import { SkillInstallDialog } from "./SkillInstallDialog";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
-import { publishedNtpoSkills } from "./skillsSettings.logic";
+import { matchesSkillSearch, publishedNtpoSkills } from "./skillsSettings.logic";
 import { useSkillInstall } from "./useSkillInstall";
 
-export function GlobalSkillsSettings() {
+export function GlobalSkillsSettings({ query }: { readonly query: string }) {
   const gt = useGT();
   const { environment, scope } = useSettingsScope();
   if (environment?.connection.phase === "connected" && environment.serverConfig !== null)
@@ -45,6 +45,7 @@ export function GlobalSkillsSettings() {
         key={environment.environmentId}
         environmentId={environment.environmentId}
         computer={environment.label}
+        query={query}
         projectScoped={scope.kind === "project" || scope.kind === "checkout"}
       />
     );
@@ -74,10 +75,12 @@ function useFolderPicker(environmentId: EnvironmentId): (() => Promise<string | 
 function SharedSkills({
   environmentId,
   computer,
+  query,
   projectScoped,
 }: {
   readonly environmentId: EnvironmentId;
   readonly computer: string;
+  readonly query: string;
   readonly projectScoped: boolean;
 }) {
   const gt = useGT();
@@ -86,7 +89,8 @@ function SharedSkills({
   );
   const skills = useAtomValue(serverEnvironment.configValueAtom(environmentId), (config) =>
     publishedNtpoSkills(config?.providers),
-  );
+  ).filter((skill) => matchesSkillSearch(query, skill.name, skill.displayName, skill.description));
+  const builtIn = useBuiltInSkills(query);
   const canInstall = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
     (config) => config?.environment.capabilities.skillInstall === true,
@@ -136,6 +140,7 @@ function SharedSkills({
   const originOf = (list: ReadonlyArray<GlobalSkillOrigin> | null, name: string) =>
     list?.find((origin) => origin.name === name);
 
+  if (query.trim() !== "" && skills.length + builtIn.length === 0) return null;
   return (
     <SettingsSection
       id="ntpo-skills"
@@ -223,7 +228,9 @@ function SharedSkills({
           />
         );
       })}
-      <BuiltInSkillSettings />
+      {builtIn.map((skill) => (
+        <BuiltInSkillSetting key={skill.name} {...skill} />
+      ))}
       {saveFailed ? (
         <p role="alert" className="px-4 py-2 text-sm text-destructive-foreground">
           {gt("Setting not saved")}
