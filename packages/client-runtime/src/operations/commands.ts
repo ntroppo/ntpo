@@ -18,6 +18,7 @@ import {
   type ProjectIconOverride,
   type ProjectScript,
   type ProviderApprovalResponseDecision,
+  type ProviderDriverKind,
   type ProviderInteractionMode,
   type ProviderUserInputAnswers,
   type RunId,
@@ -100,7 +101,10 @@ export interface ThreadCommandInput extends CommandMetadata {
   readonly threadId: ThreadId;
 }
 
-export type DeleteThreadInput = ThreadCommandInput;
+export interface DeleteThreadInput extends ThreadCommandInput {
+  /** Also permanently deletes the chat this agent keeps in its own storage. */
+  readonly deleteOriginalFrom?: ProviderDriverKind;
+}
 export type ArchiveThreadInput = ThreadCommandInput;
 export type UnarchiveThreadInput = ThreadCommandInput;
 export type PromoteThreadInput = ThreadCommandInput;
@@ -371,7 +375,6 @@ export const createThread = Effect.fn("EnvironmentCommands.createThread")(functi
 
 function simpleThreadCommand(
   type:
-    | "thread.delete"
     | "thread.archive"
     | "thread.unarchive"
     | "thread.promote"
@@ -387,7 +390,14 @@ function simpleThreadCommand(
 export const deleteThread = Effect.fn("EnvironmentCommands.deleteThread")(function* (
   input: DeleteThreadInput,
 ) {
-  return yield* simpleThreadCommand("thread.delete", input);
+  return yield* dispatch({
+    type: "thread.delete",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    ...(input.deleteOriginalFrom === undefined
+      ? {}
+      : { deleteOriginalFrom: input.deleteOriginalFrom }),
+  });
 });
 
 export const archiveThread = Effect.fn("EnvironmentCommands.archiveThread")(function* (

@@ -28,7 +28,7 @@ import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { BuiltInSkillSetting, useBuiltInSkills } from "./BuiltInSkillSettings";
+import { BuiltInSkillSettings, useBuiltInSkills } from "./BuiltInSkillSettings";
 import { SkillControls } from "./SkillControls";
 import { SkillInstallDialog } from "./SkillInstallDialog";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
@@ -90,7 +90,7 @@ function SharedSkills({
   const skills = useAtomValue(serverEnvironment.configValueAtom(environmentId), (config) =>
     publishedNtpoSkills(config?.providers),
   ).filter((skill) => matchesSkillSearch(query, skill.name, skill.displayName, skill.description));
-  const builtIn = useBuiltInSkills(query);
+  const builtInCount = useBuiltInSkills(query).length;
   const canInstall = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
     (config) => config?.environment.capabilities.skillInstall === true,
@@ -140,7 +140,7 @@ function SharedSkills({
   const originOf = (list: ReadonlyArray<GlobalSkillOrigin> | null, name: string) =>
     list?.find((origin) => origin.name === name);
 
-  if (query.trim() !== "" && skills.length + builtIn.length === 0) return null;
+  if (query.trim() !== "" && skills.length + builtInCount === 0) return null;
   return (
     <SettingsSection
       id="ntpo-skills"
@@ -228,9 +228,7 @@ function SharedSkills({
           />
         );
       })}
-      {builtIn.map((skill) => (
-        <BuiltInSkillSetting key={skill.name} {...skill} />
-      ))}
+      <BuiltInSkillSettings query={query} />
       {saveFailed ? (
         <p role="alert" className="px-4 py-2 text-sm text-destructive-foreground">
           {gt("Setting not saved")}

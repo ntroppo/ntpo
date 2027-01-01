@@ -325,6 +325,7 @@ describe("thread action permissions", () => {
             [
               secondary,
               {
+                providers: [],
                 settings: {
                   ...DEFAULT_SERVER_SETTINGS,
                   storageCleanup: {
@@ -341,7 +342,7 @@ describe("thread action permissions", () => {
       expect.stringContaining(
         "The server's automatic cleanup setting may still remove the worktree.",
       ),
-      { variant: "destructive" },
+      { variant: "destructive", confirmLabel: "Delete" },
     );
     expect(state.requests.some((request) => request.action === "removeWorktree")).toBe(false);
   });
@@ -357,6 +358,7 @@ describe("thread action permissions", () => {
     expect((await useThreadActions().confirmAndDeleteThread(target))._tag).toBe("Success");
     expect(state.confirm).toHaveBeenCalledWith(expect.stringContaining("Archived analysis"), {
       variant: "destructive",
+      confirmLabel: "Delete",
     });
     expect(state.requests.some((request) => request.action === "removeWorktree")).toBe(false);
   });
@@ -389,7 +391,7 @@ describe("thread action permissions", () => {
       expect((await useThreadActions().confirmAndDeleteThread(target))._tag).toBe("Success");
       expect(state.confirm).toHaveBeenCalledWith(
         expect.stringContaining("The worktree will be kept."),
-        { variant: "destructive" },
+        { variant: "destructive", confirmLabel: "Delete" },
       );
       expect(state.requests.some((request) => request.action === "removeWorktree")).toBe(false);
     },
@@ -429,6 +431,7 @@ describe("thread action permissions", () => {
     expect((await useThreadActions().confirmAndDeleteThread(target))._tag).toBe("Success");
     expect(state.confirm).toHaveBeenCalledWith(expect.stringContaining("Side question"), {
       variant: "destructive",
+      confirmLabel: "Delete",
     });
     expect(state.requests.some((request) => request.action === "removeWorktree")).toBe(false);
   });
@@ -492,7 +495,7 @@ describe("thread action permissions", () => {
     await useThreadActions().confirmAndDeleteThread(target, "Archived release notes");
     expect(state.confirm).toHaveBeenCalledWith(
       expect.stringContaining('Delete thread "Archived release notes"?'),
-      { variant: "destructive" },
+      { variant: "destructive", confirmLabel: "Delete" },
     );
     expect(state.requests).toEqual([]);
   });

@@ -324,6 +324,10 @@ runs a command, such as a dev server, stays open. To stop a project's action whe
 its thread settles, enable **Stop this action when the thread settles** in that action's settings.
 Settling or archiving also ends the thread's device sessions; see [Devices](devices.md).
 
+Deleting a thread clears its history in ntpo and keeps the copy the agent saved for itself. For
+Claude Code and Codex, the delete dialog can also remove that copy for good; then you can't resume
+the chat from a terminal either. Deleting several threads at once always keeps those copies.
+
 To reclaim disk space from settled work, turn on **Run in the thread's worktree when the
 thread settles** for one of the project's actions, for example `cargo clean`. It runs each time
 a thread in its own worktree settles, manually or automatically, even if a terminal there still

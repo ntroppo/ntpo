@@ -18,6 +18,7 @@ export const EFFECT_LANES = {
   "terminal.cleanup": "cleanup",
   "preview.cleanup": "cleanup",
   "device.release": "cleanup",
+  "original-chat.delete": "cleanup",
   "attachment.cleanup": "cleanup",
   "thread-title.generate": "general",
   "delegated-tasks.stop": "control",

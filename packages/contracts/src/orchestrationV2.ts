@@ -2800,6 +2800,8 @@ export const OrchestrationV2Command = Schema.Union([
     type: Schema.Literal("thread.delete"),
     commandId: CommandId,
     threadId: ThreadId,
+    /** Also deletes the chat this agent keeps in its own storage. Only a person asks for it. */
+    deleteOriginalFrom: Schema.optional(ProviderDriverKind),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.settle"),

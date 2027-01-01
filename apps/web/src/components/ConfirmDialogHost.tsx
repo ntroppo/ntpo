@@ -1,8 +1,9 @@
 import { useGT } from "gt-react";
-import { useSyncExternalStore } from "react";
+import { useId, useState, useSyncExternalStore } from "react";
 
 import {
   completeConfirmDialogClose,
+  type ConfirmDialogCheckbox,
   readConfirmDialogState,
   respondToConfirmDialog,
   subscribeConfirmDialogHost,
@@ -18,6 +19,7 @@ import {
   AlertDialogTitle,
 } from "./ui/alert-dialog";
 import { Button } from "./ui/button";
+import { Checkbox } from "./ui/checkbox";
 
 type ConfirmationCopy = {
   readonly title: string;
@@ -64,7 +66,13 @@ export function ConfirmDialogHost() {
   const confirmVariant = state.status === "idle" ? "default" : state.variant;
   const focusConfirm = state.status !== "idle" && state.initialFocus === "confirm";
   const onCancel = () => respondToConfirmDialog(false);
-  const onConfirm = () => respondToConfirmDialog(true);
+  const checkbox = state.status === "idle" ? undefined : state.checkbox;
+  // Kept per request, so a tick never carries over to the next dialog.
+  const [tickedFor, setTickedFor] = useState<ConfirmDialogCheckbox | null>(null);
+  const checked = checkbox !== undefined && tickedFor === checkbox;
+  const checkboxId = useId();
+  const confirmLabel = (state.status === "idle" ? undefined : state.confirmLabel) ?? gt("Confirm");
+  const onConfirm = () => respondToConfirmDialog(true, checked);
 
   return (
     <AlertDialog
@@ -84,14 +92,30 @@ export function ConfirmDialogHost() {
               {copy.description}
             </AlertDialogDescription>
           ) : null}
+          {checkbox ? (
+            <div className="flex gap-2.5 pt-2 text-left text-sm">
+              <Checkbox
+                id={checkboxId}
+                aria-describedby={`${checkboxId}-description`}
+                checked={checked}
+                onCheckedChange={(next) => setTickedFor(next ? checkbox : null)}
+              />
+              <div className="grid gap-0.5">
+                <label htmlFor={checkboxId}>{checkbox.label}</label>
+                <p id={`${checkboxId}-description`} className="text-xs text-muted-foreground">
+                  {checkbox.description}
+                </p>
+              </div>
+            </div>
+          ) : null}
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="outline" />}>{gt("Cancel")}</AlertDialogClose>
           {focusConfirm && confirmVariant === "default" ? (
-            <AlertDialogAction onClick={onConfirm}>{gt("Confirm")}</AlertDialogAction>
+            <AlertDialogAction onClick={onConfirm}>{confirmLabel}</AlertDialogAction>
           ) : (
             <Button variant={confirmVariant} onClick={onConfirm}>
-              {gt("Confirm")}
+              {confirmLabel}
             </Button>
           )}
         </AlertDialogFooter>

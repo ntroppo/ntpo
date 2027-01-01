@@ -307,3 +307,72 @@ it.effect("queues provider and resource cleanup and preserves an earlier deletio
     );
   }).pipe(Effect.provide(IdAllocator.layer)),
 );
+
+it.effect("deletes only the named agent's own copy of this chat, and only when asked", () =>
+  Effect.gen(function* () {
+    const providerThread = (
+      id: string,
+      over: Partial<OrchestrationV2ThreadProjection["providerThreads"][number]> = {},
+    ): OrchestrationV2ThreadProjection["providerThreads"][number] => ({
+      id: ProviderThreadId.make(id),
+      driver,
+      providerInstanceId,
+      providerSessionId: null,
+      appThreadId: threadId,
+      ownerNodeId: null,
+      nativeThreadRef: { driver, nativeId: `native-${id}`, strength: "strong" },
+      nativeConversationHeadRef: null,
+      status: "idle",
+      firstRunOrdinal: 1,
+      lastRunOrdinal: 1,
+      handoffIds: [],
+      forkedFrom: null,
+      pendingBackgroundTasks: [],
+      contextUsage: null,
+      nativeMetadata: null,
+      goal: null,
+      createdAt,
+      updatedAt: createdAt,
+      ...over,
+    });
+    const projection = {
+      ...makeProjection(),
+      providerThreads: [
+        providerThread("this-chat"),
+        providerThread("other-agent", { driver: ProviderDriverKind.make("claudeAgent") }),
+        providerThread("subagent", { ownerNodeId: NodeId.make("node:subagent") }),
+        providerThread("other-thread", { appThreadId: ThreadId.make("thread:other") }),
+        providerThread("never-started", { nativeThreadRef: null }),
+      ],
+    };
+    const idAllocator = yield* IdAllocator.IdAllocatorV2;
+    const requests = (deleteOriginalFrom?: ProviderDriverKind) =>
+      planThreadDeletion({
+        command: {
+          ...command,
+          ...(deleteOriginalFrom === undefined ? {} : { deleteOriginalFrom }),
+        },
+        projection,
+        attachmentIds: ["file"],
+        now: deletedAt,
+        idAllocator,
+      }).pipe(Effect.map((plan) => plan.effects.map((effect) => effect.request)));
+    assert.notInclude(
+      (yield* requests()).map((request) => request.type),
+      "original-chat.delete",
+    );
+    const asked = yield* requests(driver);
+    const original = {
+      type: "original-chat.delete" as const,
+      driver,
+      providerInstanceId,
+      nativeThreadId: "native-this-chat",
+    };
+    assert.deepEqual(
+      asked.filter((request) => request.type === "original-chat.delete"),
+      [original],
+    );
+    // The agent has to be let go of first, or it writes the chat back.
+    assert.deepEqual(asked.at(-1), original);
+  }).pipe(Effect.provide(IdAllocator.layer)),
+);

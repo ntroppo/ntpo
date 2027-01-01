@@ -1,3 +1,4 @@
+import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { createSidebarNewThreadHandler } from "./sidebar/scopedNewThread";
 import { scrollSidebarToTop, threadShellKey } from "./sidebar/sidebarKeys";
@@ -151,7 +152,7 @@ import {
 import { threadShortcutContext, useThreadJumpHintsVisible } from "./sidebar/threadJumpHints";
 import { SIDEBAR_DRAG_DISTANCE, SidebarPointerSensor } from "./Sidebar.pointer";
 import { createSidebarShiftGuard } from "./Sidebar.shiftGuard";
-import { threadDeleteConfirmation, threadsDeleteConfirmation } from "./threadDeleteConfirmation";
+import { confirmThreadDeletion, threadsDeleteConfirmation } from "./threadDeleteConfirmation";
 import { useSidebarSnooze, snoozeWakeLabel, type SnoozePreset } from "./Sidebar.snooze";
 import { SidebarProjectScope } from "./sidebar/SidebarProjectScope";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
@@ -1623,15 +1624,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           }
           case "delete": {
-            if (confirmThreadDelete) {
-              const confirmed = await settlePromise(() =>
-                api.dialogs.confirm(threadDeleteConfirmation(gt, thread.title), {
-                  variant: "destructive",
-                }),
-              );
-              if (confirmed._tag === "Failure" || !confirmed.value) return;
-            }
-            const result = await deleteThread(threadRef);
+            const confirmed = confirmThreadDelete
+              ? await settlePromise(() => confirmThreadDeletion(gt, api, thread))
+              : AsyncResult.success({});
+            if (confirmed._tag === "Failure" || confirmed.value === null) return;
+            const result = await deleteThread(threadRef, confirmed.value);
             if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
               const error = squashAtomCommandFailure(result);
               toastManager.add(

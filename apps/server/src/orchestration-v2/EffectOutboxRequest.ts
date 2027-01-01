@@ -8,6 +8,8 @@ import {
   ProviderSessionId,
   RunAttemptId,
   ProviderApprovalDecision,
+  ProviderDriverKind,
+  ProviderInstanceId,
   ProviderUserInputAnswers,
   ProviderThreadId,
   ProviderTurnId,
@@ -105,6 +107,12 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("preview.cleanup") }),
   Schema.Struct({ type: Schema.Literal("device.release") }),
+  Schema.Struct({
+    type: Schema.Literal("original-chat.delete"),
+    driver: ProviderDriverKind,
+    providerInstanceId: ProviderInstanceId,
+    nativeThreadId: Schema.String,
+  }),
   Schema.Struct({
     type: Schema.Literal("attachment.cleanup"),
     attachmentIds: Schema.Array(Schema.String),

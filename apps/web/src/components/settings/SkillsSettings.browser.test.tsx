@@ -78,7 +78,7 @@ vi.mock(import("../../state/environments"), async (original) => ({
   usePrimaryEnvironmentId: () => null,
 }));
 vi.mock(import("./BuiltInSkillSettings"), () => ({
-  BuiltInSkillSetting: () => <></>,
+  BuiltInSkillSettings: () => [],
   useBuiltInSkills: () => [],
 }));
 vi.mock(import("./SettingsScopeContext"), async (original) => ({

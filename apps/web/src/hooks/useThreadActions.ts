@@ -1,4 +1,4 @@
-import { threadDeleteConfirmation } from "../components/threadDeleteConfirmation";
+import * as ThreadDeletion from "../components/threadDeleteConfirmation";
 import { useGT } from "gt-react";
 import { usePaletteHiddenParentKeys } from "../components/sidebar/usePaletteVisibility";
 import { topOfPinnedRunOrderKey } from "./threadPinOrder";
@@ -440,7 +440,7 @@ export function useThreadActions() {
 
   const deleteThread = async (
     target: ScopedThreadRef,
-    opts: { deletedThreadKeys?: ReadonlySet<string>; keepWorktree?: boolean } = {},
+    opts: ThreadDeletion.ThreadDeletionOptions = {},
   ) => {
     const permissionFailure = threadOperationFailure(target);
     if (permissionFailure) return permissionFailure;
@@ -575,7 +575,7 @@ export function useThreadActions() {
     });
     const deleteResult = await deleteThreadMutation({
       environmentId: threadRef.environmentId,
-      input: { threadId: threadRef.threadId },
+      input: { threadId: threadRef.threadId, ...ThreadDeletion.deletionChoice(opts) },
     }).finally(stopWatchingHistory);
     if (deleteResult._tag === "Failure") {
       return deleteResult;
@@ -960,13 +960,16 @@ export function useThreadActions() {
       if (holders._tag === "Failure") return holders;
       keepWorktree = holders.value.keepWorktree;
       const confirmationResult = await settlePromise(() =>
-        localApi.dialogs.confirm(
-          [threadDeleteConfirmation(gt, title), ...holders.value.lines].join("\n"),
-          { variant: "destructive" },
+        ThreadDeletion.confirmThreadDeletion(
+          gt,
+          localApi,
+          { ...resolved?.thread, title },
+          holders.value.lines,
         ),
       );
       if (confirmationResult._tag === "Failure") return confirmationResult;
-      if (!confirmationResult.value) return AsyncResult.success(undefined);
+      if (confirmationResult.value === null) return AsyncResult.success(undefined);
+      return deleteThread(target, { keepWorktree, ...confirmationResult.value });
     }
 
     return deleteThread(target, { keepWorktree });

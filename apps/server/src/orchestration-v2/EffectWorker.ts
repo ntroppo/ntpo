@@ -518,6 +518,7 @@ export const layerExecutor: Layer.Layer<
           case "terminal.cleanup":
           case "preview.cleanup":
           case "device.release":
+          case "original-chat.delete":
             return runCleanup(effect);
           case "attachment.cleanup":
             return resourceCleanup.cleanupAttachments(effect.request.attachmentIds).pipe(

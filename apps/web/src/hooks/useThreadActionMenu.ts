@@ -1,4 +1,4 @@
-import { threadDeleteConfirmation } from "../components/threadDeleteConfirmation";
+import { confirmThreadDeletion } from "../components/threadDeleteConfirmation";
 import { useGT } from "gt-react";
 import {
   handleWebThreadFollowAction,
@@ -20,6 +20,7 @@ import {
   type ScopedThreadRef,
   type ThreadId,
 } from "@ntpo/contracts";
+import { AsyncResult } from "effect/reactivity";
 import { useRouter } from "@tanstack/react-router";
 
 import { useSidebarSnooze } from "../components/Sidebar.snooze";
@@ -348,15 +349,11 @@ export function useThreadActionMenu(input: {
           return;
         }
         case "delete": {
-          if (confirmThreadDelete) {
-            const confirmed = await settlePromise(() =>
-              api.dialogs.confirm(threadDeleteConfirmation(gt, thread.title), {
-                variant: "destructive",
-              }),
-            );
-            if (confirmed._tag === "Failure" || !confirmed.value) return;
-          }
-          const deleted = await deleteThread(threadRef);
+          const confirmed = confirmThreadDelete
+            ? await settlePromise(() => confirmThreadDeletion(gt, api, thread))
+            : AsyncResult.success({});
+          if (confirmed._tag === "Failure" || confirmed.value === null) return;
+          const deleted = await deleteThread(threadRef, confirmed.value);
           if (
             deleted._tag === "Failure" &&
             !isAtomCommandInterrupted(deleted) &&

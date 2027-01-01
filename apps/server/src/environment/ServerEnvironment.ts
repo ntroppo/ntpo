@@ -3,6 +3,7 @@ import {
   EnvironmentId,
   MESSAGE_NAMED_BUILTIN_SKILLS,
   ORCHESTRATION_PROTOCOL_VERSION,
+  ORIGINAL_CHAT_DELETION_DRIVERS,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   type ExecutionEnvironmentDescriptor,
 } from "@ntpo/contracts";
@@ -426,6 +427,7 @@ export const make = Effect.gen(function* () {
       ...(supportsKeepAwake(hostPlatform)
         ? { keepAwakeWhileAgentsWork: true, keepAwakeModes: true }
         : {}),
+      originalChatDeletion: ORIGINAL_CHAT_DELETION_DRIVERS,
       sshActivity: true,
       hubProxy: true,
       drainRestart: true,

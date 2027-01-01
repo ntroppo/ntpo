@@ -57,6 +57,10 @@ export interface ProviderInstance {
   readonly consumeResetCredit?: (
     creditId: string | undefined,
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
+  /** Permanently deletes one chat from the agent's own storage. One that is already gone succeeds. */
+  readonly deleteOriginalChat?: (
+    nativeThreadId: string,
+  ) => Effect.Effect<void, ProviderDriverError>;
   readonly orchestrationAdapter: ProviderAdapter.ProviderAdapterV2["Service"];
   readonly textGeneration: ProviderTextGeneration;
   readonly auth?: ProviderAuthController;

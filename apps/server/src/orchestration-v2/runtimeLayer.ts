@@ -56,6 +56,7 @@ import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderRuntimeRecoveryService from "./ProviderRuntimeRecoveryService.ts";
 import * as LiveModelSelection from "./ntpo/LiveModelSelection.ts";
+import * as OriginalChatDeletion from "./ntpo/OriginalChatDeletion.ts";
 import * as ProviderSwitchService from "./ProviderSwitchService.ts";
 import * as WorktreeSendCheckLive from "./ntpo/WorktreeSendCheckLive.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
@@ -514,6 +515,7 @@ export const layerProduction = Layer.mergeAll(
   EffectOutbox.layerPruneWorker.pipe(Layer.provide(EffectOutbox.layer)),
 ).pipe(
   Layer.provide(ResourceCleanupService.layer.pipe(Layer.provide(layerScheduledTaskProvided))),
+  Layer.provide(OriginalChatDeletion.layer),
   Layer.provideMerge(Scheduler.layer),
   Layer.provideMerge(layerEventInfrastructure),
 );

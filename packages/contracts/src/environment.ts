@@ -9,6 +9,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { ProviderDriverKind } from "./providerInstance.ts";
 import { SourceControlProviderKind } from "./sourceControl.ts";
 
 /** Wire version for orchestration snapshots, streams, commands, and RPC payloads.
@@ -257,6 +258,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
   /** Server honors `keepAwakeAlways` and `keepDisplayAwake`. Older servers ignore both. */
   keepAwakeModes: Schema.optionalKey(Schema.Boolean),
+  /** Agents whose own copy of a chat `thread.delete` can delete through `deleteOriginalFrom`. */
+  originalChatDeletion: Schema.optionalKey(Schema.Array(ProviderDriverKind)),
   /** Subscribe to command output only when advertised; older servers never send it. */
   commandOutputStreaming: Schema.optionalKey(Schema.Boolean),
   /** Hosts headless Chromium tabs streamed over /api/preview-stream for clients without a local runtime. */

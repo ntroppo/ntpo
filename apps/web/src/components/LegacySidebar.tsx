@@ -1,4 +1,4 @@
-import { threadDeleteConfirmation, threadsDeleteConfirmation } from "./threadDeleteConfirmation";
+import { confirmThreadDeletion, threadsDeleteConfirmation } from "./threadDeleteConfirmation";
 import { projectGroupingModeDescription } from "~/sidebarProjectGrouping";
 import { useGT } from "gt-react";
 import { ThreadHistoryArchiveHint } from "./ThreadHistoryArchiveHint";
@@ -2259,16 +2259,12 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
       }
       if (clicked !== "delete") return;
       if (!checkTaskPermission(threadRef.environmentId)) return;
-      if (appSettingsConfirmThreadDelete) {
-        const confirmed = await api.dialogs.confirm(threadDeleteConfirmation(gt, thread.title), {
-          variant: "destructive",
-        });
-        if (!confirmed) {
-          return;
-        }
-      }
+      const confirmed = appSettingsConfirmThreadDelete
+        ? await confirmThreadDeletion(gt, api, thread)
+        : {};
+      if (confirmed === null) return;
       if (!checkTaskPermission(threadRef.environmentId)) return;
-      const result = await deleteThread(threadRef);
+      const result = await deleteThread(threadRef, confirmed);
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
         toastManager.add(

@@ -19,7 +19,14 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
   readonly command: Extract<OrchestrationV2Command, { readonly type: "thread.delete" }>;
   readonly projection: Pick<
     OrchestrationV2ThreadProjection,
-    "thread" | "runs" | "attempts" | "nodes" | "runtimeRequests" | "subagents" | "providerSessions"
+    | "thread"
+    | "runs"
+    | "attempts"
+    | "nodes"
+    | "runtimeRequests"
+    | "subagents"
+    | "providerSessions"
+    | "providerThreads"
   >;
   readonly attachmentIds: ReadonlyArray<string>;
   readonly now: DateTime.Utc;
@@ -241,6 +248,29 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
       commandId: command.commandId,
       threadId: command.threadId,
       request: { type: "attachment.cleanup", attachmentIds },
+    });
+  }
+  // Last, because a thread's effects run in order and a live agent would write its chat back.
+  for (const original of projection.providerThreads) {
+    const nativeThreadId = original.nativeThreadRef?.nativeId;
+    if (
+      command.deleteOriginalFrom === undefined ||
+      original.driver !== command.deleteOriginalFrom ||
+      original.appThreadId !== command.threadId ||
+      original.ownerNodeId !== null ||
+      nativeThreadId == null
+    )
+      continue;
+    effects.push({
+      id: `effect:${command.commandId}:original-chat.delete:${original.id}`,
+      commandId: command.commandId,
+      threadId: command.threadId,
+      request: {
+        type: "original-chat.delete",
+        driver: original.driver,
+        providerInstanceId: original.providerInstanceId,
+        nativeThreadId,
+      },
     });
   }
   return { events, effects };

@@ -34,6 +34,7 @@ import {
   withCodexAppServerClient,
 } from "../CodexProvider.ts";
 import { makeCodexSkillsProbe } from "../CodexSkillsProbe.ts";
+import { deleteCodexThread } from "../codexThreadDeletion.ts";
 import { resolveCodexLaunchArgs } from "../codexLaunchArgs.ts";
 import { makeManagedServerProvider } from "@ntpo/provider-core/server/managedProvider";
 import * as ModelCatalog from "@ntpo/provider-core/server/ModelCatalog";
@@ -555,6 +556,32 @@ export const CodexDriver: ProviderDriver<
 
     // Redemption spends account credit; serialize by the auth.json directory, keep one idempotency key
     // until the outcome, and bound the wait so a hung app-server cannot hold the account lock.
+    const deleteOriginalChat = (threadId: string) =>
+      currentEnvironment.pipe(
+        Effect.flatMap((environment) =>
+          deleteCodexThread(
+            {
+              binaryPath: effectiveConfig.binaryPath,
+              homePath: executionHome(environment),
+              launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, environment),
+              cwd: process.cwd(),
+              environment,
+              extendEnv: false,
+            },
+            threadId,
+          ),
+        ),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.mapError(
+          (cause) =>
+            new ProviderDriverError({
+              driver: DRIVER_KIND,
+              instanceId,
+              detail: "Codex could not delete its copy of the chat.",
+              cause,
+            }),
+        ),
+      );
     // Auth overlays use effectiveHomePath; the continuation key would conflate them with shared homes.
     // It runs under the home a status check and a new session use for the same environment.
     const consumeResetCredit: NonNullable<ProviderInstance["consumeResetCredit"]> = () =>
@@ -639,6 +666,7 @@ export const CodexDriver: ProviderDriver<
       snapshot,
       snapshotForCwd,
       consumeResetCredit,
+      deleteOriginalChat,
       orchestrationAdapter,
       textGeneration,
     } satisfies ProviderInstance;

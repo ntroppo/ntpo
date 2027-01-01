@@ -2,6 +2,7 @@ export * from "./globalSkillsRpc.ts";
 export * from "./globalSkills.ts";
 export * from "./mcpServers.ts";
 export * from "./keepAwake.ts";
+export * from "./originalChatDeletion.ts";
 export { AuthAccessMutationError } from "./authAccessRpc.ts";
 export * from "./baseSchemas.ts";
 export * from "./assistantCitations.ts";

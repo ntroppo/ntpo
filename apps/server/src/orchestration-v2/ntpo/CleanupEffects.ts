@@ -5,6 +5,7 @@ import type { OrchestrationEffectV2 } from "../EffectOutbox.ts";
 import * as ResourceCleanupService from "../ResourceCleanupService.ts";
 import * as ThreadManagementService from "../ThreadManagementService.ts";
 import { OrchestrationEffectExecutionError } from "./EffectExecution.ts";
+import * as OriginalChatDeletion from "./OriginalChatDeletion.ts";
 
 /** A thread back in use since its settle or archive keeps its device sessions. */
 export const deviceReleaseApplies = (
@@ -18,6 +19,7 @@ export const deviceReleaseApplies = (
 export const makeCleanupEffects = Effect.gen(function* () {
   const resources = yield* ResourceCleanupService.ResourceCleanupService;
   const threads = yield* ThreadManagementService.ThreadManagementService;
+  const originals = yield* OriginalChatDeletion.OriginalChatDeletion;
   const run = (effect: OrchestrationEffectV2) => {
     switch (effect.request.type) {
       case "scheduled-tasks.cleanup":
@@ -38,15 +40,17 @@ export const makeCleanupEffects = Effect.gen(function* () {
         return Effect.die(new Error(`Not a cleanup effect: ${effect.request.type}`));
     }
   };
-  return (effect: OrchestrationEffectV2) =>
-    run(effect).pipe(
-      Effect.mapError(
-        (cause) =>
-          new OrchestrationEffectExecutionError({
-            effectId: effect.id,
-            effectType: effect.request.type,
-            cause,
-          }),
-      ),
-    );
+  return (effect: OrchestrationEffectV2) => {
+    const failed = (cause: unknown) =>
+      new OrchestrationEffectExecutionError({
+        effectId: effect.id,
+        effectType: effect.request.type,
+        cause,
+      });
+    return effect.request.type === "original-chat.delete"
+      ? originals
+          .remove({ ...effect.request, threadId: effect.threadId })
+          .pipe(Effect.mapError(failed))
+      : run(effect).pipe(Effect.mapError(failed));
+  };
 });

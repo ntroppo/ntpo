@@ -51,7 +51,13 @@ export function useBuiltInSkills(query: string): ReadonlyArray<BuiltInSkill> {
   return skills.filter(({ label, description }) => matchesSkillSearch(query, label, description));
 }
 
-export function BuiltInSkillSetting(props: BuiltInSkill) {
+export function BuiltInSkillSettings({ query = "" }: { readonly query?: string }) {
+  return useBuiltInSkills(query).map((skill) => (
+    <BuiltInSkillSetting key={skill.name} {...skill} />
+  ));
+}
+
+function BuiltInSkillSetting(props: BuiltInSkill) {
   const gt = useGT();
   const localizedSetting = useTranslatedSearchableSetting();
   const { scope, connectedEnvironments, targets } = useSettingsScope();

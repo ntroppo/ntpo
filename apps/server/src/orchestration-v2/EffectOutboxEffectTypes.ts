@@ -12,6 +12,7 @@ export const REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS = [
   "terminal.cleanup",
   "preview.cleanup",
   "device.release",
+  "original-chat.delete",
   "attachment.cleanup",
   "thread-title.generate",
   "delegated-tasks.stop",
