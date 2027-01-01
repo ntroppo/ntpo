@@ -77,7 +77,7 @@
   "devDependencies": {
     "@effect/graphql-generator": "catalog:",
     "@effect/vitest": "catalog:",
-    "@modelcontextprotocol/sdk": "1.29.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@ntpo/contracts": "workspace:*",
     "@ntpo/provider-testing": "workspace:*",
     "@ntpo/shared": "workspace:*",
