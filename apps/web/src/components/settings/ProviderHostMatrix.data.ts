@@ -1,3 +1,4 @@
+import { msg } from "gt-react";
 import {
   squashAtomCommandFailure,
   type AtomCommandResult,
@@ -11,7 +12,7 @@ import { readProviderHostMatrix } from "./ProviderHostMatrix.commands";
 export function providerHostCommandError(result: AtomCommandResult<unknown, unknown>) {
   if (result._tag === "Success") return null;
   const failure = squashAtomCommandFailure(result);
-  return failure instanceof Error ? failure.message : "The request failed. Try again.";
+  return failure instanceof Error ? failure.message : msg("The request failed. Try again.");
 }
 
 export function useProviderHostMatrix(environmentId: EnvironmentId) {

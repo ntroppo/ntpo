@@ -1,5 +1,6 @@
 import type { EnvironmentId, SecretProviderConfig, SecretProviderId } from "@ntpo/contracts";
 import * as Result from "effect/Result";
+import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
@@ -35,6 +36,8 @@ export function SecretProviderDialog({
   readonly existingIds: ReadonlySet<string>;
   readonly existing?: { readonly id: SecretProviderId; readonly config: SecretProviderConfig };
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const [draft, setDraft] = useState<SecretProviderDraft>(
     existing ? draftFromSecretProvider(existing.config) : { name: "", account: "" },
@@ -68,11 +71,15 @@ export function SecretProviderDialog({
       <DialogPopup className="max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {existing ? `Edit ${existing.config.label}` : "Add a 1Password provider"}
+            {existing
+              ? gt("Edit {name}", { name: existing.config.label })
+              : gt("Add a 1Password provider")}
           </DialogTitle>
           <DialogDescription>
-            Provider variables on {environmentLabel} can read values from it by name. Values are
-            read with the op CLI on that server when a provider starts.
+            {gt(
+              "Provider variables on {environment} can read values from it by name. Values are read with the op CLI on that server when a provider starts.",
+              { environment: environmentLabel },
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -85,10 +92,10 @@ export function SecretProviderDialog({
             }}
           >
             <div className="grid gap-1.5">
-              <Label htmlFor="secret-provider-name">Name</Label>
+              <Label htmlFor="secret-provider-name">{gt("Name")}</Label>
               <Input
                 id="secret-provider-name"
-                placeholder="Personal"
+                placeholder={gt("Personal")}
                 value={draft.name}
                 onChange={(event) => update({ name: event.target.value })}
                 maxLength={64}
@@ -104,13 +111,13 @@ export function SecretProviderDialog({
                   role="alert"
                   className="text-xs text-destructive"
                 >
-                  {nameError}
+                  {m(nameError)}
                 </p>
               ) : null}
             </div>
             {!existing ? (
               <div className="grid gap-1.5">
-                <Label htmlFor="secret-provider-id">Provider ID (optional)</Label>
+                <Label htmlFor="secret-provider-id">{gt("Provider ID (optional)")}</Label>
                 <Input
                   id="secret-provider-id"
                   value={draft.id ?? ""}
@@ -121,17 +128,18 @@ export function SecretProviderDialog({
                 />
                 {idError !== undefined ? (
                   <p id="secret-provider-id-error" role="alert">
-                    {idError}
+                    {m(idError)}
                   </p>
                 ) : null}
                 <p className="text-xs text-muted-foreground">
-                  Leave blank to derive it from the name. To restore references, enter their
-                  original provider ID.
+                  {gt(
+                    "Leave blank to derive it from the name. To restore references, enter their original provider ID.",
+                  )}
                 </p>
               </div>
             ) : null}
             <div className="grid gap-1.5">
-              <Label htmlFor="secret-provider-account">Account</Label>
+              <Label htmlFor="secret-provider-account">{gt("Account")}</Label>
               <Input
                 id="secret-provider-account"
                 placeholder="my.1password.com"
@@ -150,26 +158,27 @@ export function SecretProviderDialog({
                   role="alert"
                   className="text-xs text-destructive"
                 >
-                  {accountError}
+                  {m(accountError)}
                 </p>
               ) : null}
               <p className="text-xs text-muted-foreground">
-                The account shorthand, sign-in address without https://, or ID that op account list
-                shows.
+                {gt(
+                  "The account shorthand, sign-in address without https://, or ID that op account list shows.",
+                )}
               </p>
             </div>
           </form>
         </DialogPanel>
         <DialogFooter variant="bare">
           <Button variant="outline" onClick={onClose}>
-            Cancel
+            {gt("Cancel")}
           </Button>
           <Button
             type="submit"
             form="secret-provider-form"
             disabled={submitted && Result.isFailure(result)}
           >
-            {existing ? "Save changes" : "Add provider"}
+            {existing ? gt("Save changes") : gt("Add provider")}
           </Button>
         </DialogFooter>
       </DialogPopup>

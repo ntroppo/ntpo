@@ -10,6 +10,7 @@ import {
 } from "@ntpo/contracts";
 import { squashAtomCommandFailure } from "@ntpo/client-runtime/state/runtime";
 import * as Option from "effect/Option";
+import { useGT } from "gt-react";
 import { useState } from "react";
 import { authEnvironment } from "../../state/auth";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -35,6 +36,7 @@ function OneTimePairingCode(props: {
   endpointUrl: string | null;
   onDismiss: () => void;
 }) {
+  const gt = useGT();
   const [copyError, setCopyError] = useState(false);
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: "pairing code",
@@ -46,11 +48,11 @@ function OneTimePairingCode(props: {
       : (resolveHostedPairingUrl(props.endpointUrl, props.credential) ??
         resolveDesktopPairingUrl(props.endpointUrl, props.credential));
   const value = url ?? props.credential;
-  const label = url === null ? "Pairing code" : "Pairing link";
+  const label = url === null ? gt("Pairing code") : gt("Pairing link");
   return (
     <SettingsRow
       title={label}
-      description="Copy this now. It will not be shown again after you dismiss it."
+      description={gt("Copy this now. It will not be shown again after you dismiss it.")}
     >
       <div className="flex flex-col gap-2 pb-2">
         <Textarea
@@ -62,7 +64,7 @@ function OneTimePairingCode(props: {
         />
         {copyError ? (
           <p role="alert" className="text-xs text-destructive">
-            Could not copy. Select the text and copy it manually.
+            {gt("Could not copy. Select the text and copy it manually.")}
           </p>
         ) : null}
         <div className="flex gap-2">
@@ -74,10 +76,10 @@ function OneTimePairingCode(props: {
               copyToClipboard(value, undefined);
             }}
           >
-            {isCopied ? "Copied" : url === null ? "Copy code" : "Copy link"}
+            {isCopied ? gt("Copied") : url === null ? gt("Copy code") : gt("Copy link")}
           </Button>
           <Button size="xs" variant="outline" onClick={props.onDismiss}>
-            Done
+            {gt("Done")}
           </Button>
         </div>
       </div>
@@ -95,6 +97,7 @@ export function SavedEnvironmentAccessView(props: {
   isPending: boolean;
   onBusyChange?: (delta: 1 | -1) => void;
 }) {
+  const gt = useGT();
   const { environmentId, snapshot } = props;
   const createAllowed = useAtomValue(authEnvironment.createPairing.permissionAtom(environmentId));
   const revokePairingAllowed = useAtomValue(
@@ -155,10 +158,12 @@ export function SavedEnvironmentAccessView(props: {
         const result = await revokePairing({ environmentId, input: { id } });
         if (result._tag === "Failure") {
           const cause = squashAtomCommandFailure(result);
-          setError(cause instanceof Error ? cause.message : "Could not revoke the pairing link.");
-        } else if (!result.value.revoked) setError("That pairing link is no longer available.");
+          setError(
+            cause instanceof Error ? cause.message : gt("Could not revoke the pairing link."),
+          );
+        } else if (!result.value.revoked) setError(gt("That pairing link is no longer available."));
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "Could not revoke the pairing link.");
+        setError(cause instanceof Error ? cause.message : gt("Could not revoke the pairing link."));
       }
     })().finally(() => {
       setRevokingPairingId(null);
@@ -174,10 +179,10 @@ export function SavedEnvironmentAccessView(props: {
         const result = await revokeClient({ environmentId, input: { sessionId } });
         if (result._tag === "Failure") {
           const cause = squashAtomCommandFailure(result);
-          setError(cause instanceof Error ? cause.message : "Could not revoke the client.");
-        } else if (!result.value.revoked) setError("That client is no longer available.");
+          setError(cause instanceof Error ? cause.message : gt("Could not revoke the client."));
+        } else if (!result.value.revoked) setError(gt("That client is no longer available."));
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "Could not revoke the client.");
+        setError(cause instanceof Error ? cause.message : gt("Could not revoke the client."));
       }
     })().finally(() => {
       setRevokingClientId(null);
@@ -188,7 +193,7 @@ export function SavedEnvironmentAccessView(props: {
     <>
       <SettingsRow
         title={props.label}
-        description="Access is shown for this environment."
+        description={gt("Access is shown for this environment.")}
         control={
           createAllowed && delegatableScopes.length > 0 && oneTimeCode === null ? (
             <AuthorizedClientsHeaderAction
@@ -213,16 +218,16 @@ export function SavedEnvironmentAccessView(props: {
           onDismiss={() => setOneTimeCode(null)}
         />
       ) : null}
-      {error ? <SettingsRow title="Could not update access" description={error} /> : null}
+      {error ? <SettingsRow title={gt("Could not update access")} description={error} /> : null}
       {!props.canRead ? (
         <SettingsRow
-          title="Access details unavailable"
-          description="This connection does not have permission to view service access."
+          title={gt("Access details unavailable")}
+          description={gt("This connection does not have permission to view service access.")}
         />
       ) : props.error ? (
-        <SettingsRow title="Could not read service access" description={props.error} />
+        <SettingsRow title={gt("Could not read service access")} description={props.error} />
       ) : !snapshot ? (
-        <SettingsRow title="Loading service access…" />
+        <SettingsRow title={gt("Loading service access…")} />
       ) : null}
       {snapshot ? (
         <PairingClientsList

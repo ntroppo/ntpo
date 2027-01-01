@@ -19,13 +19,13 @@ export function NtpoBotSettings() {
     environments.find((entry) => entry.environmentId === id)?.label ?? id;
   const valueLabel =
     resolution.state === "unknown"
-      ? "Loading…"
+      ? gt("Loading…")
       : claim === null
-        ? "Not chosen yet"
+        ? gt("Not chosen yet")
         : resolution.state === "claimed" && !resolution.homeKnown
-          ? `Not connected (${claim.environmentId.slice(0, 8)})`
+          ? gt("Not connected ({id})", { id: claim.environmentId.slice(0, 8) })
           : resolution.state === "claimed" && !resolution.homeConnected
-            ? `Waiting for ${label(claim.environmentId)}`
+            ? gt("Waiting for {environment}", { environment: label(claim.environmentId) })
             : label(claim.environmentId);
   return (
     <SettingsSection id="ntpo-bot" title="ntpo bot">

@@ -1,4 +1,4 @@
-import { useGT, useLocale } from "gt-react";
+import { msg, useGT, useLocale, useMessages } from "gt-react";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   AuthMemoryWriteScope,
@@ -41,6 +41,7 @@ import { randomUUID } from "../../lib/utils";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { MemoryScopeSettings, type MemoryScopeSelection } from "./MemoryScopeSettings";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { useMemoryStatusLabel } from "./useMemoryStatusLabel";
 import { Button } from "../ui/button";
 import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from "../ui/select";
 
@@ -84,6 +85,8 @@ export function MemoryImportSettings({
   memorySpaceId: MemorySpaceId;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  const statusLabel = useMemoryStatusLabel();
   const locale = useLocale();
   const registry = useContext(RegistryContext);
   const canImport = useAtomValue(memoryEnvironment.importProvider.permissionAtom(environmentId));
@@ -142,8 +145,8 @@ export function MemoryImportSettings({
       } catch (error) {
         if (mounted.current && token === generation.current)
           setError(
-            memoryImportRequestFailureMessage(error, source) ??
-              "Import request failed. Check the result before previewing again.",
+            memoryImportRequestFailureMessage(error, source, gt) ??
+              gt("Import request failed. Check the result before previewing again."),
           );
       }
       if (mounted.current && token === generation.current) {
@@ -186,7 +189,7 @@ export function MemoryImportSettings({
           }
         })
         .catch(() => {
-          if (mounted.current) setError("Could not clear saved import recovery.");
+          if (mounted.current) setError(msg("Could not clear saved import recovery."));
         });
     }
     return () => {
@@ -351,7 +354,7 @@ export function MemoryImportSettings({
                   }, "codex")
                 }
               >
-                Check for updates
+                {gt("Check for updates")}
               </Button>
             ) : null}
             {sources.map((source, index) => (
@@ -373,21 +376,21 @@ export function MemoryImportSettings({
                 }
               >
                 {source.format === "aside"
-                  ? `Preview ${source.label}`
-                  : `Preview profile ${index + 1}`}
+                  ? gt("Preview {name}", { name: source.label })
+                  : gt("Preview profile {number}", { number: index + 1 })}
               </Button>
             ))}
           </div>
-          {updateMessage ? <p role="status">{updateMessage}</p> : null}
+          {updateMessage ? <p role="status">{statusLabel(updateMessage)}</p> : null}
           {!updateMessage && progress?.phase === "discovered" && sources.length === 0 ? (
             <p className="text-xs leading-normal text-muted-foreground/80">
               {format
-                ? memoryImportIssueReason("source_missing", "request", format)
-                : "No supported profiles found on this device."}
+                ? memoryImportIssueReason("source_missing", "request", format, gt)
+                : gt("No supported profiles found on this device.")}
             </p>
           ) : null}
           {items.length > 0 ? (
-            <div role="group" aria-label="Choose memories to import">
+            <div role="group" aria-label={gt("Choose memories to import")}>
               {items.map((item, index) => (
                 <Fragment key={item.sourceItemKey}>
                   <label className="block space-x-2">
@@ -414,25 +417,25 @@ export function MemoryImportSettings({
                       {item.title ??
                         (format === "aside" || item.change
                           ? item.sourceItemKey
-                          : `Memory ${index + 1}`)}
-                      {item.change ? ` · ${item.change}` : ""}
+                          : gt("Memory {number}", { number: index + 1 }))}
+                      {item.change ? ` · ${statusLabel(item.change)}` : ""}
                       {!importScopeMatches(item, scope?.scope)
-                        ? " · Select the original destination scope to update"
+                        ? ` · ${gt("Select the original destination scope to update")}`
                         : ""}
                       {item.issue !== undefined
-                        ? ` · ${memoryImportIssueReason(item.issue, "item")}`
+                        ? ` · ${memoryImportIssueReason(item.issue, "item", undefined, gt)}`
                         : ""}
                       {item.tooLargeForTurnStart
-                        ? " · Stored, but too large to add to new turns automatically"
+                        ? ` · ${gt("Stored, but too large to add to new turns automatically")}`
                         : ""}
                     </span>
                   </label>
                   {item.change === "Changed in both" && canCheck && canImport ? (
                     <>
                       <p>
-                        Selecting this and applying it can create a conflict; ntpo may resolve it
-                        automatically using a model. Comparing versions does not choose which
-                        version to keep.
+                        {gt(
+                          "Selecting this and applying it can create a conflict; ntpo may resolve it automatically using a model. Comparing versions does not choose which version to keep.",
+                        )}
                       </p>
                       <Button
                         size="sm"
@@ -450,18 +453,18 @@ export function MemoryImportSettings({
                           })
                         }
                       >
-                        Compare versions
+                        {gt("Compare versions")}
                       </Button>
                       {comparison?.item === item ? (
                         <dl className="grid gap-2 sm:grid-cols-2">
                           <div>
-                            <dt>Saved in ntpo</dt>
+                            <dt>{gt("Saved in ntpo")}</dt>
                             <dd className="whitespace-pre-wrap break-words">
                               {comparison.savedText}
                             </dd>
                           </div>
                           <div>
-                            <dt>Codex source</dt>
+                            <dt>{gt("Codex source")}</dt>
                             <dd className="whitespace-pre-wrap break-words">
                               {comparison.sourceText}
                             </dd>
@@ -475,7 +478,7 @@ export function MemoryImportSettings({
             </div>
           ) : !updateMessage && progress?.phase === "selecting" ? (
             <p className="text-xs leading-normal text-muted-foreground/80">
-              No importable memories found in this profile.
+              {gt("No importable memories found in this profile.")}
             </p>
           ) : null}
           <div className="flex flex-wrap gap-2">
@@ -502,7 +505,7 @@ export function MemoryImportSettings({
                       })),
                   );
                 } catch {
-                  setError("Preview again before confirming your selection.");
+                  setError(msg("Preview again before confirming your selection."));
                 }
               }}
             >
@@ -510,10 +513,12 @@ export function MemoryImportSettings({
             </Button>
           </div>
           {progress?.phase === "previewed" ? (
-            <div className="space-y-3" role="group" aria-label="Confirm import">
+            <div className="space-y-3" role="group" aria-label={gt("Confirm import")}>
               <p className="text-xs leading-normal text-muted-foreground/80">
-                Import {selected.length} selected memories into the chosen scope on this device?
-                Chunks of up to 32 run in sequence.
+                {gt(
+                  "Import {count} selected memories into the chosen scope on this device? Chunks of up to 32 run in sequence.",
+                  { count: selected.length },
+                )}
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -521,7 +526,7 @@ export function MemoryImportSettings({
                   disabled={!canImport || busy || !canSafelyImport()}
                   onClick={() => void run(() => workflow!.apply())}
                 >
-                  Apply import
+                  {gt("Apply import")}
                 </Button>
                 <Button
                   size="sm"
@@ -536,7 +541,7 @@ export function MemoryImportSettings({
                     setSelected([]);
                   }}
                 >
-                  Cancel selection
+                  {gt("Cancel selection")}
                 </Button>
               </div>
             </div>
@@ -559,7 +564,7 @@ export function MemoryImportSettings({
                 disabled={!canImport || busy || !canSafelyImport()}
                 onClick={() => void run(() => workflow!.retry())}
               >
-                Retry saving import
+                {gt("Retry saving import")}
               </Button>
             ) : null}
             <Button
@@ -575,16 +580,16 @@ export function MemoryImportSettings({
       </SettingsRow>
       {!canSafelyImport() ? (
         <SettingsRow
-          title="Import unavailable"
-          description={<span role="alert">{unsafeImportBrowserMessage()}</span>}
+          title={gt("Import unavailable")}
+          description={<span role="alert">{m(unsafeImportBrowserMessage())}</span>}
         />
       ) : null}
       {!workflow ? (
         <SettingsRow
-          title="Browser storage unavailable"
+          title={gt("Browser storage unavailable")}
           description={
             <span role="alert">
-              Browser storage is unavailable. Imports require saved recovery information.
+              {gt("Browser storage is unavailable. Imports require saved recovery information.")}
             </span>
           }
         />
@@ -600,11 +605,13 @@ export function MemoryImportSettings({
           title={gt("Import progress")}
           description={
             <span role="status">
-              {busy ? "Import request in progress. " : ""}
+              {busy ? `${gt("Import request in progress.")} ` : ""}
               {progress.message && translateImportProgress(progress.message, gt)}
-              {progress.stopped ? " Future chunks stopped. Already sent work can finish." : ""}{" "}
+              {progress.stopped
+                ? ` ${gt("Future chunks stopped. Already sent work can finish.")}`
+                : ""}{" "}
               {progress.phase === "applying" || progress.receipt
-                ? `${progress.settledChunks} chunks completed.`
+                ? gt("{count} chunks completed.", { count: progress.settledChunks })
                 : null}
             </span>
           }
@@ -612,24 +619,24 @@ export function MemoryImportSettings({
       ) : null}
       {progress?.receipt ? (
         <SettingsRow
-          title="Import result"
+          title={gt("Import result")}
           description={
             <>
               {progress.receipt.state === "partial"
-                ? "Partial import; some memories may have been applied."
-                : "Import results received across all chunks."}{" "}
-              {memoryImportResultLines(progress.totals)
+                ? gt("Partial import; some memories may have been applied.")
+                : gt("Import results received across all chunks.")}{" "}
+              {memoryImportResultLines(progress.totals, gt)
                 .map((line) => `${line}. `)
                 .join("")}
-              Acceptance does not mean content is available on every device.
+              {gt("Acceptance does not mean content is available on every device.")}
             </>
           }
         />
       ) : null}
       {error ? (
         <SettingsRow
-          title="Import needs attention"
-          description={<span role="alert">{error}</span>}
+          title={gt("Import needs attention")}
+          description={<span role="alert">{m(error)}</span>}
         />
       ) : null}
     </SettingsSection>

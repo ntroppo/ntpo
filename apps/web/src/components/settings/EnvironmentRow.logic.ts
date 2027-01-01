@@ -1,3 +1,4 @@
+import { englishFleetText, type FleetText } from "@ntpo/client-runtime/state/fleet-text";
 import {
   type ConnectionTarget,
   connectionRouteId,
@@ -30,10 +31,16 @@ export function isNtpoConnectUnavailable(entry: ConnectionCatalogEntry): boolean
   );
 }
 
-export function savedConnectionRouteLabel(route: ConnectionRoute): string {
+const comingSoonLabel = (gt: FleetText) =>
+  `${NTPO_CONNECT_COMING_SOON.title} · ${gt(NTPO_CONNECT_COMING_SOON.status)}`;
+
+export function savedConnectionRouteLabel(
+  route: ConnectionRoute,
+  gt: FleetText = englishFleetText,
+): string {
   return isNtpoConnectUnavailable({ ...route, enabled: true })
-    ? `${NTPO_CONNECT_COMING_SOON.title} · ${NTPO_CONNECT_COMING_SOON.status}`
-    : connectionRouteLabel(route);
+    ? comingSoonLabel(gt)
+    : connectionRouteLabel(route, gt);
 }
 
 export function formatDesktopSshTarget(target: DesktopSshEnvironmentTarget): string {
@@ -44,11 +51,11 @@ export function formatDesktopSshTarget(target: DesktopSshEnvironmentTarget): str
 export function environmentTransportLabel(
   environment: EnvironmentPresentation,
   activeTarget: ConnectionTarget | null = null,
+  gt: FleetText = englishFleetText,
 ): string {
   const { entry } = environment;
-  if (entry.target._tag === "PrimaryConnectionTarget") return "This machine";
-  if (isNtpoConnectUnavailable(entry))
-    return `${NTPO_CONNECT_COMING_SOON.title} · ${NTPO_CONNECT_COMING_SOON.status}`;
+  if (entry.target._tag === "PrimaryConnectionTarget") return gt("This machine");
+  if (isNtpoConnectUnavailable(entry)) return comingSoonLabel(gt);
   const routes = isNtpoConnectEnabled() ? connectionRoutes(entry) : usableRoutes(entry);
   if (
     routes.length > 1 ||
@@ -61,17 +68,17 @@ export function environmentTransportLabel(
             (route) => connectionRouteId(route.target) === connectionRouteId(activeTarget),
           );
     return active === undefined
-      ? connectionRouteLabel(routes[0]!)
+      ? connectionRouteLabel(routes[0]!, gt)
       : connectionRouteKind(active) === "hub-proxy"
-        ? connectionRouteLabel(active)
-        : `via ${connectionRouteLabel(active)}`;
+        ? connectionRouteLabel(active, gt)
+        : gt("via {route}", { route: connectionRouteLabel(active, gt) });
   }
   if (environment.relayManaged && isNtpoConnectEnabled()) return "ntpo Connect";
 
   if (entry.target._tag === "HubProxyConnectionTarget" && routes[0] !== undefined)
-    return connectionRouteLabel(routes[0]);
+    return connectionRouteLabel(routes[0], gt);
   if (isDesktopLocalConnectionTarget(entry.target))
-    return isWslConnectionTarget(entry.target) ? "WSL" : "Local device";
+    return isWslConnectionTarget(entry.target) ? "WSL" : gt("Local device");
   if (
     entry.target._tag === "SshConnectionTarget" &&
     Option.isSome(entry.profile) &&
@@ -81,5 +88,5 @@ export function environmentTransportLabel(
       ? `SSH ${formatDesktopSshTarget(entry.profile.value.target)}`
       : "Pen";
   }
-  return environment.displayUrl ?? "Remote link";
+  return environment.displayUrl ?? gt("Remote link");
 }

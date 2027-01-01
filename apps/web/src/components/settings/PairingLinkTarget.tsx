@@ -1,3 +1,4 @@
+import { useGT, useLocale } from "gt-react";
 import type { EnvironmentId } from "@ntpo/contracts";
 import { useEnvironments } from "~/state/environments";
 
@@ -10,10 +11,12 @@ export function PairingLinkTarget({
 }: {
   readonly environmentId: EnvironmentId | null;
 }) {
+  const gt = useGT();
+  const locale = useLocale();
   const { environments } = useEnvironments();
   const label =
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
-    "this backend";
+    gt("this backend");
   const others = environments
     .filter(
       (environment) => environment.entry.enabled && environment.environmentId !== environmentId,
@@ -21,15 +24,22 @@ export function PairingLinkTarget({
     .map((environment) => environment.label);
   // Names are unbounded: at most three, and the text scrolls inside a bounded height, so the
   // dialog's header never pushes its buttons off a phone screen.
-  const list = new Intl.ListFormat("en").format(
-    others.length > 3 ? [...others.slice(0, 3), `${others.length - 3} more`] : others,
+  const list = new Intl.ListFormat(locale).format(
+    others.length > 3
+      ? [...others.slice(0, 3), gt("{count} more", { count: others.length - 3 })]
+      : others,
   );
   return (
     <span className="block max-h-[25dvh] overflow-y-auto wrap-anywhere">
-      Generate a one-time link that another device can use to pair with {label} as an authorized
-      client.
+      {gt(
+        "Generate a one-time link that another device can use to pair with {environment} as an authorized client.",
+        { environment: label },
+      )}
       {others.length > 0
-        ? ` This app also shows ${list}, which this link does not pair with. A link for ${others.length === 1 ? "it" : "one of those"} is created on the machine that runs it; see Manage or revoke access in the Remote access guide.`
+        ? ` ${gt(
+            "This app also shows {environments}, which this link does not pair with. {count, plural, one {A link for it} other {A link for one of those}} is created on the machine that runs it; see Manage or revoke access in the Remote access guide.",
+            { environments: list, count: others.length },
+          )}`
         : null}
     </span>
   );

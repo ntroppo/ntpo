@@ -144,6 +144,7 @@ export function ScheduledTasksSettings(target: {
   readonly taskId?: ScheduledTaskId | undefined;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { scope, environments, connectedEnvironments, environment } = useSettingsScope();
   const [editor, setEditor] = useState<{
     environmentId: EnvironmentId;
@@ -227,7 +228,7 @@ export function ScheduledTasksSettings(target: {
       >
         {scope.kind === "unavailable" ? (
           <SettingsSection title={gt("Unavailable selection")}>
-            <SettingsRow title={scope.message} />
+            <SettingsRow title={m(scope.message)} />
           </SettingsSection>
         ) : environments.length === 0 ? (
           <Empty>

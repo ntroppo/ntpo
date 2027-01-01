@@ -174,7 +174,9 @@ function DeviceIntegrationControls({
       toastManager.add({
         type: "error",
         title: gt("Device settings not saved on all environments"),
-        description: `Could not update ${failed.map((environment) => environment.label).join(", ")}.`,
+        description: gt("Could not update {environments}.", {
+          environments: failed.map((environment) => environment.label).join(", "),
+        }),
       });
     }
   };
@@ -279,7 +281,15 @@ function DeviceIntegrationControls({
             {...localizedSetting("device-platform-support")}
             description={
               connectedEnvironments.length > 1
-                ? `Status for ${connectedEnvironments.find((environment) => environment.environmentId === environmentId)?.label}. Select an environment to inspect its simulator support.`
+                ? gt(
+                    "Status for {environment}. Select an environment to inspect its simulator support.",
+                    {
+                      environment:
+                        connectedEnvironments.find(
+                          (environment) => environment.environmentId === environmentId,
+                        )?.label ?? "",
+                    },
+                  )
                 : undefined
             }
             status={

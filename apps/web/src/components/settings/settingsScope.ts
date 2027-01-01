@@ -1,3 +1,4 @@
+import { msg } from "gt-react";
 import type { EnvironmentId } from "@ntpo/contracts";
 
 import type {
@@ -68,24 +69,24 @@ export function resolveSettingsScope(
   ): ResolvedSettingsScope => ({
     kind: "unavailable",
     reason,
-    label: "Unavailable selection",
+    label: msg("Unavailable selection"),
     message,
     members: [],
     environmentIds: [],
   });
 
   if (search.checkout && !search.project) {
-    return unavailable("project-required", "Select a project to choose one of its checkouts.");
+    return unavailable("project-required", msg("Select a project to choose one of its checkouts."));
   }
 
   const environment = environments.find((candidate) => candidate.environmentId === search.machine);
   if (search.machine && !environment) {
-    return unavailable("environment-missing", "This environment is no longer available.");
+    return unavailable("environment-missing", msg("This environment is no longer available."));
   }
 
   if (search.project) {
     const group = groups.find((candidate) => candidate.projectKey === search.project);
-    if (!group) return unavailable("project-missing", "This project is no longer available.");
+    if (!group) return unavailable("project-missing", msg("This project is no longer available."));
     const members = group.memberProjects.filter(
       (member) =>
         (search.machine === undefined || member.environmentId === search.machine) &&
@@ -95,8 +96,8 @@ export function resolveSettingsScope(
       return unavailable(
         "checkout-missing",
         search.checkout
-          ? "This checkout is no longer available in the selected project and environment."
-          : "This project has no checkout on this environment.",
+          ? msg("This checkout is no longer available in the selected project and environment.")
+          : msg("This project has no checkout on this environment."),
       );
     }
     if (search.checkout) {
@@ -107,7 +108,7 @@ export function resolveSettingsScope(
       if (!checkoutEnvironment) {
         return unavailable(
           "environment-missing",
-          "This checkout's environment is no longer available.",
+          msg("This checkout's environment is no longer available."),
         );
       }
       const sharesEnvironment = group.memberProjects.some(

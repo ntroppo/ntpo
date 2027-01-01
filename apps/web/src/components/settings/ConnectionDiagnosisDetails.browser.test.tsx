@@ -33,6 +33,7 @@ const diagnosis: ConnectionDiagnosis = {
   steps: [],
   facts: [],
   moreInfoUrl: null,
+  diagnosticsText: "",
 };
 const summary = (retryAt: number) => (
   <ConnectionDiagnosisSummary diagnosis={diagnosis} retryAt={retryAt} attempt={1} />

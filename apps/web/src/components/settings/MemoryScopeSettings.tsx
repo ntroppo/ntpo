@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   MemoryOperationId,
@@ -35,6 +35,7 @@ export function MemoryScopeSettings({
   onChange: (selection: MemoryScopeSelection | null) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const registry = useContext(RegistryContext);
   const projects = useProjects().filter((p) => p.environmentId === environmentId);
   const [kind, setKind] = useState<MemoryScope["kind"] | null>(null);
@@ -85,7 +86,7 @@ export function MemoryScopeSettings({
       }).then((result) => {
         if (token !== generation.current) return;
         if (result._tag === "Success") setBinding(result.value);
-        else setMessage("Could not load project binding. Reload before changing it.");
+        else setMessage(msg("Could not load project binding. Reload before changing it."));
       });
     return () => {
       generation.current++;
@@ -129,7 +130,7 @@ export function MemoryScopeSettings({
     } catch {
       if (token === generation.current) {
         setBusy(false);
-        setMessage("Could not stop import selection. Binding was not changed.");
+        setMessage(msg("Could not stop import selection. Binding was not changed."));
       }
       return;
     }
@@ -152,10 +153,10 @@ export function MemoryScopeSettings({
     setConfirm(null);
     if (result._tag === "Success") {
       setBinding(result.value.binding);
-      setMessage("Project binding updated.");
+      setMessage(msg("Project binding updated."));
     } else {
       setBinding(null);
-      setMessage("Project binding changed or the request failed. Reload before trying again.");
+      setMessage(msg("Project binding changed or the request failed. Reload before trying again."));
     }
   }
   return (
@@ -190,15 +191,17 @@ export function MemoryScopeSettings({
             value={projectId}
             disabled={disabled || busy}
             onChange={setProjectId}
-            label="Memory project"
+            label={gt("Memory project")}
+            chooseLabel={gt("Choose memory project")}
+            searchLabel={gt("Search memory project")}
           />
           {binding ? (
             <p className="text-xs leading-normal text-muted-foreground/80">
               {binding.projectKey?.kind === "explicit"
-                ? "Dedicated shared project"
+                ? gt("Dedicated shared project")
                 : binding.projectKey
-                  ? "Uses repository identity"
-                  : "No repository identity available"}
+                  ? gt("Uses repository identity")
+                  : gt("No repository identity available")}
             </p>
           ) : null}
           {bindingControls ? (
@@ -214,8 +217,8 @@ export function MemoryScopeSettings({
                 }
               >
                 {binding?.projectKey?.kind === "explicit"
-                  ? "Use repository identity"
-                  : "Create dedicated shared project"}
+                  ? gt("Use repository identity")
+                  : gt("Create dedicated shared project")}
               </Button>
               <Button
                 size="sm"
@@ -223,22 +226,23 @@ export function MemoryScopeSettings({
                 disabled={disabled || busy}
                 onClick={() => setReload((v) => v + 1)}
               >
-                Reload binding
+                {gt("Reload binding")}
               </Button>
             </div>
           ) : null}
           {confirm ? (
-            <div className="space-y-3" role="group" aria-label="Confirm project binding">
+            <div className="space-y-3" role="group" aria-label={gt("Confirm project binding")}>
               <p className="text-xs leading-normal text-muted-foreground/80">
-                Change the project identity used for future memories? Existing memories keep their
-                scope.
+                {gt(
+                  "Change the project identity used for future memories? Existing memories keep their scope.",
+                )}
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" disabled={disabled || busy} onClick={() => void save()}>
-                  Confirm binding change
+                  {gt("Confirm binding change")}
                 </Button>
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm(null)}>
-                  Cancel
+                  {gt("Cancel")}
                 </Button>
               </div>
             </div>
@@ -251,12 +255,14 @@ export function MemoryScopeSettings({
           value={threadId}
           disabled={disabled || busy}
           onChange={setThreadId}
-          label="Memory thread"
+          label={gt("Memory thread")}
+          chooseLabel={gt("Choose memory thread")}
+          searchLabel={gt("Search memory thread")}
         />
       ) : null}
       {message ? (
         <p className="text-xs leading-normal text-muted-foreground/80" role="status">
-          {message}
+          {m(message)}
         </p>
       ) : null}
     </div>

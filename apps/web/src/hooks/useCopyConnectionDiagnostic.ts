@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { connectionRoutes, formatConnectionDiagnostic } from "@ntpo/client-runtime/connection";
 import * as Option from "effect/Option";
 
@@ -10,14 +11,15 @@ import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useStableCallback } from "./useStableCallback";
 
 export function useCopyConnectionDiagnostic(environment: EnvironmentPresentation | null) {
+  const gt = useGT();
   const { copyToClipboard } = useCopyToClipboard({
     target: "connection diagnostic",
-    onCopy: () => toastManager.add({ type: "success", title: "Diagnostic copied" }),
+    onCopy: () => toastManager.add({ type: "success", title: gt("Diagnostic copied") }),
     onError: (error) =>
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not copy diagnostic",
+          title: gt("Could not copy diagnostic"),
           description: error.message,
         }),
       ),

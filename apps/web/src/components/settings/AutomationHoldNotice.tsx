@@ -4,6 +4,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@ntpo/client-runtime/state/runtime";
+import { useGT } from "gt-react";
 import { useState } from "react";
 
 import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
@@ -46,6 +47,7 @@ function AutomationHoldNotice({
   readonly environmentId: EnvironmentId;
   readonly label: string;
 }) {
+  const gt = useGT();
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const allowed = useAtomValue(serverEnvironment.resumeAutomation.permissionAtom(environmentId));
   const resume = useAtomCommand(serverEnvironment.resumeAutomation);
@@ -65,14 +67,16 @@ function AutomationHoldNotice({
 
   return (
     <Alert variant="warning">
-      <AlertTitle>Automation is paused on {label}</AlertTitle>
+      <AlertTitle>{gt("Automation is paused on {environment}", { environment: label })}</AlertTitle>
       <AlertDescription>
         <p>
-          This app started with a copy of ntpo's data, so scheduled tasks, channel bots, goals and
-          Fleet work, and hub and remote links would also run here. They stay paused until you
-          resume them, so nothing runs twice while ntpo keeps running them.
+          {gt(
+            "This app started with a copy of ntpo's data, so scheduled tasks, channel bots, goals and Fleet work, and hub and remote links would also run here. They stay paused until you resume them, so nothing runs twice while ntpo keeps running them.",
+          )}
         </p>
-        {allowed ? null : <p>Resuming needs permission to change this environment's settings.</p>}
+        {allowed ? null : (
+          <p>{gt("Resuming needs permission to change this environment's settings.")}</p>
+        )}
         {error === null ? null : <p className="text-destructive-foreground">{error}</p>}
       </AlertDescription>
       <AlertAction>
@@ -82,7 +86,7 @@ function AutomationHoldNotice({
           disabled={!allowed || pending}
           onClick={() => void onResume()}
         >
-          Resume automation on this app
+          {gt("Resume automation on this app")}
         </Button>
       </AlertAction>
     </Alert>

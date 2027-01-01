@@ -1,3 +1,4 @@
+import { msg } from "gt-react";
 import { AuthSettingsWriteScope } from "@ntpo/contracts";
 import { readEnvironmentScope } from "../../state/session";
 import { useRef, useState } from "react";
@@ -29,7 +30,7 @@ export function useHostConnectionChecks(targets: ReadonlyArray<DeviceHostCheckTa
       host,
       async (environmentId, input) => {
         if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) {
-          throw new Error("This connection cannot test device hosts.");
+          throw new Error(msg("This connection cannot test device hosts."));
         }
         const result = await test({ environmentId, input });
         if (result._tag === "Failure") throw squashAtomCommandFailure(result);

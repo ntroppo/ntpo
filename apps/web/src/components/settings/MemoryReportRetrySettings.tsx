@@ -3,8 +3,8 @@ import type { EnvironmentId, MemorySpaceId, MemoryReportDelivery } from "@ntpo/c
 import {
   isMemoryReportRetryCandidate,
   presentMemoryReport,
-  presentMemoryReportReset,
 } from "@ntpo/client-runtime/memory-presentation";
+import { useGT } from "gt-react";
 import { useContext, useEffect, useRef, useState } from "react";
 import { memoryEnvironment } from "../../state/memory";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -23,6 +23,7 @@ function MemoryReportRetryRequest({
   reports: readonly MemoryReportDelivery[];
   onSettled: () => void;
 }) {
+  const gt = useGT();
   const registry = useContext(RegistryContext);
   const allowed = useAtomValue(memoryEnvironment.resetReportAttempts.permissionAtom(environmentId));
   const reset = useAtomCommand(memoryEnvironment.resetReportAttempts, { reportFailure: false });
@@ -43,16 +44,17 @@ function MemoryReportRetryRequest({
     .filter((report) => selected.includes(report.reportId))
     .slice(0, 32);
   return (
-    <div className="space-y-3" role="group" aria-label="Report delivery retry">
+    <div className="space-y-3" role="group" aria-label={gt("Report delivery retry")}>
       <p className="text-xs leading-normal text-muted-foreground/80">
-        Choose up to 32 exhausted failed reports. Retry resets automatic delivery attempts; it does
-        not release storage or start an agent.
+        {gt(
+          "Choose up to 32 exhausted failed reports. Retry resets automatic delivery attempts; it does not release storage or start an agent.",
+        )}
       </p>
       {reports.map((report, index) => (
         <label key={report.reportId} className="block space-x-2">
           <input
             type="checkbox"
-            aria-label={`Retry report ${index + 1}`}
+            aria-label={gt("Retry report {number}", { number: index + 1 })}
             checked={
               allowed && selectedReports.some((candidate) => candidate.reportId === report.reportId)
             }
@@ -72,14 +74,16 @@ function MemoryReportRetryRequest({
             }}
           />
           <span>
-            Report {index + 1} · Automatic attempts:{" "}
-            {presentMemoryReport(report).automaticAttempts ?? "Unknown"}
+            {gt("Report {number} · Automatic attempts: {attempts}", {
+              number: index + 1,
+              attempts: presentMemoryReport(report).automaticAttempts ?? gt("Unknown"),
+            })}
           </span>
         </label>
       ))}
       {!allowed ? (
         <p className="text-xs leading-normal text-muted-foreground/80">
-          Settings write permission is required to retry reports.
+          {gt("Settings write permission is required to retry reports.")}
         </p>
       ) : null}
       <Button
@@ -109,14 +113,17 @@ function MemoryReportRetryRequest({
             setSelected([]);
             setMessage(
               result._tag === "Success"
-                ? presentMemoryReportReset(result.value).label
-                : "Report retry denied or unavailable. Reload reports before trying again.",
+                ? gt("{ready} reports ready to retry; {unchanged} unchanged", {
+                    ready: result.value.resetCount,
+                    unchanged: result.value.unchangedCount,
+                  })
+                : gt("Report retry denied or unavailable. Reload reports before trying again."),
             );
             onSettled();
           });
         }}
       >
-        Retry selected reports
+        {gt("Retry selected reports")}
       </Button>
       {message ? (
         <p className="text-xs leading-normal text-muted-foreground/80" role="status">

@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { AuthProvidersManageScope } from "@ntpo/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentScope } from "../../state/session";
@@ -274,7 +274,9 @@ function ManagedCodexAttempt({
   const [pending, setPending] = useState(false);
   const [awaitingProvider, setAwaitingProvider] = useState<"sign-in" | "handoff" | null>(null);
   const pendingRef = useRef(false);
-  const [error, setError] = useState<string | null>(null);
+  const m = useMessages();
+  const [errorText, setError] = useState<string | null>(null);
+  const error = errorText === null ? null : m(errorText);
   const { beginOperation, abortOperation, getOrBeginOperation } = useCodexSetupOperation();
   const installed = installation?.installedVersion != null;
   const authenticated = provider?.auth.status === "authenticated";
@@ -331,7 +333,9 @@ function ManagedCodexAttempt({
         if (result._tag === "Failure") {
           if (!isAtomCommandInterrupted(result)) {
             const failure = squashAtomCommandFailure(result);
-            setError(failure instanceof Error ? failure.message : "Codex setup failed. Try again.");
+            setError(
+              failure instanceof Error ? failure.message : msg("Codex setup failed. Try again."),
+            );
           }
         } else {
           succeeded = true;
@@ -339,7 +343,7 @@ function ManagedCodexAttempt({
         }
       }
     } catch {
-      if (!signal.aborted) setError("Codex setup failed. Try again.");
+      if (!signal.aborted) setError(msg("Codex setup failed. Try again."));
     }
     pendingRef.current = false;
     if (!signal.aborted) setPending(false);
@@ -380,8 +384,8 @@ function ManagedCodexAttempt({
   ) {
     setError(
       handoffQuery.data?.phase === "auth"
-        ? (handoffQuery.data.state.message ?? "ChatGPT sign-in could not finish. Try again.")
-        : "ChatGPT sign-in on the primary environment was interrupted. Try again.",
+        ? (handoffQuery.data.state.message ?? msg("ChatGPT sign-in could not finish. Try again."))
+        : msg("ChatGPT sign-in on the primary environment was interrupted. Try again."),
     );
     setHandoff(null);
   }
@@ -538,23 +542,31 @@ function ManagedCodexAttempt({
 
   const runtimeDescription =
     installation?.phase === "downloading"
-      ? `Downloading ${(installation.downloadedBytes / 1_000_000).toFixed(1)}${installation.totalBytes === null ? "" : ` of ${(installation.totalBytes / 1_000_000).toFixed(1)}`} MB.`
+      ? installation.totalBytes === null
+        ? gt("Downloading {done} MB.", {
+            done: (installation.downloadedBytes / 1_000_000).toFixed(1),
+          })
+        : gt("Downloading {done} of {total} MB.", {
+            done: (installation.downloadedBytes / 1_000_000).toFixed(1),
+            total: (installation.totalBytes / 1_000_000).toFixed(1),
+          })
       : installation?.phase === "extracting"
-        ? "Installing Codex."
+        ? gt("Installing Codex.")
         : installation?.phase === "verifying"
-          ? "Checking Codex."
+          ? gt("Checking Codex.")
           : installed
-            ? `${installation?.source === "local" ? "Using your installed Codex" : gt("Managed by ntpo")}${installation?.installedVersion ? ` · v${installation.installedVersion}` : ""}.`
-            : (installation?.message ?? gt("ntpo downloads and manages Codex for you."));
+            ? `${installation?.source === "local" ? gt("Using your installed Codex") : gt("Managed by ntpo")}${installation?.installedVersion ? ` · v${installation.installedVersion}` : ""}.`
+            : ((installation?.message ? m(installation.message) : null) ??
+              gt("ntpo downloads and manages Codex for you."));
   const accountDescription = finishingSignIn ? (
-    "Finishing sign-in..."
+    gt("Finishing sign-in...")
   ) : installActive ? (
     runtimeDescription
   ) : authActive || auth?.phase === "failed" || auth?.phase === "cancelled" ? (
     auth?.phase === "waiting" && requestedAccountEmail ? (
-      `Continue as ${requestedAccountEmail} on OpenAI.`
+      gt("Continue as {email} on OpenAI.", { email: requestedAccountEmail })
     ) : (
-      (auth?.message ?? "Finish signing in in your browser.")
+      m(auth?.message ?? msg("Finish signing in in your browser."))
     )
   ) : authenticated ? (
     provider?.auth.email?.trim() ? (
@@ -562,10 +574,10 @@ function ManagedCodexAttempt({
         {gt("Signed in as")} <ProviderAuthEmail email={provider.auth.email} />.
       </>
     ) : (
-      "Signed in with ChatGPT."
+      gt("Signed in with ChatGPT.")
     )
   ) : (
-    (reconnectEmail ?? "Use your ChatGPT subscription.")
+    (reconnectEmail ?? gt("Use your ChatGPT subscription."))
   );
 
   const handoffUrl =
@@ -721,9 +733,9 @@ function ManagedCodexAttempt({
       logoutWarning ??
       error ??
       (authQuery.error || installQuery.error
-        ? "Could not read setup status. Reconnect and try again."
-        : installation?.phase === "failed"
-          ? installation.message
+        ? gt("Could not read setup status. Reconnect and try again.")
+        : installation?.phase === "failed" && installation.message
+          ? m(installation.message)
           : null);
     return (
       <>
@@ -973,8 +985,8 @@ function ManagedCodexAttempt({
         <p role="alert" className="px-3 py-2 text-xs text-destructive sm:px-4">
           {error ??
             (installation?.phase === "failed"
-              ? installation.message
-              : "Could not read Codex setup status. Reconnect and try again.")}
+              ? installation.message && m(installation.message)
+              : gt("Could not read Codex setup status. Reconnect and try again."))}
         </p>
       ) : null}
     </section>

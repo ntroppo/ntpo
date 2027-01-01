@@ -578,6 +578,7 @@ export function ProviderInstanceCard({
     liveProvider?.versionAdvisory,
     liveProvider?.compatibilityAdvisory,
     enabled,
+    gt,
   );
   const updateState = liveProvider?.updateState;
   const updateProblem =
@@ -821,8 +822,10 @@ export function ProviderInstanceCard({
       title={gt("Driver")}
       description={
         <span>
-          This instance uses <code className="text-foreground">{String(instance.driver)}</code>,
-          which is not available in this build. Its configuration is preserved.
+          {gt(
+            "This instance uses {driver}, which is not available in this build. Its configuration is preserved.",
+            { driver: String(instance.driver) },
+          )}
         </span>
       }
     />
@@ -938,7 +941,7 @@ export function ProviderInstanceCard({
                       className="min-w-0 flex-1 @min-[32rem]/settings-row:w-56"
                       value={instance.displayName ?? ""}
                       onCommit={updateDisplayName}
-                      placeholder={driverOption?.label ?? "Instance label"}
+                      placeholder={driverOption?.label ?? gt("Instance label")}
                       spellCheck={false}
                     />
                   </div>
@@ -975,7 +978,7 @@ export function ProviderInstanceCard({
                       size="sm"
                       variant="destructive-outline"
                       onClick={onDelete}
-                      aria-label={`Delete instance ${instanceId}`}
+                      aria-label={gt("Delete instance {instance}", { instance: instanceId })}
                     >
                       {gt("Delete")}
                     </Button>

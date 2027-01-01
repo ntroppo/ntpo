@@ -119,6 +119,7 @@ function SlackConnectionControls({
   accessChoices: boolean;
   bindingChoices: boolean;
 }) {
+  const gt = useGT();
   const localizedSetting = useTranslatedSearchableSetting();
   const settingsQuery = useEnvironmentQuery(
     channelEnvironment.slackSettings({ environmentId, input: {} }),
@@ -143,7 +144,7 @@ function SlackConnectionControls({
     return (
       <SettingsRow
         {...localizedSetting("slack-connection")}
-        description={settingsQuery.error ?? "Loading Slack settings…"}
+        description={settingsQuery.error ?? gt("Loading Slack settings…")}
       />
     );
   }
@@ -203,9 +204,9 @@ function SlackConnectionForm(props: {
   };
 
   const save = async () => {
-    const built = slackConfigureInput(draft, connection, accessChoices);
+    const built = slackConfigureInput(draft, connection, accessChoices, gt);
     if (built._tag === "invalid") {
-      setFormError(built.message);
+      setFormError(m(built.message));
       return;
     }
     setBusy(true);
@@ -221,7 +222,7 @@ function SlackConnectionForm(props: {
     setBusy(false);
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
-        setFormError(failureMessage(result, "Could not save the Slack settings."));
+        setFormError(failureMessage(result, gt("Could not save the Slack settings.")));
       }
       return;
     }
@@ -240,7 +241,7 @@ function SlackConnectionForm(props: {
     });
     setBusy(false);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      setFormError(failureMessage(result, "Could not disconnect Slack."));
+      setFormError(failureMessage(result, gt("Could not disconnect Slack.")));
       return;
     }
     setEdits({});
@@ -251,7 +252,7 @@ function SlackConnectionForm(props: {
   const removeTokens = async () => {
     if (connection === undefined) return;
     const confirmed = await requestConfirmDialog(
-      "Disconnect Slack and delete both tokens from this server?",
+      gt("Disconnect Slack and delete both tokens from this server?"),
     );
     if (confirmed !== true) return;
     setBusy(true);
@@ -265,7 +266,7 @@ function SlackConnectionForm(props: {
     });
     setBusy(false);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      setFormError(failureMessage(result, "Could not delete the Slack tokens."));
+      setFormError(failureMessage(result, gt("Could not delete the Slack tokens.")));
       return;
     }
     setEdits({});
@@ -274,7 +275,7 @@ function SlackConnectionForm(props: {
   };
 
   const connectionError = slackConnectionErrorMessage(connection?.lastError);
-  const deliveryError = slackDeliveryErrorMessage(connection?.lastDeliveryError);
+  const deliveryError = slackDeliveryErrorMessage(connection?.lastDeliveryError, gt);
   const selectedProject = projects.find((project) => project.id === draft.projectId);
 
   return (
@@ -287,10 +288,14 @@ function SlackConnectionForm(props: {
         status={
           connection === undefined ? null : (
             <span>
-              {slackStatusLabel(connection.status)}
-              {connection.teamId === undefined ? "" : ` · workspace ${connection.teamId}`}
-              {connection.botUserId === undefined ? "" : ` · bot ${connection.botUserId}`}
-              {connectionError === undefined ? "" : ` · ${connectionError}`}
+              {m(slackStatusLabel(connection.status))}
+              {connection.teamId === undefined
+                ? ""
+                : ` · ${gt("workspace {id}", { id: connection.teamId })}`}
+              {connection.botUserId === undefined
+                ? ""
+                : ` · ${gt("bot {id}", { id: connection.botUserId })}`}
+              {connectionError === undefined ? "" : ` · ${m(connectionError)}`}
               {deliveryError === undefined ? "" : ` · ${deliveryError}`}
             </span>
           )
@@ -543,7 +548,7 @@ function SlackIdentityLinks(props: { environmentId: EnvironmentId; connectionId:
         toastManager.add({
           type: "error",
           title: gt("No link code"),
-          description: failureMessage(result, "Could not create a link code."),
+          description: failureMessage(result, gt("Could not create a link code.")),
         });
       }
       return;
@@ -562,7 +567,7 @@ function SlackIdentityLinks(props: { environmentId: EnvironmentId; connectionId:
         toastManager.add({
           type: "error",
           title: gt("Not unlinked"),
-          description: failureMessage(result, "Could not unlink that Slack user."),
+          description: failureMessage(result, gt("Could not unlink that Slack user.")),
         });
       }
       return;
@@ -580,7 +585,10 @@ function SlackIdentityLinks(props: { environmentId: EnvironmentId; connectionId:
             ? gt(
                 "Create a one-time code, then send it to the bot in a DM. Work you start from Slack is capped at this level.",
               )
-            : `Send "link ${code.code}" to the bot in a DM before ${new Date(code.expiresAt).toLocaleTimeString()}.`
+            : gt('Send "link {code}" to the bot in a DM before {time}.', {
+                code: code.code,
+                time: new Date(code.expiresAt).toLocaleTimeString(),
+              })
         }
         control={
           <div className="flex items-center gap-2">

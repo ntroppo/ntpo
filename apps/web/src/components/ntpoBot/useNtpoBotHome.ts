@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 // @effect-diagnostics cryptoRandomUUID:off - browser home claims use the platform UUID source.
 import {
   planNtpoBotHomeChange,
@@ -38,6 +39,7 @@ export function useNtpoBotHomeSettings() {
     }
   };
   const [busy, setBusy] = useState(false);
+  const gt = useGT();
   const [error, setError] = useState<string | null>(null);
   const observedMax = useRef<NtpoBotHomeClaim | null>(null);
   const moveTargetId = pickNtpoBotHomeMoveTarget({
@@ -71,7 +73,8 @@ export function useNtpoBotHomeSettings() {
     setError(null);
     void writeNtpoBotHomeChange(change, write)
       .then((success) => {
-        if (!success) setError("Could not save on every computer. Reconnect to sync the choice.");
+        if (!success)
+          setError(gt("Could not save on every computer. Reconnect to sync the choice."));
       })
       .finally(() => setBusy(false));
   }

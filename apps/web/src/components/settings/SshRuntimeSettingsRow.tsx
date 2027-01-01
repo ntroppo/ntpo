@@ -1,10 +1,12 @@
 import { createPortal } from "react-dom";
+import { useGT } from "gt-react";
 import { useResearchLocale } from "~/research/i18n";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   sshRuntimeBuildOrder,
   sshRuntimeCanBeUpdated,
   sshRuntimePhaseText,
+  sshKeyAuthInstructionText,
   sshRuntimeRecoveryText,
   sshRuntimeStatusText,
   sshRuntimeTargetKey,
@@ -77,6 +79,7 @@ function SshRuntimeSettingsRowContent({
   onReviewTrust,
   onOpenApproval,
 }: SshRuntimeSettingsRowProps) {
+  const gt = useGT();
   const registry = useContext(RegistryContext);
   const ko = useResearchLocale() === "ko";
   const { alias, hostname, username, port } = target;
@@ -92,7 +95,7 @@ function SshRuntimeSettingsRowContent({
         ? (status.phase ?? "connecting")
         : null;
   const phaseText =
-    enabled && phase !== null ? (ko ? preparationKo[phase] : sshRuntimePhaseText(phase)) : null;
+    enabled && phase !== null ? (ko ? preparationKo[phase] : sshRuntimePhaseText(phase, gt)) : null;
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [commandError, setCommandError] = useState<string | null>(null);
@@ -141,7 +144,9 @@ function SshRuntimeSettingsRowContent({
       setBusy(false);
       if (outcome._tag === "Failure")
         setCommandError(
-          `Couldn't update the runtime on ${target.alias || target.hostname}. Try again.`,
+          gt("Couldn't update the runtime on {host}. Try again.", {
+            host: target.alias || target.hostname,
+          }),
         );
     }
   };
@@ -168,8 +173,11 @@ function SshRuntimeSettingsRowContent({
     (result?.kind === "error" && result.code === "host_unreachable") ||
     (status?.state === "untrusted" && onReviewTrust)
       ? null
-      : (authInstructions?.instruction ??
-        (status === undefined ? null : sshRuntimeRecoveryText(status)));
+      : authInstructions
+        ? sshKeyAuthInstructionText(authInstructions.instruction, gt)
+        : status === undefined
+          ? null
+          : sshRuntimeRecoveryText(status, gt);
   const fix = result?.kind === "error" ? result.fix : status?.failure?.fix;
   const copyCommand = authInstructions?.command ?? fix?.command;
   const showRetry =
@@ -209,12 +217,12 @@ function SshRuntimeSettingsRowContent({
       {status ? (
         <div>
           {pendingAdd && status.state !== "preparing" && phaseText === null ? (
-            <p>{ko ? koreanRuntimeStatus(status) : sshRuntimeStatusText(status)}</p>
+            <p>{ko ? koreanRuntimeStatus(status, gt) : sshRuntimeStatusText(status, gt)}</p>
           ) : null}
           {recovery && status.state !== "trust_pending" && phaseText === null ? (
             <p>
               {recovery}
-              {status.state === "auth_failed" ? " ntpo connects with SSH keys only." : ""}
+              {status.state === "auth_failed" ? ` ${gt("ntpo connects with SSH keys only.")}` : ""}
             </p>
           ) : null}
           {status.state === "trust_pending" ? (
@@ -290,8 +298,8 @@ function SshRuntimeSettingsRowContent({
                 .catch(() =>
                   setCommandError(
                     publicKey
-                      ? "Could not copy the public key. Try again."
-                      : "Could not copy the command. Try again.",
+                      ? gt("Could not copy the public key. Try again.")
+                      : gt("Could not copy the command. Try again."),
                   ),
                 )
             }
@@ -314,11 +322,15 @@ function SshRuntimeSettingsRowContent({
           <AlertDialogHeader>
             <AlertDialogTitle>{ko ? "지금 업데이트" : "Update now"}</AlertDialogTitle>
             <AlertDialogDescription>
-              Running agent work gets up to a minute to finish, then continues on the new version.
+              {gt(
+                "Running agent work gets up to a minute to finish, then continues on the new version.",
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {gt("Cancel")}
+            </AlertDialogClose>
             <Button
               disabled={!enabled || busy || status?.state !== "update_waiting"}
               onClick={() => {

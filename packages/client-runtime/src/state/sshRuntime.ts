@@ -1,3 +1,4 @@
+import { englishFleetText, type FleetText } from "./fleetText.ts";
 import type {
   DesktopSshEnvironmentTarget,
   EnvironmentId,
@@ -40,8 +41,8 @@ export function sshRuntimeTargetKey({ environmentId, target }: SshRuntimeTarget)
   ]);
 }
 
-function archivePlatform(key: string | null | undefined) {
-  if (!key) return "this platform";
+function archivePlatform(key: string | null | undefined, gt: FleetText) {
+  if (!key) return gt("this platform");
   const match = /^(linux|darwin|win32|windows)[-_](.+)$/.exec(key);
   if (!match) return key;
   const os = match[1] === "darwin" ? "macOS" : match[1] === "linux" ? "Linux" : "Windows";
@@ -65,72 +66,77 @@ export function sshRuntimeCanBeUpdated(status: SshHostStatus) {
   );
 }
 
-export function sshRuntimePhaseText(phase: SshRuntimePhase): string {
+export function sshRuntimePhaseText(
+  phase: SshRuntimePhase,
+  gt: FleetText = englishFleetText,
+): string {
   switch (phase) {
     case "connecting":
-      return "Connecting to SSH host";
+      return gt("Connecting to SSH host");
     case "checking":
-      return "Checking ntpo runtime";
+      return gt("Checking ntpo runtime");
     case "uploading":
-      return "Installing ntpo runtime. First setup can take a few minutes";
+      return gt("Installing ntpo runtime. First setup can take a few minutes");
     case "starting":
-      return "Starting ntpo";
+      return gt("Starting ntpo");
   }
 }
 
-export function sshRuntimeStatusText(status: SshHostStatus): string {
+export function sshRuntimeStatusText(
+  status: SshHostStatus,
+  gt: FleetText = englishFleetText,
+): string {
   const version = status.runtimeVersion;
-  const runtime = version === null ? "" : ` · Runtime ${version}`;
+  const runtime = version === null ? "" : ` · ${gt("Runtime {version}", { version })}`;
   switch (status.state) {
     case "untrusted":
-      return "Host fingerprint approval needed";
+      return gt("Host fingerprint approval needed");
     case "trust_pending":
-      return "Waiting for host fingerprint approval";
+      return gt("Waiting for host fingerprint approval");
     case "auth_failed":
-      return "SSH key authentication failed";
+      return gt("SSH key authentication failed");
     case "preparing": {
       switch (status.phase) {
         case "connecting":
-          return sshRuntimePhaseText("connecting");
+          return sshRuntimePhaseText("connecting", gt);
         case "checking":
-          return "Checking ntpo runtime";
+          return gt("Checking ntpo runtime");
         case "uploading": {
           const upload = status.upload;
-          if (upload === undefined) return sshRuntimePhaseText("uploading");
-          if (upload.sentBytes === upload.totalBytes) return "Installing ntpo runtime";
+          if (upload === undefined) return sshRuntimePhaseText("uploading", gt);
+          if (upload.sentBytes === upload.totalBytes) return gt("Installing ntpo runtime");
           const sent = Math.floor(upload.sentBytes / (1024 * 1024));
           const total = Math.ceil(upload.totalBytes / (1024 * 1024));
-          return `Uploading ntpo runtime: ${sent} of ${total} MB`;
+          return gt("Uploading ntpo runtime: {sent} of {total} MB", { sent, total });
         }
         case "starting":
-          return "Starting ntpo";
+          return gt("Starting ntpo");
         case undefined:
-          return "Starting setup";
+          return gt("Starting setup");
       }
       const phase: never = status.phase;
       return phase;
     }
     case "stopped":
-      return `Not running${runtime}`;
+      return `${gt("Not running")}${runtime}`;
     case "ready": {
       if (status.refreshDeferred)
-        return `${version === null ? "Runtime ready" : `Running ${version}`} · ${status.refreshDeferred.detail}`;
-      if (version === null) return "Runtime ready";
-      if (status.runtimeVersion === status.requestedVersion)
-        return `Up to date · Runtime ${version}`;
+        return `${version === null ? gt("Runtime ready") : gt("Running {version}", { version })} · ${status.refreshDeferred.detail}`;
+      if (version === null) return gt("Runtime ready");
+      if (status.runtimeVersion === status.requestedVersion) return `${gt("Up to date")}${runtime}`;
       const order = sshRuntimeBuildOrder(status);
       const label =
         order !== undefined && order < 0
           ? sshRuntimeCanBeUpdated(status)
-            ? "Update available"
-            : "Kept"
+            ? gt("Update available")
+            : gt("Kept")
           : order !== undefined && order > 0
-            ? "Newer than this app"
-            : "Kept";
-      return `${label} · Runtime ${version}`;
+            ? gt("Newer than this app")
+            : gt("Kept");
+      return `${label}${runtime}`;
     }
     case "update_waiting":
-      return `Update waits for running work${runtime}`;
+      return `${gt("Update waits for running work")}${runtime}`;
     case "update_blocked": {
       if (status.detail !== undefined) return status.detail;
       const order =
@@ -141,25 +147,46 @@ export function sshRuntimeStatusText(status: SshHostStatus): string {
               { version: status.requestedVersion },
             );
       return order !== undefined && order > 0
-        ? `${status.host} runs a newer ntpo (${version}). Update this app from the update button next to Settings.`
-        : `An ntpo server that this app didn't start is running on ${status.host}. Stop it on the host, then reconnect.`;
+        ? gt(
+            "{host} runs a newer ntpo ({version}). Update this app from the update button next to Settings.",
+            { host: status.host, version: version ?? "" },
+          )
+        : gt(
+            "An ntpo server that this app didn't start is running on {host}. Stop it on the host, then reconnect.",
+            { host: status.host },
+          );
     }
     case "providers_not_ready":
-      return `Providers need attention${runtime}${status.refreshDeferred ? ` · ${status.refreshDeferred.detail}` : ""}`;
+      return `${gt("Providers need attention")}${runtime}${status.refreshDeferred ? ` · ${status.refreshDeferred.detail}` : ""}`;
     case "failed": {
       const failure = status.failure;
-      if (!failure) return status.detail ?? `ntpo setup failed on ${status.host}.`;
+      if (!failure)
+        return status.detail ?? gt("ntpo setup failed on {host}.", { host: status.host });
       switch (failure.reason) {
         case "archive_unavailable":
-          return `No ntpo runtime for ${archivePlatform(failure.archive?.platformKey)} that works with ntpo ${failure.archive?.requestedVersion ?? status.requestedVersion} could be installed.`;
+          return gt(
+            "No ntpo runtime for {platform} that works with ntpo {version} could be installed.",
+            {
+              platform: archivePlatform(failure.archive?.platformKey, gt),
+              version: failure.archive?.requestedVersion ?? status.requestedVersion,
+            },
+          );
         case "host_key_changed":
-          return `The host key for ${status.host} changed, so ntpo stopped connecting. If you rebuilt this server, forget it and add it again.`;
+          return gt(
+            "The host key for {host} changed, so ntpo stopped connecting. If you rebuilt this server, forget it and add it again.",
+            { host: status.host },
+          );
         case "start_timeout":
-          return `ntpo didn't start on ${status.host} in time. Try again; if it repeats, check the host's server.log.`;
+          return gt(
+            "ntpo didn't start on {host} in time. Try again; if it repeats, check the host's server.log.",
+            { host: status.host },
+          );
         case "missing_tools":
           return (
             status.detail ??
-            `${status.host} is missing required tools. Install them on the host, then try again.`
+            gt("{host} is missing required tools. Install them on the host, then try again.", {
+              host: status.host,
+            })
           );
         case "approval_expired":
         case "authorization_revoked":
@@ -169,7 +196,9 @@ export function sshRuntimeStatusText(status: SshHostStatus): string {
         case "unsupported_platform":
           return (
             status.detail ??
-            "ntpo's server doesn't run on Intel Macs. Use Linux, an Apple Silicon Mac, or Windows."
+            gt(
+              "ntpo's server doesn't run on Intel Macs. Use Linux, an Apple Silicon Mac, or Windows.",
+            )
           );
       }
       const reason: never = failure.reason;
@@ -180,9 +209,9 @@ export function sshRuntimeStatusText(status: SshHostStatus): string {
   return state;
 }
 
-export function sshRuntimeRecoveryText(status: SshHostStatus) {
+export function sshRuntimeRecoveryText(status: SshHostStatus, gt: FleetText = englishFleetText) {
   const deferredRecovery = status.refreshDeferred
-    ? "ntpo is connected. It retries the upgrade every 10 minutes."
+    ? gt("ntpo is connected. It retries the upgrade every 10 minutes.")
     : null;
   switch (status.state) {
     case "failed":
@@ -190,23 +219,28 @@ export function sshRuntimeRecoveryText(status: SshHostStatus) {
         ? status.failure.fix.instruction
         : null;
     case "stopped":
-      return "ntpo starts it the next time you connect.";
+      return gt("ntpo starts it the next time you connect.");
     case "preparing":
-      return "The first setup can take a few minutes.";
+      return gt("The first setup can take a few minutes.");
     case "update_waiting":
       return status.waitingReason === "unknown"
-        ? `ntpo can't tell whether ${status.host} is busy. It retries every 10 minutes.`
+        ? gt("ntpo can't tell whether {host} is busy. It retries every 10 minutes.", {
+            host: status.host,
+          })
         : status.waitingReason === "contended"
-          ? `Another computer is updating ${status.host}. ntpo will retry.`
+          ? gt("Another computer is updating {host}. ntpo will retry.", { host: status.host })
           : null;
     case "untrusted":
-      return "Add this host again to review its fingerprint.";
+      return gt("Add this host again to review its fingerprint.");
     case "trust_pending":
-      return "Open the host approval card.";
+      return gt("Open the host approval card.");
     case "auth_failed":
       return status.publicKey
-        ? `ntpo created a key for ${status.host}. Add this public key to the server. Most providers ask for it when you create a server.`
-        : "Register your public SSH key on the host, then try again.";
+        ? gt(
+            "ntpo created a key for {host}. Add this public key to the server. Most providers ask for it when you create a server.",
+            { host: status.host },
+          )
+        : gt("Register your public SSH key on the host, then try again.");
     case "providers_not_ready":
       return (
         [status.providers?.fixes[0]?.instruction, deferredRecovery ?? status.detail]
@@ -219,13 +253,47 @@ export function sshRuntimeRecoveryText(status: SshHostStatus) {
       if (status.runtimeVersion === null) return null;
       if (status.runtimeVersion === status.requestedVersion) return null;
       const order = sshRuntimeBuildOrder(status);
-      if (order !== undefined && order > 0) return "Update this app to manage it.";
+      if (order !== undefined && order > 0) return gt("Update this app to manage it.");
       if (order !== undefined && order < 0) return null;
-      return `ntpo can't tell whether ${status.runtimeVersion ?? "the running runtime"} is older than this app's build, so it leaves it running. Stop it on ${status.host} when its work is done, then reconnect to move it to ${status.requestedVersion}.`;
+      return gt(
+        "ntpo can't tell whether {version} is older than this app's build, so it leaves it running. Stop it on {host} when its work is done, then reconnect to move it to {requested}.",
+        {
+          version: status.runtimeVersion,
+          host: status.host,
+          requested: status.requestedVersion,
+        },
+      );
     }
     case "update_blocked":
       return null;
   }
+}
+
+/** Translates the standard key instruction; an origin that words it differently is shown as sent. */
+export function sshKeyAuthInstructionText(
+  instruction: string,
+  gt: FleetText = englishFleetText,
+): string {
+  const created =
+    /^ntpo created a key for (.+)\. Add this public key to the server\. Most providers ask for it when you create a server\. Run this on (.+)\.$/u.exec(
+      instruction,
+    );
+  const refused =
+    /^(.+) refused the SSH key\. Add your public key to the server, then try again\. Run this on (.+)\.$/u.exec(
+      instruction,
+    );
+  const match = created ?? refused;
+  const [, host, device] = match ?? [];
+  if (host === undefined || device === undefined) return instruction;
+  const introduction = created
+    ? gt(
+        "ntpo created a key for {host}. Add this public key to the server. Most providers ask for it when you create a server.",
+        { host },
+      )
+    : gt("{host} refused the SSH key. Add your public key to the server, then try again.", {
+        host,
+      });
+  return `${introduction} ${gt("Run this on {device}.", { device })}`;
 }
 
 export function createSshRuntimeState<R, E>(

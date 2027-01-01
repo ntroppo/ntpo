@@ -44,7 +44,7 @@ export function SlackBotBindingEditor(props: {
             <BotPicker
               bots={bots}
               value={binding.botId}
-              label={"Bot for " + binding.channelId}
+              label={gt("Bot for {channel}", { channel: binding.channelId })}
               disabled={disabled}
               onChange={(botId) =>
                 onChange(

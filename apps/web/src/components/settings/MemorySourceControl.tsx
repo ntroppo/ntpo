@@ -7,6 +7,7 @@ import {
   type ScopedThreadRef,
 } from "@ntpo/contracts";
 import * as Option from "effect/Option";
+import { useGT } from "gt-react";
 import { useState } from "react";
 import { memoryEnvironment } from "../../state/memory";
 import { useEnvironmentQuery } from "../../state/query";
@@ -26,13 +27,14 @@ export function MemorySourceControl({
   sourceThread: ScopedThreadRef;
   messageIds: ReadonlyArray<MessageId>;
 }) {
+  const gt = useGT();
   const [open, setOpen] = useState(false);
   const canRead = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   return (
     <div>
-      <p>Original conversation</p>
+      <p>{gt("Original conversation")}</p>
       <Button size="sm" variant="ghost" disabled={!canRead} onClick={() => setOpen(!open)}>
-        {open ? "Close original" : "Read original"}
+        {open ? gt("Close original") : gt("Read original")}
       </Button>
       {open && canRead ? (
         <MemorySourcePage
@@ -60,6 +62,7 @@ function MemorySourcePage({
   sourceThread: ScopedThreadRef;
   messageIds: ReadonlyArray<MessageId>;
 }) {
+  const gt = useGT();
   const [cursor, setCursor] = useState<string | undefined>();
   const query = useEnvironmentQuery(
     memoryEnvironment.readSource({
@@ -85,10 +88,10 @@ function MemorySourcePage({
           </p>
         ))
       ) : (
-        <p>Original unavailable. Check access or reconnect the source environment.</p>
+        <p>{gt("Original unavailable. Check access or reconnect the source environment.")}</p>
       )}
       <Button size="sm" variant="ghost" onClick={query.refresh}>
-        Retry original
+        {gt("Retry original")}
       </Button>
       <Button
         size="sm"
@@ -98,7 +101,7 @@ function MemorySourcePage({
           if (page?.nextCursor) setCursor(page.nextCursor);
         }}
       >
-        Next original page
+        {gt("Next original page")}
       </Button>
     </div>
   );

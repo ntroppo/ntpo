@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { PlusIcon, XIcon } from "~/components/solar";
 import { useState, type SetStateAction } from "react";
 import type { ProviderDriverKind, ServerProviderModel } from "@ntpo/contracts";
@@ -47,6 +47,7 @@ export function CustomModelEditor({
   onDraftChange,
 }: CustomModelEditorProps) {
   const gt = useGT();
+  const m = useMessages();
   const [draft, setDraft] = useState<CustomModelDraft>(() => draftFromDefinition(entry));
   const [error, setError] = useState<string | null>(null);
   const updateDraft = (next: SetStateAction<CustomModelDraft>) => {
@@ -129,7 +130,7 @@ export function CustomModelEditor({
   };
 
   const handleSave = () => {
-    const problem = validateDraft(draft);
+    const problem = validateDraft(draft, gt);
     if (problem) {
       setError(problem);
       return;
@@ -171,7 +172,7 @@ export function CustomModelEditor({
           }
           aria-label={gt("Default choice")}
         />
-        Default
+        {gt("Default")}
       </label>
       <Button
         size="icon-micro"
@@ -194,7 +195,9 @@ export function CustomModelEditor({
       className="flex flex-col gap-2 rounded-md border border-border/60 bg-background/40 p-2.5"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="w-14 shrink-0 text-2xs text-muted-foreground">Option {index + 1}</span>
+        <span className="w-14 shrink-0 text-2xs text-muted-foreground">
+          {gt("Option {option}", { option: index + 1 })}
+        </span>
         {presets.length > 0 ? (
           <Select
             value={idSelectValue(descriptor)}
@@ -210,7 +213,7 @@ export function CustomModelEditor({
                 <SelectItem key={preset.id} value={preset.id}>
                   <span className="flex items-baseline gap-2">
                     <code className="font-mono text-xs">{preset.id}</code>
-                    <span className="text-muted-foreground">{preset.label}</span>
+                    <span className="text-muted-foreground">{m(preset.label)}</span>
                   </span>
                 </SelectItem>
               ))}
@@ -257,7 +260,7 @@ export function CustomModelEditor({
         <Button
           size="icon-micro"
           variant="ghost-muted"
-          aria-label={`Remove option ${index + 1}`}
+          aria-label={gt("Remove option {option}", { option: index + 1 })}
           onClick={() => removeDescriptor(descriptor.key)}
         >
           <XIcon className="size-3" />
@@ -362,7 +365,7 @@ export function CustomModelEditor({
                 onClick={() => addDescriptor(descriptorFromPreset(preset))}
               >
                 <PlusIcon className="size-3" />
-                {preset.label}
+                {m(preset.label)}
               </Button>
             ))}
           <Button

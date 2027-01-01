@@ -6,6 +6,7 @@ import {
   type OnePasswordAccount,
   type SecretProviderConfig,
 } from "@ntpo/contracts";
+import { msg } from "gt-react";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -77,11 +78,11 @@ export function secretProviderFromDraft(
   { readonly id: SecretProviderId; readonly config: SecretProviderConfig },
   SecretProviderDraftIssues
 > {
-  const label = decodeField(SecretProviderLabel, draft.name, "Enter a name.");
+  const label = decodeField(SecretProviderLabel, draft.name, msg("Enter a name."));
   const account = decodeField(
     OnePasswordSecretProviderConfig.fields.account,
     draft.account,
-    "Enter the 1Password account.",
+    msg("Enter the 1Password account."),
   );
 
   let id: SecretProviderId | null = null;
@@ -98,11 +99,13 @@ export function secretProviderFromDraft(
           : secretProviderIdFromName(label.success);
     if (id === null) {
       if (draft.id?.trim())
-        idIssue = "Use letters, digits, underscores or hyphens, starting with a letter or digit.";
-      else nameIssue = "The name needs at least one letter or digit.";
+        idIssue = msg(
+          "Use letters, digits, underscores or hyphens, starting with a letter or digit.",
+        );
+      else nameIssue = msg("The name needs at least one letter or digit.");
     } else if (target.mode === "add" && existingIds.has(id)) {
-      if (draft.id?.trim()) idIssue = "A secret provider with this ID exists.";
-      else nameIssue = "A secret provider with this ID exists.";
+      if (draft.id?.trim()) idIssue = msg("A secret provider with this ID exists.");
+      else nameIssue = msg("A secret provider with this ID exists.");
     }
   }
 

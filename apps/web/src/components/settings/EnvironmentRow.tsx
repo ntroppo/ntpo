@@ -13,22 +13,13 @@ export { environmentTransportLabel, formatDesktopSshTarget } from "./Environment
 export function useEnvironmentTransportLabel(environment: EnvironmentPresentation): string {
   const gt = useGT();
   const prepared = usePreparedConnection(environment.environmentId);
-  const label = environmentTransportLabel(
+  return environmentTransportLabel(
     environment,
     environment.connection.phase === "connected" && prepared._tag === "Some"
       ? prepared.value.target
       : null,
+    gt,
   );
-  switch (label) {
-    case "This machine":
-      return gt("This machine");
-    case "Local device":
-      return gt("Local device");
-    case "Remote link":
-      return gt("Remote link");
-    default:
-      return label;
-  }
 }
 
 export function EnvironmentTransportLabel(props: {

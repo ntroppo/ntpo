@@ -108,12 +108,13 @@ export { memoryListPageIdentity, measureMemoryListRow } from "./MemoryErgonomics
 export function MemorySettingsEntry({
   environmentId,
   reference,
-  label = "Memory",
+  label,
 }: {
   environmentId: EnvironmentId;
   reference?: unknown;
   label?: string;
 }) {
+  const gt = useGT();
   const environment = useEnvironment(environmentId);
   const canRead = useEnvironmentScope(environmentId, AuthMemoryReadScope);
   const navigate = useNavigate();
@@ -134,22 +135,23 @@ export function MemorySettingsEntry({
       variant="ghost"
       onClick={() => void navigate({ to: "/settings/memory", search: target, hash: "" })}
     >
-      {label}
+      {label ?? gt("Memory")}
     </Button>
   );
 }
 
 export function MemorySettings({ target }: { target: MemorySettingsSearch }) {
+  const gt = useGT();
   const { environments } = useEnvironments();
   const environment = useEnvironment(target.environmentId ?? null);
   const navigate = useNavigate();
   if (!target.environmentId)
     return (
       <SettingsPageContainer>
-        <SettingsSection title="Memory">
+        <SettingsSection title={gt("Memory")}>
           <SettingsRow
-            title="Choose a device"
-            description="Select the device whose memory you want to manage."
+            title={gt("Choose a device")}
+            description={gt("Select the device whose memory you want to manage.")}
           />
           {environments
             .filter((item) =>
@@ -171,7 +173,7 @@ export function MemorySettings({ target }: { target: MemorySettingsSearch }) {
                       })
                     }
                   >
-                    Open Memory
+                    {gt("Open Memory")}
                   </Button>
                 }
               />
@@ -182,10 +184,10 @@ export function MemorySettings({ target }: { target: MemorySettingsSearch }) {
   if (!isMemoryEnvironmentAvailable(environment?.serverConfig?.environment.capabilities))
     return (
       <SettingsPageContainer>
-        <SettingsSection title="Memory">
+        <SettingsSection title={gt("Memory")}>
           <SettingsRow
-            title="Memory unavailable"
-            description="Update or reconnect the selected environment to use Memory."
+            title={gt("Memory unavailable")}
+            description={gt("Update or reconnect the selected environment to use Memory.")}
           />
         </SettingsSection>
       </SettingsPageContainer>
@@ -206,6 +208,7 @@ function MemoryDestination({
   target: MemorySettingsSearch;
   environmentId: EnvironmentId;
 }) {
+  const gt = useGT();
   const canRead = useEnvironmentScope(environmentId, AuthMemoryReadScope);
   const prepared = usePreparedConnection(environmentId);
   // Reconnection drops all open forms and command results; no prior destination survives.
@@ -215,10 +218,10 @@ function MemoryDestination({
   return (
     <SettingsPageContainer>
       {connection === null ? (
-        <SettingsSection title="Memory">
+        <SettingsSection title={gt("Memory")}>
           <SettingsRow
-            title="Device disconnected"
-            description="Reconnect this environment to continue."
+            title={gt("Device disconnected")}
+            description={gt("Reconnect this environment to continue.")}
           />
         </SettingsSection>
       ) : (
@@ -244,6 +247,7 @@ function MemoryDestinationContent({
   canRead: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const statusLabel = useMemoryStatusLabel();
   const canAdmin = useAtomValue(memoryEnvironment.hubSettingsGet.permissionAtom(environmentId));
   const canSync = useAtomValue(memoryEnvironment.syncStatus.permissionAtom(environmentId));
@@ -286,7 +290,7 @@ function MemoryDestinationContent({
       if (result._tag === "Success") setSync(result.value);
       else {
         setSync(null);
-        setSyncError("Could not load memory sharing status.");
+        setSyncError(msg("Could not load memory sharing status."));
       }
     });
     return () => {
@@ -379,7 +383,7 @@ function MemoryDestinationContent({
         <SettingsSection title={gt("Memory status")}>
           <SettingsRow
             title={gt("Could not load memory status")}
-            description={<span role="alert">{syncError}</span>}
+            description={<span role="alert">{m(syncError)}</span>}
             control={
               <Button size="sm" variant="outline" onClick={refreshSync}>
                 {gt("Retry")}
@@ -1007,7 +1011,9 @@ export function MemoryDetails({
   const navigate = useNavigate();
   const leaveForgotten = useEffectEvent(() => {
     onForgotten(
-      "Closed because this memory is no longer available. A related memory may have been forgotten.",
+      gt(
+        "Closed because this memory is no longer available. A related memory may have been forgotten.",
+      ),
     );
     void navigate({
       to: "/settings/memory",
@@ -1124,7 +1130,9 @@ export function MemoryDetails({
                   <p className="whitespace-pre-wrap break-words">{item.payload.text}</p>
                   <p>{gt("Scope: {scope}", { scope: scopeTitle(item.scope) })}</p>
                   {edit.reviewing && edit.ownRequest !== "pending" ? (
-                    <p>Current revision: {item.revision.revisionId}</p>
+                    <p>
+                      {gt("Current revision: {revision}", { revision: item.revision.revisionId })}
+                    </p>
                   ) : null}
                 </>
               ) : null}
@@ -1153,9 +1161,9 @@ export function MemoryDetails({
             <>
               {value.resolutions.length > 0 ? (
                 <div>
-                  <h3 className="text-sm font-medium">Resolution history</h3>
+                  <h3 className="text-sm font-medium">{gt("Resolution history")}</h3>
                   <p className="text-xs leading-normal text-muted-foreground/80">
-                    History updates live. Start at the first page to see new changes.
+                    {gt("History updates live. Start at the first page to see new changes.")}
                   </p>
                 </div>
               ) : null}
@@ -1164,13 +1172,21 @@ export function MemoryDetails({
                 return (
                   <MemoryHistorySection
                     key={entry.resolution.resolutionId}
-                    title="Resolution"
-                    description={`${display.label} · ${display.providerLabel} · ${formatTimestamp(display.appliedAtUtc, "locale")}`}
+                    title={gt("Resolution")}
+                    description={`${statusLabel(display.label)} · ${display.providerLabel} · ${formatTimestamp(display.appliedAtUtc, "locale")}`}
                   >
-                    <p>Effective model: {display.effectiveModel}</p>
-                    <p>Resolved on {deviceName(display.resolvingEnvironmentId)}</p>
-                    <p>Revert deadline: {formatTimestamp(display.revertDeadlineUtc, "locale")}</p>
-                    <p>{entry.payload?.judgment ?? "Retained judgment unavailable."}</p>
+                    <p>{gt("Effective model: {model}", { model: display.effectiveModel })}</p>
+                    <p>
+                      {gt("Resolved on {device}", {
+                        device: deviceName(display.resolvingEnvironmentId),
+                      })}
+                    </p>
+                    <p>
+                      {gt("Revert deadline: {time}", {
+                        time: formatTimestamp(display.revertDeadlineUtc, "locale"),
+                      })}
+                    </p>
+                    <p>{entry.payload?.judgment ?? gt("Retained judgment unavailable.")}</p>
                     {item?.status === "active" &&
                     memoryEnabled &&
                     item.revision.revisionId === entry.resolution.resultRevisionId &&
@@ -1227,7 +1243,9 @@ export function MemoryDetails({
                 </MemoryHistorySection>
               ))}
               {value.revertResults.map((result) => (
-                <p key={result.operationId}>{presentMemoryRevertResult(result).label}</p>
+                <p key={result.operationId}>
+                  {statusLabel(presentMemoryRevertResult(result).label)}
+                </p>
               ))}
               {value.reports.length > 0 ? (
                 <MemoryReportRetrySettings
@@ -1303,6 +1321,8 @@ export function MemoryRevertControl({
   >;
   onSettled: () => void;
 }) {
+  const gt = useGT();
+  const statusLabel = useMemoryStatusLabel();
   const { environments } = useEnvironments();
   const registry = useContext(RegistryContext);
   const canWrite = useAtomValue(memoryEnvironment.revertResolution.permissionAtom(environmentId));
@@ -1357,6 +1377,7 @@ export function MemoryRevertControl({
     history: revertHistory,
     requireCompleteHistory: !supportsInputs,
     now: openedAt,
+    gt,
     ...(selected ? { restoredRevisionId: selected } : {}),
   });
   const available = canWrite && connection !== null && display.canRevert;
@@ -1412,7 +1433,7 @@ export function MemoryRevertControl({
     setBusy(false);
     if (!liveDestination()) return;
     if (response._tag === "Failure") {
-      setError("Revert request failed. Try again to continue this request.");
+      setError(gt("Revert request failed. Try again to continue this request."));
       return;
     }
     setResult(response.value);
@@ -1423,16 +1444,16 @@ export function MemoryRevertControl({
   }
   return (
     <div>
-      <p>{display.windowLabel}</p>
-      {display.timeNotice ? <p>{display.timeNotice}</p> : null}
+      <p>{statusLabel(display.windowLabel)}</p>
+      {display.timeNotice ? <p>{statusLabel(display.timeNotice)}</p> : null}
       {display.notice ? (
         <p className="text-xs leading-normal text-muted-foreground/80" role="status">
           {display.notice}
         </p>
       ) : null}
-      {display.reason ? <p>{display.reason}</p> : null}
+      {display.reason ? <p>{statusLabel(display.reason)}</p> : null}
       {supportsInputs && originals.error ? (
-        <p role="alert">Could not load retained originals.</p>
+        <p role="alert">{gt("Could not load retained originals.")}</p>
       ) : null}
       {originalCursor ? (
         <Button
@@ -1445,7 +1466,7 @@ export function MemoryRevertControl({
             setIntent(null);
           }}
         >
-          First originals page
+          {gt("First originals page")}
         </Button>
       ) : null}
       {supportsInputs && originalPage?.nextCursor ? (
@@ -1459,15 +1480,15 @@ export function MemoryRevertControl({
             setIntent(null);
           }}
         >
-          Next originals page
+          {gt("Next originals page")}
         </Button>
       ) : null}
-      {!canWrite ? <p>Memory write permission is required to revert.</p> : null}
-      {result ? <p role="status">{presentMemoryRevertResult(result).label}</p> : null}
+      {!canWrite ? <p>{gt("Memory write permission is required to revert.")}</p> : null}
+      {result ? <p role="status">{statusLabel(presentMemoryRevertResult(result).label)}</p> : null}
       {error ? <p role="alert">{error}</p> : null}
       {(!result || result.status === "refused") && available ? (
-        <div role="group" aria-label="Revert confirmation">
-          <p>Choose the retained original to restore.</p>
+        <div role="group" aria-label={gt("Revert confirmation")}>
+          <p>{gt("Choose the retained original to restore.")}</p>
           {display.restorableRevisionIds.map((revisionId) => {
             const index = revertHistory.revisions.findIndex(
               (entry) => entry.revision.revisionId === revisionId,
@@ -1484,14 +1505,14 @@ export function MemoryRevertControl({
                   onChange={() => setSelected(revisionId)}
                 />
                 <span>
-                  Original {index + 1} · {formatTimestamp(original.revision.createdAtUtc, "locale")}{" "}
-                  ·{" "}
+                  {gt("Original {number}", { number: index + 1 })} ·{" "}
+                  {formatTimestamp(original.revision.createdAtUtc, "locale")} ·{" "}
                   {environments.find(
                     (device) => device.environmentId === original.revision.provenance.environmentId,
-                  )?.label ?? "Unknown device"}
+                  )?.label ?? gt("Unknown device")}
                 </span>
                 <p className="whitespace-pre-wrap break-words">
-                  {original.payload?.text ?? "Retained original is too large to preview."}
+                  {original.payload?.text ?? gt("Retained original is too large to preview.")}
                 </p>
               </label>
             );
@@ -1502,7 +1523,7 @@ export function MemoryRevertControl({
             disabled={!selected || busy}
             onClick={() => void submit()}
           >
-            Revert resolution
+            {gt("Revert resolution")}
           </Button>
           <Button
             size="sm"
@@ -1514,7 +1535,7 @@ export function MemoryRevertControl({
               setError(null);
             }}
           >
-            Cancel
+            {gt("Cancel")}
           </Button>
         </div>
       ) : null}

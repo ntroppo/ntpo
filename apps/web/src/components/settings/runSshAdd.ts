@@ -1,3 +1,4 @@
+import { englishFleetText, type FleetText } from "@ntpo/client-runtime/state/fleet-text";
 import type { ConnectionOnboarding } from "@ntpo/client-runtime/connection";
 import {
   type AtomCommandResult,
@@ -28,9 +29,10 @@ export async function runSshAdd(
     readonly target: DesktopSshEnvironmentTarget;
     readonly expectedEnvironmentId: EnvironmentId | null;
     readonly report: (progress: DesktopSshPreparationProgress) => void;
+    readonly gt?: FleetText;
   },
 ): Promise<PendingSshAddOutcome> {
-  const { target } = input;
+  const { target, gt = englishFleetText } = input;
   const result = await connect({
     target,
     label: "",
@@ -52,7 +54,10 @@ export async function runSshAdd(
     _tag: "failed",
     message:
       current._tag === "Success" && current.value?.status?.state === "ready"
-        ? `ntpo is ready on ${target.alias}, but the connection couldn't be saved. ${message}`
+        ? gt("ntpo is ready on {host}, but the connection couldn't be saved. {message}", {
+            host: target.alias,
+            message,
+          })
         : message,
   };
 }

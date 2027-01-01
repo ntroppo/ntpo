@@ -1,12 +1,10 @@
+import { useGT } from "gt-react";
 import { Children, type ReactNode } from "react";
 import { OpenAI } from "../Icons";
 
-export function CodexSignInDescription({
-  label = "Complete sign-in in your browser.",
-}: {
-  readonly label?: string;
-}) {
-  return <div className="leading-relaxed">{label}</div>;
+export function CodexSignInDescription({ label }: { readonly label?: string }) {
+  const gt = useGT();
+  return <div className="leading-relaxed">{label ?? gt("Complete sign-in in your browser.")}</div>;
 }
 export function CodexWelcomeCard({
   title,

@@ -1,4 +1,9 @@
-import { EnvironmentId, type SshHostResult, type SshHostStatus } from "@ntpo/contracts";
+import {
+  buildSshKeyAuthInstructions,
+  EnvironmentId,
+  type SshHostResult,
+  type SshHostStatus,
+} from "@ntpo/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { Atom, AtomRegistry } from "effect/reactivity";
@@ -7,6 +12,7 @@ import { it as effectIt } from "@effect/vitest";
 
 import {
   createSshRuntimeState,
+  sshKeyAuthInstructionText,
   sshRuntimeBuildOrder,
   sshRuntimeRecoveryText,
   sshRuntimeStatusText,
@@ -34,6 +40,24 @@ function harness(reply: SshHostResult = waiting) {
 }
 
 describe("Desktop SSH runtime state", () => {
+  it("translates the standard key instruction and keeps any other wording", () => {
+    const translated: Array<string> = [];
+    const gt = (source: string, values?: Record<string, string | number>) => {
+      translated.push(source);
+      return `[${Object.values(values ?? {}).join(",")}]`;
+    };
+    const context = { originLabel: "My PC", host: "box.test", user: "ops", port: 22 };
+    for (const key of [{}, { publicKey: "ssh-ed25519 key", generatedKey: true }]) {
+      const { instruction } = buildSshKeyAuthInstructions({ ...context, ...key });
+      expect(sshKeyAuthInstructionText(instruction)).toBe(instruction);
+      expect(sshKeyAuthInstructionText(instruction, gt)).toBe("[box.test] [My PC]");
+    }
+    expect(translated).toHaveLength(4);
+    expect(sshKeyAuthInstructionText("Ask the owner for access.", gt)).toBe(
+      "Ask the owner for access.",
+    );
+  });
+
   effectIt.effect("shows the server detail for a blocked newer unowned runtime", () =>
     Effect.sync(() => {
       const detail =

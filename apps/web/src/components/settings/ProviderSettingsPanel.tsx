@@ -140,10 +140,11 @@ function providerInstanceName(instance: ProviderInstanceConfig): string {
 }
 
 async function confirmProviderInstanceRemoval(
+  gt: ReturnType<typeof useGT>,
   question: string,
   consequence = "",
 ): Promise<boolean> {
-  const message = `${question}\nIts saved settings, including any custom binary path, will be removed.${consequence}`;
+  const message = `${question}\n${gt("Its saved settings, including any custom binary path, will be removed.")}${consequence}`;
   const confirmed = await settlePromise(() =>
     ensureLocalApi().dialogs.confirm(message, { variant: "destructive" }),
   );
@@ -673,7 +674,9 @@ export function EnvironmentProviderSettings({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: `Could not update ${PROVIDER_DISPLAY_NAMES[candidate.driver] ?? candidate.driver}`,
+            title: gt("Could not update {provider}", {
+              provider: PROVIDER_DISPLAY_NAMES[candidate.driver] ?? candidate.driver,
+            }),
             description:
               error instanceof Error
                 ? error.message
@@ -855,6 +858,7 @@ export function EnvironmentProviderSettings({
   const deleteInstance = useStableCallback(
     async (instanceId: ProviderInstanceId, instance: ProviderInstanceConfig) => {
       const confirmed = await confirmProviderInstanceRemoval(
+        gt,
         gt("Remove the {provider} provider instance?", {
           provider: providerInstanceName(instance),
         }),
@@ -883,10 +887,11 @@ export function EnvironmentProviderSettings({
       resolveProviderInstanceEnabled(instance) &&
       !resolveProviderInstanceEnabled({ driver: driverKind });
     const confirmed = await confirmProviderInstanceRemoval(
+      gt,
       gt("Reset the {provider} provider to its defaults?", {
         provider: providerInstanceName(instance),
       }),
-      turnsOff ? " It will also be turned off." : "",
+      turnsOff ? ` ${gt("It will also be turned off.")}` : "",
     );
     if (!confirmed) return;
     const result = await persistProviderInstance({ operation: "remove", instanceId });
@@ -923,7 +928,9 @@ export function EnvironmentProviderSettings({
     ) => {
       if (!readEnvironmentScope(environmentId, AuthProvidersManageScope))
         throw new Error(
-          "This device can't change providers on this environment. Ask its owner for full access.",
+          gt(
+            "This device can't change providers on this environment. Ask its owner for full access.",
+          ),
         );
       await persistInstance(instanceId, next, { throwOnFailure: true, expectedInstance });
     },

@@ -1,3 +1,4 @@
+import { englishFleetText, type FleetText } from "@ntpo/client-runtime/state/fleet-text";
 import type {
   ServerProvider,
   ServerProviderVersionAdvisory,
@@ -115,16 +116,22 @@ export function getProviderVersionLabel(version: string | null | undefined) {
   return /^\d/.test(version) ? `v${version}` : version;
 }
 
-const COMPATIBILITY_TITLES = {
-  graceful: "Limited support",
-  unsupported: "Unsupported version",
-  broken: "Known broken version",
-} as const;
+function compatibilityTitle(status: "graceful" | "unsupported" | "broken", gt: FleetText) {
+  switch (status) {
+    case "graceful":
+      return gt("Limited support");
+    case "unsupported":
+      return gt("Unsupported version");
+    case "broken":
+      return gt("Known broken version");
+  }
+}
 
 export function getProviderVersionAdvisoryPresentation(
   advisory: ServerProviderVersionAdvisory | undefined,
   compatibility?: ServerProviderCompatibilityAdvisory | undefined,
   showCompatibility = true,
+  gt: FleetText = englishFleetText,
 ): {
   readonly title: string;
   readonly detail: string;
@@ -147,10 +154,12 @@ export function getProviderVersionAdvisoryPresentation(
 
     const isAlreadyLatest = advisory?.status === "current";
     return {
-      title: COMPATIBILITY_TITLES[compatibility.status],
+      title: compatibilityTitle(compatibility.status, gt),
       detail:
         compatibility.message ??
-        (recommendation ? `Use ${recommendation} for full support.` : "Update for full support."),
+        (recommendation
+          ? gt("Use {version} for full support.", { version: recommendation })
+          : gt("Update for full support.")),
       updateCommand:
         targetVersion || latestIsIncompatible || isAlreadyLatest
           ? null
@@ -168,17 +177,16 @@ export function getProviderVersionAdvisoryPresentation(
     return null;
   }
 
-  const label = "Update available";
   const version = advisory.latestVersion;
   const versionLabel = getProviderVersionLabel(version);
 
   return {
-    title: label,
+    title: gt("Update available"),
     detail:
       advisory.message ??
       (versionLabel
-        ? `${label}: install ${versionLabel}.`
-        : `${label}: install the latest provider version.`),
+        ? gt("Update available: install {version}.", { version: versionLabel })
+        : gt("Update available: install the latest provider version.")),
     updateCommand: advisory.updateCommand,
     emphasis: "normal" as const,
     targetVersion: null,

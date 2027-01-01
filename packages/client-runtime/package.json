@@ -131,6 +131,10 @@
       "types": "./src/device/hubAccess.ts",
       "default": "./src/device/hubAccess.ts"
     },
+    "./state/fleet-text": {
+      "types": "./src/state/fleetText.ts",
+      "default": "./src/state/fleetText.ts"
+    },
     "./state/global-skills": {
       "types": "./src/state/globalSkills.ts",
       "default": "./src/state/globalSkills.ts"

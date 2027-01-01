@@ -105,7 +105,7 @@ export function UsageProviderSettings({
                 title={label}
                 description={
                   <span className="break-all">
-                    CLI Proxy{source.enabled ? "" : " · Disabled"}
+                    CLI Proxy{source.enabled ? "" : ` · ${gt("Disabled")}`}
                     {label !== source.url ? ` · ${source.url}` : ""}
                   </span>
                 }

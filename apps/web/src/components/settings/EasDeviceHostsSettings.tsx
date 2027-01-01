@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { msg, useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { useId, useRef, useState } from "react";
 import * as Cause from "effect/Cause";
@@ -43,10 +43,10 @@ import { SettingsRow } from "./settingsLayout";
 
 const FROM_THREAD_PROJECT = "thread-project";
 
-const CREDENTIAL_SOURCES: Record<DeviceEasAccount["credentialSource"], string> = {
-  settings: "the access token saved here",
-  env: "EXPO_TOKEN on the server",
-  "eas-login": "the server's eas login",
+const SIGNED_IN_WITH: Record<DeviceEasAccount["credentialSource"], string> = {
+  settings: msg("Signed in as {account} with the access token saved here."),
+  env: msg("Signed in as {account} with EXPO_TOKEN on the server."),
+  "eas-login": msg("Signed in as {account} with the server's eas login."),
 };
 
 const failureMessage = (cause: Cause.Cause<unknown>) => {
@@ -120,7 +120,9 @@ export function EasDeviceHostsSettings(props: { environmentId: EnvironmentId | n
                   <p className="flex items-center gap-1.5 truncate font-medium">
                     <CloudIcon className="size-3.5 shrink-0" /> {host.label}
                   </p>
-                  <p className="truncate text-xs text-muted-foreground">{easSessionLimits(host)}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {easSessionLimits(host, gt)}
+                  </p>
                 </div>
                 <div className="flex shrink-0 gap-1">
                   <Button
@@ -221,8 +223,8 @@ export function EasDeviceHostEditor(props: {
   const problem = valid
     ? null
     : draft.maxSessionMinutes > 0 && draft.idleMinutes >= draft.maxSessionMinutes
-      ? "Idle minutes must be smaller than session minutes."
-      : "Give the host a label and limits within the ranges shown.";
+      ? gt("Idle minutes must be smaller than session minutes.")
+      : gt("Give the host a label and limits within the ranges shown.");
   const apps = account.status === "signed-in" ? account.account.apps : [];
 
   // A check answers for the credential it was asked about: a later check or a
@@ -379,7 +381,9 @@ export function EasDeviceHostEditor(props: {
             <div className="flex items-center justify-between gap-3 rounded-lg border border-border/60 px-3 py-2.5">
               <p role="status" className="min-w-0 text-xs text-muted-foreground">
                 {account.status === "signed-in"
-                  ? `Signed in as ${account.account.signedInAs} with ${CREDENTIAL_SOURCES[account.account.credentialSource]}.`
+                  ? gt(SIGNED_IN_WITH[account.account.credentialSource], {
+                      account: account.account.signedInAs,
+                    })
                   : account.status === "failed"
                     ? account.error
                     : account.status === "checking"
@@ -393,7 +397,7 @@ export function EasDeviceHostEditor(props: {
                 disabled={props.busy || account.status === "checking"}
                 onClick={() => void checkAccount()}
               >
-                {account.status === "checking" ? <Spinner size="xs" /> : null} Check account
+                {account.status === "checking" ? <Spinner size="xs" /> : null} {gt("Check account")}
               </Button>
             </div>
             <div className="space-y-1.5 text-sm">
@@ -413,7 +417,7 @@ export function EasDeviceHostEditor(props: {
                   <SelectValue>
                     {(value: string) =>
                       value === FROM_THREAD_PROJECT
-                        ? "From the thread's project"
+                        ? gt("From the thread's project")
                         : (apps.find((app) => app.id === value)?.fullName ?? value)
                     }
                   </SelectValue>
@@ -439,14 +443,14 @@ export function EasDeviceHostEditor(props: {
               </p>
             </div>
             <div className="grid grid-cols-3 gap-3 text-sm">
-              {limit("maxConcurrentSessions", "Sessions at once", 20)}
-              {limit("maxSessionMinutes", "Session minutes", 115)}
-              {limit("idleMinutes", "Idle minutes", 60)}
+              {limit("maxConcurrentSessions", gt("Sessions at once"), 20)}
+              {limit("maxSessionMinutes", gt("Session minutes"), 115)}
+              {limit("idleMinutes", gt("Idle minutes"), 60)}
             </div>
             <p className="text-xs text-muted-foreground">
-              Expo allows sessions of up to 40 minutes on free accounts and 115 on paid ones, and
-              ends one after the idle minutes without activity, so idle minutes must be smaller than
-              session minutes.
+              {gt(
+                "Expo allows sessions of up to 40 minutes on free accounts and 115 on paid ones, and ends one after the idle minutes without activity, so idle minutes must be smaller than session minutes.",
+              )}
               {props.isNew
                 ? null
                 : gt(" Saving restarts this host, which stops its running sessions.")}
@@ -462,7 +466,7 @@ export function EasDeviceHostEditor(props: {
               {gt("Cancel")}
             </Button>
             <Button type="submit" disabled={props.busy || !valid}>
-              {props.busy ? <Spinner size="xs" /> : null} Save host
+              {props.busy ? <Spinner size="xs" /> : null} {gt("Save host")}
             </Button>
           </DialogFooter>
         </form>

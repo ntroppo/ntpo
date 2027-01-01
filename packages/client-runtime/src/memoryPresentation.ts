@@ -20,6 +20,7 @@ import {
   type ExecutionEnvironmentCapabilities,
   type MemoryTaskGrantCeiling,
 } from "@ntpo/contracts";
+import { englishFleetText, type FleetText } from "./state/fleetText.ts";
 
 const MEMORY_REVOCATION_NOTICE =
   "Removing a device applies to later requests and to results still on the hub.";
@@ -134,8 +135,9 @@ export function presentMemoryRevert(input: {
   readonly restoredRevisionId?: MemoryRevisionId;
 
   readonly requireCompleteHistory?: boolean;
+  readonly gt?: FleetText;
 }) {
-  const { item, entry, history, now, restoredRevisionId } = input;
+  const { item, entry, history, now, restoredRevisionId, gt = englishFleetText } = input;
   const resolution = entry.resolution;
   const result = history.revertResults.find(
     (value) => value.resolutionId === resolution.resolutionId && value.memoryId === item.memoryId,
@@ -174,7 +176,9 @@ export function presentMemoryRevert(input: {
     canRevert: reason === null,
     notice:
       result?.status === "refused"
-        ? `Last revert attempt was refused: ${result.failureCode.replaceAll("_", " ")}`
+        ? gt("Last revert attempt was refused: {reason}", {
+            reason: result.failureCode.replaceAll("_", " "),
+          })
         : null,
     reason,
     windowLabel: "Revert once within 30 days of resolution",

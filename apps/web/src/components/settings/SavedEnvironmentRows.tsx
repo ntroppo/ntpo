@@ -1,12 +1,9 @@
+import { useGT } from "gt-react";
 import { useEffect, useEffectEvent, useState } from "react";
-import {
-  AuthRelayWriteScope,
-  connectReachabilityHelpUrl,
-  formatConnectReachable,
-} from "@ntpo/contracts";
+import { AuthRelayWriteScope, connectReachabilityHelpUrl } from "@ntpo/contracts";
 
 import { SettingsRow } from "./settingsLayout";
-import { searchableSetting } from "./settingsSearch";
+import { useTranslatedSearchableSetting } from "./useTranslatedSearchableSetting";
 
 import { Button } from "../ui/button";
 import { useNtpoConnectAuthPrompt } from "../clerk/useNtpoConnectAuthPrompt";
@@ -26,7 +23,7 @@ function CloudLinkSwitch({
   disabled,
   disabledReason,
   onCheckedChange,
-  ariaLabel = "Enable ntpo Connect",
+  ariaLabel,
 }: {
   readonly checked: boolean;
   readonly disabled: boolean;
@@ -34,9 +31,10 @@ function CloudLinkSwitch({
   readonly onCheckedChange?: (enabled: boolean) => void;
   readonly ariaLabel?: string;
 }) {
+  const gt = useGT();
   const control = (
     <Switch
-      aria-label={ariaLabel}
+      aria-label={ariaLabel ?? gt("Enable ntpo Connect")}
       checked={checked}
       disabled={disabled}
       {...(onCheckedChange ? { onCheckedChange } : {})}
@@ -53,6 +51,8 @@ function CloudLinkSwitch({
 }
 
 function ConfiguredCloudLinkRow({ canManageRelay }: { readonly canManageRelay: boolean }) {
+  const gt = useGT();
+  const setting = useTranslatedSearchableSetting();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const {
     isSignedIn,
@@ -71,7 +71,7 @@ function ConfiguredCloudLinkRow({ canManageRelay }: { readonly canManageRelay: b
 
   const disabledReason = canManageRelay
     ? null
-    : "Your session does not have permission to manage ntpo Connect access.";
+    : gt("Your session does not have permission to manage ntpo Connect access.");
   const isBusy = isUpdating || isUpdatingPreference;
   const switchDisabled =
     !canManageRelay ||
@@ -83,7 +83,7 @@ function ConfiguredCloudLinkRow({ canManageRelay }: { readonly canManageRelay: b
   const signedOut = isSignedIn === false;
   const signInButton = (
     <Button size="sm" variant="outline" onClick={openAuthPrompt}>
-      Sign in
+      {gt("Sign in")}
     </Button>
   );
   const refreshLinkState = useEffectEvent(primaryCloudLinkState.refresh);
@@ -95,10 +95,20 @@ function ConfiguredCloudLinkRow({ canManageRelay }: { readonly canManageRelay: b
   const reachability = managedTunnelActive ? primaryCloudLinkState.data?.reachability : undefined;
   const reachabilityStatus =
     reachability?.status === "reachable" ? (
-      formatConnectReachable(reachability)
+      [
+        gt("Tunnel connected"),
+        reachability.readyConnections === null
+          ? null
+          : gt("{count, plural, one {# connection} other {# connections}}", {
+              count: reachability.readyConnections,
+            }),
+        reachability.protocol?.toUpperCase(),
+      ]
+        .filter(Boolean)
+        .join(" · ")
     ) : reachability?.status === "unreachable" ? (
       <span className="block text-destructive">
-        {[reachability.reason, reachability.hint, `Fix: ${reachability.fix}`]
+        {[reachability.reason, reachability.hint, gt("Fix: {fix}", { fix: reachability.fix })]
           .filter(Boolean)
           .join(" ")}{" "}
         <a
@@ -107,7 +117,7 @@ function ConfiguredCloudLinkRow({ canManageRelay }: { readonly canManageRelay: b
           rel="noreferrer"
           className="underline underline-offset-2"
         >
-          More info
+          {gt("More info")}
         </a>
       </span>
     ) : null;
@@ -124,15 +134,15 @@ function ConfiguredCloudLinkRow({ canManageRelay }: { readonly canManageRelay: b
       toastManager.add({
         type: "success",
         title: enabled
-          ? "ntpo Connect linked"
+          ? gt("ntpo Connect linked")
           : publishAgentActivity
-            ? "ntpo Connect tunnel disabled"
-            : "ntpo Connect unlinked",
+            ? gt("ntpo Connect tunnel disabled")
+            : gt("ntpo Connect unlinked"),
         description: enabled
-          ? "This environment is available through ntpo Connect."
+          ? gt("This environment is available through ntpo Connect.")
           : publishAgentActivity
-            ? "The managed tunnel was removed. Agent activity publishing stays on."
-            : "This environment is no longer available through ntpo Connect.",
+            ? gt("The managed tunnel was removed. Agent activity publishing stays on.")
+            : gt("This environment is no longer available through ntpo Connect."),
       });
     }
     setIsUpdating(false);
@@ -149,10 +159,10 @@ function ConfiguredCloudLinkRow({ canManageRelay }: { readonly canManageRelay: b
     if (ok) {
       toastManager.add({
         type: "success",
-        title: enabled ? "Agent activity enabled" : "Agent activity disabled",
+        title: enabled ? gt("Agent activity enabled") : gt("Agent activity disabled"),
         description: enabled
-          ? "This environment publishes agent activity to your mobile clients."
-          : "This environment will stop publishing agent activity.",
+          ? gt("This environment publishes agent activity to your mobile clients.")
+          : gt("This environment will stop publishing agent activity."),
       });
     }
     setIsUpdatingPreference(false);
@@ -168,10 +178,14 @@ function ConfiguredCloudLinkRow({ canManageRelay }: { readonly canManageRelay: b
     if (ok) {
       toastManager.add({
         type: "success",
-        title: enabled ? "Webhooks held while offline" : "Webhooks no longer held",
+        title: enabled ? gt("Webhooks held while offline") : gt("Webhooks no longer held"),
         description: enabled
-          ? "ntpo Connect keeps webhook requests for up to 24 hours while this environment is offline."
-          : "Requests to an offline environment now fail. Anything already held is still delivered.",
+          ? gt(
+              "ntpo Connect keeps webhook requests for up to 24 hours while this environment is offline.",
+            )
+          : gt(
+              "Requests to an offline environment now fail. Anything already held is still delivered.",
+            ),
       });
     }
     setIsUpdatingPreference(false);
@@ -181,21 +195,29 @@ function ConfiguredCloudLinkRow({ canManageRelay }: { readonly canManageRelay: b
     <>
       {isElectron ? (
         <SettingsRow
-          title={searchableSetting("ntpo-connect").title}
+          title={setting("ntpo-connect").title}
           description={
             signedOut
-              ? "Sign in to make this environment available to your other devices through ntpo Connect."
+              ? gt(
+                  "Sign in to make this environment available to your other devices through ntpo Connect.",
+                )
               : linkRevoked
-                ? "This environment was removed from ntpo Connect. Turn it on to link it again."
+                ? gt("This environment was removed from ntpo Connect. Turn it on to link it again.")
                 : managedTunnelActive
                   ? reachability?.status === "unreachable"
-                    ? "ntpo Connect is on, but other devices cannot reach this environment."
+                    ? gt("ntpo Connect is on, but other devices cannot reach this environment.")
                     : reachability?.status === "reachable"
-                      ? "This environment is available to your other devices through ntpo Connect."
-                      : "ntpo Connect is on. Reachability has not been checked yet."
+                      ? gt(
+                          "This environment is available to your other devices through ntpo Connect.",
+                        )
+                      : gt("ntpo Connect is on. Reachability has not been checked yet.")
                   : managedTunnelOutOfSync
-                    ? "ntpo Connect is out of sync. This environment is linked only to publish agent activity, so other devices cannot connect. Turn ntpo Connect on to repair it."
-                    : "Make this environment available to your other devices through ntpo Connect."
+                    ? gt(
+                        "ntpo Connect is out of sync. This environment is linked only to publish agent activity, so other devices cannot connect. Turn ntpo Connect on to repair it.",
+                      )
+                    : gt(
+                        "Make this environment available to your other devices through ntpo Connect.",
+                      )
           }
           status={operationError ?? primaryCloudLinkState.error ?? reachabilityStatus}
           control={
@@ -213,24 +235,28 @@ function ConfiguredCloudLinkRow({ canManageRelay }: { readonly canManageRelay: b
         />
       ) : linkRevoked ? (
         <SettingsRow
-          title={searchableSetting("ntpo-connect").title}
-          description="This environment was removed from ntpo Connect. Run the ntpo connect command on the host to link it again."
+          title={setting("ntpo-connect").title}
+          description={gt(
+            "This environment was removed from ntpo Connect. Run the ntpo connect command on the host to link it again.",
+          )}
         />
       ) : null}
       {signedOut && isElectron ? null : (
         <SettingsRow
-          title={searchableSetting("publish-agent-activity").title}
+          title={setting("publish-agent-activity").title}
           description={
             signedOut
-              ? "Sign in to send activity to mobile notifications and Live Activities."
-              : "Send activity to mobile notifications and Live Activities without ntpo Connect."
+              ? gt("Sign in to send activity to mobile notifications and Live Activities.")
+              : gt(
+                  "Send activity to mobile notifications and Live Activities without ntpo Connect.",
+                )
           }
           control={
             signedOut ? (
               signInButton
             ) : (
               <CloudLinkSwitch
-                ariaLabel="Publish agent activity to mobile clients"
+                ariaLabel={gt("Publish agent activity to mobile clients")}
                 checked={publishAgentActivity}
                 disabled={switchDisabled}
                 disabledReason={disabledReason}
@@ -242,11 +268,13 @@ function ConfiguredCloudLinkRow({ canManageRelay }: { readonly canManageRelay: b
       )}
       {managedTunnelActive && !signedOut ? (
         <SettingsRow
-          title={searchableSetting("hold-webhooks-while-offline").title}
-          description="Keep webhook requests for up to 24 hours while this environment is offline, then deliver them. Off: ntpo Connect only forwards requests and stores nothing."
+          title={setting("hold-webhooks-while-offline").title}
+          description={gt(
+            "Keep webhook requests for up to 24 hours while this environment is offline, then deliver them. Off: ntpo Connect only forwards requests and stores nothing.",
+          )}
           control={
             <CloudLinkSwitch
-              ariaLabel="Hold webhook requests while this environment is offline"
+              ariaLabel={gt("Hold webhook requests while this environment is offline")}
               checked={holdWebhooksWhileOffline}
               disabled={switchDisabled}
               disabledReason={disabledReason}
@@ -266,12 +294,15 @@ export function CloudLinkRow({
   readonly canReadRelay: boolean;
   readonly canManageRelay: boolean;
 }) {
+  const gt = useGT();
   if (!hasCloudPublicConfig()) return null;
   if (!canReadRelay) {
     return (
       <SettingsRow
         title="ntpo Connect"
-        description="To edit these settings, pair this connection with both View relay and Manage relay permissions."
+        description={gt(
+          "To edit these settings, pair this connection with both View relay and Manage relay permissions.",
+        )}
       />
     );
   }

@@ -81,7 +81,7 @@ export function SettingsPageShell({
 
   return (
     <SidebarInset
-      {...workspaceAreaProps("settings", 1, "Settings content")}
+      {...workspaceAreaProps("settings", 1, gt("Settings content"))}
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none isolate"
     >
       <div

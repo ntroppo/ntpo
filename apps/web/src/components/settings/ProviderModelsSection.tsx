@@ -216,19 +216,21 @@ export function ProviderModelsSection({
     if (!canManageCustomModels || driverKind === "antigravity" || isSaving) return;
     const normalized = normalizeCustomModelSlug(input);
     if (!normalized) {
-      setError("Enter a model slug.");
+      setError(gt("Enter a model slug."));
       return;
     }
     if (models.some((model) => !model.isCustom && model.slug === normalized)) {
-      setError("That model is already built in.");
+      setError(gt("That model is already built in."));
       return;
     }
     if (normalized.length > MAX_CUSTOM_MODEL_LENGTH) {
-      setError(`Model slugs must be ${MAX_CUSTOM_MODEL_LENGTH} characters or less.`);
+      setError(
+        gt("Model slugs must be {max} characters or less.", { max: MAX_CUSTOM_MODEL_LENGTH }),
+      );
       return;
     }
     if (customModels.some((entry) => entry.slug === normalized)) {
-      setError("That custom model is already saved.");
+      setError(gt("That custom model is already saved."));
       return;
     }
 
@@ -242,7 +244,7 @@ export function ProviderModelsSection({
       ]);
     } catch {
       if (attempt === addAttemptRef.current) {
-        setError("Could not save the custom model. Try again.");
+        setError(gt("Could not save the custom model. Try again."));
         setIsSaving(false);
       }
       return;
@@ -287,7 +289,7 @@ export function ProviderModelsSection({
       if (saved === true && attempt === editAttemptRef.current) setEditingSlug(null);
     } catch {
       if (attempt === editAttemptRef.current)
-        setError("Could not save the custom model. Try again.");
+        setError(gt("Could not save the custom model. Try again."));
     }
   };
 
@@ -459,13 +461,13 @@ export function ProviderModelsSection({
           return (
             <div key={`${instanceId}:${model.slug}:group`}>
               {!isShort && startsGroup && favoriteCount > 0 && group === "favorite"
-                ? groupLabel("Favorites", index === 0)
+                ? groupLabel(gt("Favorites"), index === 0)
                 : null}
               {!isShort && startsGroup && favoriteCount > 0 && group === "visible"
-                ? groupLabel("All", index === 0)
+                ? groupLabel(gt("All"), index === 0)
                 : null}
               {!isShort && startsGroup && group === "hidden"
-                ? groupLabel("Hidden from picker", index === 0)
+                ? groupLabel(gt("Hidden from picker"), index === 0)
                 : null}
               {renderRow(model)}
               {editingEntry ? (

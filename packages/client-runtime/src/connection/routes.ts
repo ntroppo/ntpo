@@ -1,3 +1,4 @@
+import { englishFleetText, type FleetText } from "../state/fleetText.ts";
 import { NTPO_CONNECT_COMING_SOON, isNtpoConnectEnabled } from "@ntpo/shared/ntpoConnect";
 import {
   isLocalLoopbackHost,
@@ -202,14 +203,17 @@ function routeAddressKey(route: ConnectionRoute): string | null {
   }
 }
 
-export function connectionRouteLabel(route: ConnectionRoute): string {
+export function connectionRouteLabel(
+  route: ConnectionRoute,
+  gt: FleetText = englishFleetText,
+): string {
   switch (connectionRouteKind(route)) {
     case "relay":
       return isNtpoConnectEnabled()
         ? "ntpo Connect"
-        : `${NTPO_CONNECT_COMING_SOON.title} · ${NTPO_CONNECT_COMING_SOON.status}`;
+        : `${NTPO_CONNECT_COMING_SOON.title} · ${gt(NTPO_CONNECT_COMING_SOON.status)}`;
     case "loopback":
-      return "This device";
+      return gt("This device");
     case "lan":
       return "LAN";
     case "tailnet":
@@ -230,11 +234,11 @@ export function connectionRouteLabel(route: ConnectionRoute): string {
     case "hub-proxy": {
       const profile = Option.getOrNull(route.profile);
       return profile?._tag === "HubProxyConnectionProfile" && profile.hubLabel
-        ? `via ${profile.hubLabel}`
-        : "via hub";
+        ? gt("via {route}", { route: profile.hubLabel })
+        : gt("via hub");
     }
     case "public":
-      return routeHostname(route) ?? "Remote link";
+      return routeHostname(route) ?? gt("Remote link");
   }
 }
 

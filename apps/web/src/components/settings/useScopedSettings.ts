@@ -1,3 +1,4 @@
+import { msg, useGT, useMessages } from "gt-react";
 import { AuthSettingsWriteScope, type EnvironmentId } from "@ntpo/contracts";
 import { useEnvironmentsWithScope } from "../../state/session";
 import {
@@ -99,6 +100,8 @@ export function useScopedSettingSource(keys: readonly (keyof ServerSettings)[]) 
 }
 
 function useRunScopedPlan() {
+  const gt = useGT();
+  const m = useMessages();
   const persistServer = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   return (
     environments: Parameters<typeof planScopedSettingsPatch>[1],
@@ -111,8 +114,8 @@ function useRunScopedPlan() {
     if (plan.unavailableReason) {
       toastManager.add({
         type: "warning",
-        title: "Setting not saved",
-        description: plan.unavailableReason,
+        title: gt("Setting not saved"),
+        description: m(plan.unavailableReason),
       });
       onFailed?.();
       return;
@@ -129,7 +132,7 @@ function useRunScopedPlan() {
             Cause.fail(
               new EnvironmentAuthorizationError({
                 requiredScope: missing,
-                message: "This connection lacks permission to change these settings.",
+                message: msg("This connection lacks permission to change these settings."),
               }),
             ),
           );
@@ -142,14 +145,23 @@ function useRunScopedPlan() {
       toastManager.add({
         type: "error",
         title:
-          savedEnvironmentCount > 0 ? "Setting saved on some environments" : "Setting not saved",
+          savedEnvironmentCount > 0
+            ? gt("Setting saved on some environments")
+            : gt("Setting not saved"),
         description: [
-          ...(clientSaveFailed ? ["Could not save settings on this device. Try again."] : []),
-          ...failedEnvironments.map(
-            ({ label, message }) => `Could not save on ${label}: ${message}`,
+          ...(clientSaveFailed ? [gt("Could not save settings on this device. Try again.")] : []),
+          ...failedEnvironments.map(({ label, message }) =>
+            gt("Could not save on {environment}: {reason}", {
+              environment: label,
+              reason: m(message),
+            }),
           ),
           ...(savedEnvironmentCount > 0
-            ? [`Saved on ${savedEnvironments.map(({ label }) => label).join(", ")}.`]
+            ? [
+                gt("Saved on {environments}.", {
+                  environments: savedEnvironments.map(({ label }) => label).join(", "),
+                }),
+              ]
             : []),
         ].join("\n"),
       });
@@ -158,6 +170,7 @@ function useRunScopedPlan() {
 }
 
 export function useUpdateScopedSettings() {
+  const gt = useGT();
   const { scope, environments, deviceOnly } = useSettingsScope();
   const run = useRunScopedPlan();
   /**
@@ -172,7 +185,7 @@ export function useUpdateScopedSettings() {
       options?.environmentId
         ? environments.filter((entry) => entry.environmentId === options.environmentId)
         : environments,
-      (current) => planScopedSettingsPatch(scope, current, patch, { deviceOnly }),
+      (current) => planScopedSettingsPatch(scope, current, patch, { deviceOnly, gt }),
       options?.onFailed,
     );
 }

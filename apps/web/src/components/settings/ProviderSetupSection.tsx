@@ -140,10 +140,12 @@ function ProviderSetupActions({
   const customBinaryStatus = !usesCustomBinary
     ? null
     : installation?.installedVersion
-      ? `Installed version ${installation.installedVersion}. Installation keeps the custom binary path.`
+      ? gt("Installed version {version}. Installation keeps the custom binary path.", {
+          version: installation.installedVersion,
+        })
       : enabled
-        ? "The configured Antigravity runtime is unavailable."
-        : "The configured Antigravity runtime has not been checked.";
+        ? gt("The configured Antigravity runtime is unavailable.")
+        : gt("The configured Antigravity runtime has not been checked.");
 
   async function runCommand<A, E>(
     label: string,
@@ -157,14 +159,14 @@ function ProviderSetupActions({
     pendingRef.current = false;
     setPendingLabel(null);
     if (settled._tag === "Failure") {
-      setError("Provider setup failed. Try again.");
+      setError(gt("Provider setup failed. Try again."));
       return false;
     }
     const result = settled.value;
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         const failure = squashAtomCommandFailure(result);
-        setError(failure instanceof Error ? failure.message : "Provider setup failed.");
+        setError(failure instanceof Error ? failure.message : gt("Provider setup failed."));
       }
       return false;
     }
@@ -173,10 +175,13 @@ function ProviderSetupActions({
 
   async function removeRuntime() {
     const confirmed = await ensureLocalApi().dialogs.confirm(
-      `Remove the downloaded Antigravity runtime from ${environmentLabel}? Google sign-in and thread history are kept.`,
+      gt(
+        "Remove the downloaded Antigravity runtime from {environment}? Google sign-in and thread history are kept.",
+        { environment: environmentLabel },
+      ),
     );
     if (confirmed) {
-      await runCommand("Removing runtime", () => removeInstall(target));
+      await runCommand(gt("Removing runtime"), () => removeInstall(target));
     }
   }
 
@@ -205,7 +210,9 @@ function ProviderSetupActions({
               ) : null}
               {!provider.setup?.canInstall && installation?.installedVersion ? (
                 <p className="text-muted-foreground">
-                  Installed version {installation.installedVersion}.
+                  {gt("Installed version {version}.", {
+                    version: installation.installedVersion,
+                  })}
                 </p>
               ) : null}
             </div>

@@ -1,5 +1,5 @@
 import { isNtpoFeatureEnabled } from "@ntpo/shared/ntpoFeatures";
-import { useGT } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   type EnvironmentId,
@@ -62,6 +62,7 @@ export function MemoryAdministration({
 }) {
   const statusLabel = useMemoryStatusLabel();
   const gt = useGT();
+  const m = useMessages();
   const registry = useContext(RegistryContext);
   const { environments } = useEnvironments();
   const connection = Option.getOrNull(usePreparedConnection(environmentId));
@@ -126,7 +127,9 @@ export function MemoryAdministration({
         readPreparedConnection(attempt.deviceId) !== attempt.connection)
     ) {
       recover(
-        "Device connection changed. Setup may be incomplete. Review the latest devices, then Replace key to recover or Remove to clean up.",
+        msg(
+          "Device connection changed. Setup may be incomplete. Review the latest devices, then Replace key to recover or Remove to clean up.",
+        ),
       );
     }
   });
@@ -139,7 +142,7 @@ export function MemoryAdministration({
     };
   }, []);
   const name = (id: EnvironmentId) =>
-    environments.find((e) => e.environmentId === id)?.label ?? "Unknown device";
+    environments.find((e) => e.environmentId === id)?.label ?? gt("Unknown device");
   const live = () =>
     mounted.current && connection !== null && readPreparedConnection(environmentId) === connection;
   const writable = (id: EnvironmentId) =>
@@ -157,12 +160,12 @@ export function MemoryAdministration({
       const result = await getHub({ environmentId, input: {} });
       if (!isCurrent() || generation !== loadGeneration.current) return;
       if (result._tag === "Success") setHub(result.value);
-      else setError("Could not load sharing settings.");
+      else setError(msg("Could not load sharing settings."));
       if (registry.get(memoryEnvironment.ownerSourceReadPolicyGet.permissionAtom(environmentId))) {
         const policy = await getOwner({ environmentId, input: {} });
         if (!isCurrent() || generation !== loadGeneration.current) return;
         if (policy._tag === "Success") setOwner(policy.value);
-        else setError("Could not load original conversation access.");
+        else setError(msg("Could not load original conversation access."));
       }
     })();
   };
@@ -204,11 +207,11 @@ export function MemoryAdministration({
     if (result._tag === "Failure") {
       if (versionConflict(result.cause)) {
         recover(
-          "Sharing changed on another device. Review the latest settings before trying again.",
+          msg("Sharing changed on another device. Review the latest settings before trying again."),
         );
         return;
       }
-      setError("Sharing update failed. Retry to continue the same request.");
+      setError(msg("Sharing update failed. Retry to continue the same request."));
       return;
     }
     intent.current = null;
@@ -245,9 +248,11 @@ export function MemoryAdministration({
       setRequester(null);
     } else if (versionConflict(result.cause)) {
       recover(
-        "Conversation access changed on another device. Review the latest settings before trying again.",
+        msg(
+          "Conversation access changed on another device. Review the latest settings before trying again.",
+        ),
       );
-    } else setError("Could not update access. Retry to continue the same request.");
+    } else setError(msg("Could not update access. Retry to continue the same request."));
   }
   async function addDevice(action: "provisionMember" | "rotateMemberCredential") {
     if (
@@ -261,18 +266,20 @@ export function MemoryAdministration({
     )
       return;
     if (!readPreparedConnection(device)) {
-      setError("Connect the device in Settings → Connections first.");
+      setError(msg("Connect the device in Settings → Connections first."));
       return;
     }
     try {
       decodeHubAddress(endpoint);
     } catch {
-      setError("Enter a valid Hub address using HTTPS, or HTTP for localhost.");
+      setError(msg("Enter a valid Hub address using HTTPS, or HTTP for localhost."));
       return;
     }
     if (loopbackAddress(endpoint)) {
       setError(
-        "Localhost points to the device itself. Enter a hub address reachable from the other device.",
+        msg(
+          "Localhost points to the device itself. Enter a hub address reachable from the other device.",
+        ),
       );
       return;
     }
@@ -289,7 +296,7 @@ export function MemoryAdministration({
         if (!live() || generation !== attemptGeneration.current) return;
         if (readPreparedConnection(device) !== deviceConnection) {
           recover(
-            "Device connection changed. Review the latest devices before setting it up again.",
+            msg("Device connection changed. Review the latest devices before setting it up again."),
           );
           return;
         }
@@ -337,7 +344,9 @@ export function MemoryAdministration({
       const attempt = deviceAttempt.current;
       if (attempt && readPreparedConnection(attempt.deviceId) !== attempt.connection) {
         recover(
-          "Device connection changed. Setup may be incomplete. Review the latest devices, then Replace key to recover or Remove to clean up.",
+          msg(
+            "Device connection changed. Setup may be incomplete. Review the latest devices, then Replace key to recover or Remove to clean up.",
+          ),
         );
         return;
       }
@@ -352,18 +361,22 @@ export function MemoryAdministration({
         "dimension" in failure.capacity &&
         failure.capacity.dimension === "members"
       ) {
-        recover("Device limit reached. Remove a device to add another.");
+        recover(msg("Device limit reached. Remove a device to add another."));
         return;
       }
       if (failure instanceof Error && failure.message === "revision_changed") {
         recover(
-          "Device settings changed during setup. Setup may be incomplete. Review the latest devices, then Replace key to recover or Remove to clean up.",
+          msg(
+            "Device settings changed during setup. Setup may be incomplete. Review the latest devices, then Replace key to recover or Remove to clean up.",
+          ),
         );
         return;
       }
       if (live())
         setError(
-          "Device setup did not finish. Retry to continue. If you reload, use Replace key on the device row to recover, or Remove to clean up.",
+          msg(
+            "Device setup did not finish. Retry to continue. If you reload, use Replace key on the device row to recover, or Remove to clean up.",
+          ),
         );
     };
     await setUpDevice()
@@ -509,7 +522,7 @@ export function MemoryAdministration({
         {error ? (
           <SettingsRow
             title={gt("Could not complete request")}
-            description={<span role="alert">{error}</span>}
+            description={<span role="alert">{m(error)}</span>}
             control={
               <div className="flex gap-2">
                 <Button
@@ -544,7 +557,9 @@ export function MemoryAdministration({
                     disabled={busy}
                     onClick={() =>
                       recover(
-                        "Setup may be incomplete. Review the latest settings. For a device, use Replace key to recover or Remove to clean up.",
+                        msg(
+                          "Setup may be incomplete. Review the latest settings. For a device, use Replace key to recover or Remove to clean up.",
+                        ),
                       )
                     }
                   >
@@ -564,9 +579,9 @@ export function MemoryAdministration({
               const id = member.environmentId;
               const connected = candidates.some((candidate) => candidate.environmentId === id);
               const replaceReason = !connected
-                ? "Connect this device in Settings → Connections to replace its key."
+                ? gt("Connect this device in Settings → Connections to replace its key.")
                 : !writable(id)
-                  ? "Settings write permission is required to replace this key."
+                  ? gt("Settings write permission is required to replace this key.")
                   : undefined;
               return (
                 <SettingsRow
@@ -636,7 +651,9 @@ export function MemoryAdministration({
           {(confirm === "add" || confirm === "rotate") && device ? (
             <SettingsRow
               title={
-                confirm === "add" ? `Add ${name(device)}?` : `Replace key for ${name(device)}?`
+                confirm === "add"
+                  ? gt("Add {device}?", { device: name(device) })
+                  : gt("Replace key for {device}?", { device: name(device) })
               }
               description={
                 loopbackAddress(endpoint)
@@ -681,7 +698,7 @@ export function MemoryAdministration({
           ) : null}
           {confirm && confirm !== "disable" && confirm !== "add" && confirm !== "rotate" ? (
             <SettingsRow
-              title={`Remove ${name(confirm)}?`}
+              title={gt("Remove {device}?", { device: name(confirm) })}
               description={gt("This device will lose access to shared memory.")}
               control={
                 <div className="flex gap-2">

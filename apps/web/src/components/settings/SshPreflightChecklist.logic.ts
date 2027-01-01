@@ -1,3 +1,4 @@
+import { msg } from "gt-react";
 import type { DesktopSshEnvironmentTarget, SshPreflightReport } from "@ntpo/contracts";
 import { type ConnectionCatalogEntry, connectionRoutes } from "@ntpo/client-runtime/connection";
 import { parseSshDestination } from "@ntpo/shared/sshDestination";
@@ -33,14 +34,14 @@ export function sshPreflightAction(input: {
   const flow = sshPreflightFlow(input.report);
   return {
     label: input.checking
-      ? "Checking…"
+      ? msg("Checking…")
       : input.busy
         ? input.reviewing
-          ? "Reviewing…"
-          : "Connecting…"
+          ? msg("Reviewing…")
+          : msg("Connecting…")
         : flow === "check"
-          ? "Check"
-          : "Connect",
+          ? msg("Check")
+          : msg("Connect"),
     disabled:
       !input.allowed ||
       !input.hasHost ||

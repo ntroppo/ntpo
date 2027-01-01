@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { DeviceToolVersions } from "../device/DeviceToolVersions";
 import { DeviceHostAvailability } from "../device/DeviceHostAvailability";
 import { useAtomValue } from "@effect/atom-react";
@@ -102,7 +102,9 @@ export function DeviceHostsSettings(props: { environmentId: EnvironmentId | null
       toastManager.add({
         type: "error",
         title: gt("Device hosts not saved on all environments"),
-        description: `Could not update ${failed.map((environment) => environment.label).join(", ")}.`,
+        description: gt("Could not update {environments}.", {
+          environments: failed.map((environment) => environment.label).join(", "),
+        }),
       });
     }
   };
@@ -117,10 +119,16 @@ export function DeviceHostsSettings(props: { environmentId: EnvironmentId | null
       toastManager.add({
         type: failed.length ? "error" : "success",
         title: failed.length
-          ? `${host.label}: ${failed.length} of ${targets.length} environments failed`
-          : `${host.label}: connection checks passed`,
+          ? gt("{host}: {failed} of {total} environments failed", {
+              host: host.label,
+              failed: failed.length,
+              total: targets.length,
+            })
+          : gt("{host}: connection checks passed", { host: host.label }),
         description: failed.length
-          ? `Could not connect from ${failed.map((target) => target.label).join(", ")}.`
+          ? gt("Could not connect from {environments}.", {
+              environments: failed.map((target) => target.label).join(", "),
+            })
           : gt("Connected or already available locally on each selected environment."),
       });
       return results;
@@ -183,7 +191,7 @@ export function DeviceHostsSettings(props: { environmentId: EnvironmentId | null
                     }
                     summary={
                       summarizeLabels(environment.hosts.map((host) => host.label)) ||
-                      "No device hosts"
+                      gt("No device hosts")
                     }
                   >
                     <div className="px-3 sm:px-4 [&>div:first-child]:border-t-0">
@@ -244,6 +252,7 @@ function DeviceHostList({
   testConnection: ReturnType<typeof useHostConnectionChecks>["testConnection"];
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { environments: scopeEnvironments } = useSettingsScope();
   const environmentLabels = new Map(
     scopeEnvironments.map((environment) => [
@@ -295,7 +304,7 @@ function DeviceHostList({
           const address = environmentLabels.get(member.environmentId)?.secondary;
           const error =
             check?.status === "failed"
-              ? check.error
+              ? m(check.error)
               : check?.status === "local"
                 ? undefined
                 : status?.status === "failed"
@@ -328,11 +337,11 @@ function DeviceHostList({
         const checking = runningKeys.has(deviceHostConnectionKey(host));
         const progress =
           checking || check?.status === "pending"
-            ? "Checking connection…"
+            ? gt("Checking connection…")
             : status?.status === "installing"
-              ? "Installing device support…"
+              ? gt("Installing device support…")
               : status?.status === "starting"
-                ? "Connecting…"
+                ? gt("Connecting…")
                 : null;
         const failed = results.filter(
           (result) =>
@@ -365,14 +374,14 @@ function DeviceHostList({
               {
                 key: "connection",
                 label: checking
-                  ? "Checking connections"
+                  ? gt("Checking connections")
                   : failed.length
-                    ? "Connection failed"
+                    ? gt("Connection failed")
                     : pending
-                      ? "Checking connections"
+                      ? gt("Checking connections")
                       : ready
-                        ? "Connected"
-                        : "Connection not checked",
+                        ? gt("Connected")
+                        : gt("Connection not checked"),
                 warning: !checking && failed.length > 0,
                 icon: checking ? (
                   <Spinner size="xs" />
@@ -386,21 +395,21 @@ function DeviceHostList({
                   <CircleIcon className="size-3.5" />
                 ),
                 detail: checking ? (
-                  "Checking connections…"
+                  gt("Checking connections…")
                 ) : failed.length ? (
                   <div className="space-y-1">
                     {failed.map((result) => (
                       <p key={result.environmentId}>
-                        {result.name}: {result.error || "Connection failed"}
+                        {result.name}: {result.error || gt("Connection failed")}
                       </p>
                     ))}
                   </div>
                 ) : pending ? (
-                  "Checking connections…"
+                  gt("Checking connections…")
                 ) : ready ? (
-                  "Connected or available locally on each listed machine"
+                  gt("Connected or available locally on each listed machine")
                 ) : (
-                  "Test the connection to check access from each machine"
+                  gt("Test the connection to check access from each machine")
                 ),
               },
             ]
@@ -408,7 +417,7 @@ function DeviceHostList({
               .filter((platform) => platform.available)
               .map((platform) => ({
                 key: platform.platform,
-                label: platform.platform === "ios" ? "iOS available" : "Android available",
+                label: platform.platform === "ios" ? gt("iOS available") : gt("Android available"),
                 warning: false,
                 icon:
                   platform.platform === "ios" ? (
@@ -459,7 +468,7 @@ function DeviceHostList({
                   <p key={result.environmentId} role="status" className="mt-1 text-xs text-warning">
                     {compact ? `${result.label}: ` : ""}
                     {result.status?.detail ??
-                      "The device list may be incomplete. Refresh devices to try again."}
+                      gt("The device list may be incomplete. Refresh devices to try again.")}
                   </p>
                 ))}
               {compact ? (
@@ -565,8 +574,9 @@ function DeviceHostList({
                           retryHost(result.environmentId, result.host.id, result.environmentId)
                         }
                       >
-                        {retrying === result.environmentId ? gt("Retrying") : gt("Retry")} from{" "}
-                        {result.label}
+                        {retrying === result.environmentId
+                          ? gt("Retrying from {environment}", { environment: result.label })
+                          : gt("Retry from {environment}", { environment: result.label })}
                         {result.address ? ` (${result.address})` : null}
                       </MenuItem>
                     ))

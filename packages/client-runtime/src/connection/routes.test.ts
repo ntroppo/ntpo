@@ -304,7 +304,11 @@ describe("learned routes", () => {
       reported: [tailscale, mesh],
       allowInsecure: true,
     })!;
-    expect(first.map(connectionRouteLabel)).toEqual(["Tailscale", "VPN", "ntpo Connect"]);
+    expect(first.map((route) => connectionRouteLabel(route))).toEqual([
+      "Tailscale",
+      "VPN",
+      "ntpo Connect",
+    ]);
 
     const corrected = mergeLearnedRoutes({
       entry: entryWithRoutes(relayOnly, first),
@@ -313,7 +317,11 @@ describe("learned routes", () => {
       allowInsecure: true,
     })!;
     expect(ids(corrected)).toEqual(ids(first));
-    expect(corrected.map(connectionRouteLabel)).toEqual(["VPN", "VPN", "ntpo Connect"]);
+    expect(corrected.map((route) => connectionRouteLabel(route))).toEqual([
+      "VPN",
+      "VPN",
+      "ntpo Connect",
+    ]);
     expect(
       mergeLearnedRoutes({
         entry: entryWithRoutes(relayOnly, corrected),

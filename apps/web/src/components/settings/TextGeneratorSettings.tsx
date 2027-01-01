@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { ProviderInstanceId, TextGeneratorConfig, type ServerSettingsPatch } from "@ntpo/contracts";
 import { useState } from "react";
 import { randomUUID } from "../../lib/utils";
@@ -11,7 +11,7 @@ import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 const validConfig = Schema.is(TextGeneratorConfig);
 const API_KIND_LABELS = {
-  openaiCompatible: "OpenAI-compatible",
+  openaiCompatible: msg("OpenAI-compatible"),
   anthropic: "Anthropic",
   google: "Google Gemini",
 } as const;
@@ -23,6 +23,7 @@ export function TextGeneratorSettings(props: {
   readonly onPatch: (patch: ServerSettingsPatch) => Promise<boolean>;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const [kind, setKind] = useState<TextGeneratorConfig["kind"]>("openaiCompatible");
   const [label, setLabel] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
@@ -76,7 +77,13 @@ export function TextGeneratorSettings(props: {
           <SettingsRow
             key={id}
             title={generator.label ?? generator.baseUrl}
-            description={`${generator.model ?? "No model set"}${generator.enabled ? "" : " · Disabled"}${generator.apiKey === "" ? " · API key not set" : ""}`}
+            description={[
+              generator.model ?? gt("No model set"),
+              generator.enabled ? null : gt("Disabled"),
+              generator.apiKey === "" ? gt("API key not set") : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
             control={
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -172,11 +179,11 @@ export function TextGeneratorSettings(props: {
                 }}
               >
                 <SelectTrigger aria-label={gt("API type")}>
-                  <SelectValue>{API_KIND_LABELS[kind]}</SelectValue>
+                  <SelectValue>{m(API_KIND_LABELS[kind])}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
                   <SelectItem value="openaiCompatible">
-                    {API_KIND_LABELS.openaiCompatible}
+                    {m(API_KIND_LABELS.openaiCompatible)}
                   </SelectItem>
                   <SelectItem value="google">{API_KIND_LABELS.google}</SelectItem>
                   <SelectItem value="anthropic">{API_KIND_LABELS.anthropic}</SelectItem>

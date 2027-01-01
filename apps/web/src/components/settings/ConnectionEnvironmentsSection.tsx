@@ -2,7 +2,7 @@ import { useDeviceActions } from "../fleet/deviceTasks";
 import { ConfiguredSshHost } from "../fleet/FleetTmux";
 import { useResearchLocale } from "~/research/i18n";
 import { CloudEnvironmentConnectRows } from "../cloud/CloudEnvironmentConnectList";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useAddEnvironmentForm } from "./useAddEnvironmentForm";
 import { isNtpoConnectUnavailable } from "./EnvironmentRow.logic";
 import { disposableRouteRefusal, isHubNodesUnsupportedError } from "@ntpo/client-runtime/hub-nodes";
@@ -285,7 +285,7 @@ function SavedBackendListRow({
   const serverUpdateState = useAtomValue(serverEnvironment.updateStateAtom(environmentId));
   const resumingServerUpdate =
     serverUpdateState.status === "running" && serverUpdateState.stage === "resuming";
-  const status = savedConnectionPresentation({ environment, runtimeStatus, ko });
+  const status = savedConnectionPresentation({ environment, runtimeStatus, ko, gt });
   const retryNow = useAtomCommand(environmentCatalog.retryNow);
   const retry = () => void retryNow(environmentId);
   const { connection } = environment;
@@ -328,7 +328,7 @@ function SavedBackendListRow({
       (lastDescriptor === undefined ? null : { environment: lastDescriptor }),
   );
   const routeCount = connectionRoutes(environment.entry).length;
-  const transport = environmentTransportLabel(environment, connectedTarget);
+  const transport = environmentTransportLabel(environment, connectedTarget, gt);
   const normalRuntime =
     runtimeStatus?.state === "ready" &&
     !runtimeStatus.refreshDeferred &&
@@ -438,7 +438,6 @@ function SavedBackendListRow({
         <>
           {diagnosis ? (
             <ConnectionDiagnosisPanel
-              hostLabel={environment.label}
               diagnosis={diagnosis}
               onRetry={() => void retryNow(environmentId)}
               onAddRoute={relayOnly ? () => onAddRoute(environment) : null}
@@ -582,6 +581,7 @@ export function ConnectionEnvironmentsSection({
   readonly sshDialogRef?: Ref<{ openSsh: (alias?: string) => void }>;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const desktopBridge = window.desktopBridge;
   const { environments } = useEnvironments();
   const primaryEnvironment = usePrimaryEnvironment();
@@ -804,6 +804,7 @@ export function ConnectionEnvironmentsSection({
           target,
           expectedEnvironmentId: route?.environmentId ?? null,
           report,
+          gt,
         }),
       onConnected: () => {
         void deviceTasks.refresh(target.alias);
@@ -1031,7 +1032,7 @@ export function ConnectionEnvironmentsSection({
         port: configuredSshAlias ? "" : savedBackendSshPort,
       });
     } catch (error) {
-      setSavedBackendError(formatDesktopSshConnectionError(error));
+      setSavedBackendError(m(formatDesktopSshConnectionError(error)));
       return;
     }
     await checkSavedBackendSshTarget(target);
@@ -1062,7 +1063,7 @@ export function ConnectionEnvironmentsSection({
         pairingCode: savedBackendPairingCode,
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to add backend.";
+      const message = error instanceof Error ? m(error.message) : gt("Failed to add backend.");
       setSavedBackendError(message);
       toastManager.add(
         stackedThreadToast({
@@ -1082,7 +1083,7 @@ export function ConnectionEnvironmentsSection({
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
-        const message = error instanceof Error ? error.message : "Failed to add backend.";
+        const message = error instanceof Error ? m(error.message) : gt("Failed to add backend.");
         setSavedBackendError(message);
         toastManager.add(
           stackedThreadToast({
@@ -1628,7 +1629,7 @@ export function ConnectionEnvironmentsSection({
           onClick={() => void handleAddSavedBackend()}
         >
           <PlusIcon className="size-3.5" />
-          {sshAction.label}
+          {m(sshAction.label)}
         </Button>
       </div>
     </div>
@@ -1773,7 +1774,7 @@ export function ConnectionEnvironmentsSection({
           <PendingSshAddRow
             key={add.key}
             add={add}
-            originLabel={primaryEnvironment?.label ?? "this machine"}
+            originLabel={primaryEnvironment?.label ?? gt("this machine")}
             onReviewTrust={
               add.routeEnvironmentId === null ||
               savedEnvironments.some(

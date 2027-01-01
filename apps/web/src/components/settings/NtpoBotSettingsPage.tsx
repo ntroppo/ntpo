@@ -136,7 +136,7 @@ function NtpoBotProfileRow({
         title={main === undefined ? "ntpo bot" : [main.avatar, main.name].filter(Boolean).join(" ")}
         description={
           main !== undefined
-            ? main.purpose || "No purpose yet."
+            ? main.purpose || gt("No purpose yet.")
             : offline
               ? undefined
               : profiles.error
@@ -162,7 +162,9 @@ function NtpoBotProfileRow({
           initial={editing}
           instructionsEditable={instructionsEditable}
           canSubmit={canEdit}
-          unavailableReason={connected ? undefined : `${editing.name}'s computer isn't connected.`}
+          unavailableReason={
+            connected ? undefined : gt("{name}'s computer isn't connected.", { name: editing.name })
+          }
           onClose={() => setEditing(null)}
           onSubmit={async (changes) => {
             if (!readNtpoBotComputerReadable(environmentId)) return refusedLine;
@@ -172,7 +174,7 @@ function NtpoBotProfileRow({
             if (read._tag === "Failure" && accessDenied(Cause.squash(read.cause)))
               return deniedLine;
             if (readEnvironment(environmentId)?.connection.phase !== "connected") {
-              return `${editing.name}'s computer isn't connected.`;
+              return gt("{name}'s computer isn't connected.", { name: editing.name });
             }
             const result = await update({
               environmentId,
@@ -180,7 +182,7 @@ function NtpoBotProfileRow({
             });
             if (result._tag === "Success") return null;
             const failure = squashAtomCommandFailure(result);
-            return failure instanceof Error ? failure.message : "Could not save the profile.";
+            return failure instanceof Error ? failure.message : gt("Could not save the profile.");
           }}
         />
       ) : null}

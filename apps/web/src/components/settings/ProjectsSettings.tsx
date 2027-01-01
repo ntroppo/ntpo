@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { EnvironmentId } from "@ntpo/contracts";
 import { LayersIcon } from "~/components/solar";
 
@@ -11,12 +11,13 @@ import { ALL_ENVIRONMENTS_VALUE, selectEnvironmentAxis } from "./settingsScopeAx
 
 export function ProjectsSettings() {
   const gt = useGT();
+  const m = useMessages();
   const { search: value, scope, selectScope } = useSettingsScope();
   const unavailable =
     scope.kind === "unavailable" ? (
       <SettingsPageContainer>
         <div className="flex flex-col items-start gap-3">
-          <p className="text-sm text-muted-foreground">{scope.message}</p>
+          <p className="text-sm text-muted-foreground">{m(scope.message)}</p>
           {value.machine || value.checkout ? (
             <Button
               variant="outline"

@@ -8,6 +8,7 @@ import {
 } from "@ntpo/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import * as Schema from "effect/Schema";
+import { useGT } from "gt-react";
 import { useState } from "react";
 import { isSecretsFeatureEnabled } from "../../env";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
@@ -33,6 +34,7 @@ export function SecretReferencePicker({
   readonly onChange: (value: SecretReference | undefined) => void;
   readonly disabled?: boolean;
 }) {
+  const gt = useGT();
   const providers = useEnvironmentSettings(environmentId, (settings) => settings.secretProviders);
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const [pending, setPending] = useState<string | null>(null);
@@ -56,7 +58,7 @@ export function SecretReferencePicker({
   const selected = pending ?? value?.provider ?? stored;
   const label =
     selected === stored
-      ? "Stored value"
+      ? gt("Stored value")
       : (providers[selected as SecretProviderId]?.label ?? selected);
   const missingProvider = value !== undefined && providers[value.provider] === undefined;
   // Older servers lack the check; offering it there would only fail.
@@ -80,7 +82,7 @@ export function SecretReferencePicker({
             result:
               response._tag === "Success"
                 ? response.value
-                : { _tag: "Failed", detail: "Could not reach the server" },
+                : { _tag: "Failed", detail: gt("Could not reach the server") },
           },
     );
   };
@@ -99,11 +101,11 @@ export function SecretReferencePicker({
           }
         }}
       >
-        <SelectTrigger size="sm" aria-label="Secret source">
+        <SelectTrigger size="sm" aria-label={gt("Secret source")}>
           <SelectValue>{label}</SelectValue>
         </SelectTrigger>
         <SelectPopup align="start" alignItemWithTrigger={false}>
-          <SelectItem value={stored}>Stored value</SelectItem>
+          <SelectItem value={stored}>{gt("Stored value")}</SelectItem>
           {choices.map(([id, provider]) => (
             <SelectItem key={id} value={id}>
               {provider.label}
@@ -115,7 +117,7 @@ export function SecretReferencePicker({
         <DraftInput
           size="sm"
           font="mono"
-          aria-label="Secret reference"
+          aria-label={gt("Secret reference")}
           disabled={disabled || !canManageProviders}
           aria-invalid={invalid || undefined}
           placeholder="op://vault/item/field"
@@ -137,20 +139,24 @@ export function SecretReferencePicker({
           disabled={disabled || (shownCheck !== null && shownCheck.result === null)}
           onClick={() => void runCheck(value)}
         >
-          Check
+          {gt("Check")}
         </Button>
       ) : null}
       {shownCheck?.result?._tag === "Resolved" ? (
-        <span role="status">Read just now. Providers that use it were reloaded.</span>
+        <span role="status">{gt("Read just now. Providers that use it were reloaded.")}</span>
       ) : null}
       {shownCheck?.result?._tag === "Failed" ? (
         <span role="alert">{shownCheck.result.detail}</span>
       ) : null}
-      {invalid ? <span role="alert">Use a reference like op://vault/item/field.</span> : null}
+      {invalid ? (
+        <span role="alert">{gt("Use a reference like op://vault/item/field.")}</span>
+      ) : null}
       {missingProvider ? (
         <span role="alert">
-          Secret provider ID {value.provider} was removed. Add a provider with this ID, or choose
-          another source.
+          {gt(
+            "Secret provider ID {id} was removed. Add a provider with this ID, or choose another source.",
+            { id: value.provider },
+          )}
         </span>
       ) : null}
     </div>

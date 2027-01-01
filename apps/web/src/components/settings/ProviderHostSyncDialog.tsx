@@ -358,7 +358,7 @@ function ProviderHostSyncContent({
         ) : null}
         {error || matrix.error ? (
           <p role="alert" className="text-sm text-destructive">
-            {error ?? matrix.error}
+            {m(error ?? matrix.error)}
           </p>
         ) : null}
         {handoff ? (

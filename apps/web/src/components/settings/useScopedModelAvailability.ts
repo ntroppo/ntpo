@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import type { ProviderInstanceId, UnifiedSettings } from "@ntpo/contracts";
 import { isTextGenerationEligible } from "@ntpo/shared/serverSettings";
 
@@ -20,6 +21,7 @@ export function useScopedModelDisabledReason(
   textGeneration = false,
   reviewGuideNow?: number,
 ) {
+  const gt = useGT();
   const { targets } = useSettingsScope();
   const { environments } = useEnvironments();
   const providersByEnvironment = useEnvironmentProviders();
@@ -61,7 +63,10 @@ export function useScopedModelDisabledReason(
             { projectId: candidate.projectId, now: reviewGuideNow, purpose: "reviewGuide" },
           ))
       ) {
-        return `This model is unavailable on ${environment?.label ?? "a selected environment"}. Select that environment to choose its model separately.`;
+        return gt(
+          "This model is unavailable on {environment}. Select that environment to choose its model separately.",
+          { environment: environment?.label ?? gt("a selected environment") },
+        );
       }
     }
     return null;

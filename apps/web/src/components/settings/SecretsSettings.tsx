@@ -4,6 +4,7 @@ import {
   type SecretProviderId,
 } from "@ntpo/contracts";
 import { PlusIcon } from "~/components/solar";
+import { useGT } from "gt-react";
 import { useState } from "react";
 
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
@@ -30,6 +31,7 @@ import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 export function SecretsSettingsPanel() {
+  const gt = useGT();
   const { scope, environment } = useSettingsScope();
   const connected = environment?.connection.phase === "connected";
   return (
@@ -37,9 +39,11 @@ export function SecretsSettingsPanel() {
       {connected &&
       environment.serverConfig !== null &&
       environment.serverConfig.secretProviderSettings !== true ? (
-        <SettingsSection title="Secret providers">
+        <SettingsSection title={gt("Secret providers")}>
           <p className="px-4 py-3 text-sm text-muted-foreground">
-            Update ntpo on {environment.label} to manage its secret providers.
+            {gt("Update ntpo on {environment} to manage its secret providers.", {
+              environment: environment.label,
+            })}
           </p>
         </SettingsSection>
       ) : connected ? (
@@ -49,9 +53,11 @@ export function SecretsSettingsPanel() {
           projectScoped={scope.kind === "project" || scope.kind === "checkout"}
         />
       ) : (
-        <SettingsSection title="Secret providers">
+        <SettingsSection title={gt("Secret providers")}>
           <p className="px-4 py-3 text-sm text-muted-foreground">
-            Connect an environment to manage the secret providers its provider variables read from.
+            {gt(
+              "Connect an environment to manage the secret providers its provider variables read from.",
+            )}
           </p>
         </SettingsSection>
       )}
@@ -66,6 +72,7 @@ function EnvironmentSecretProviders({
   readonly environment: EnvironmentPresentation;
   readonly projectScoped: boolean;
 }) {
+  const gt = useGT();
   const environmentId = environment.environmentId;
   const sessionState = useEnvironmentSessionState(environmentId);
 
@@ -94,25 +101,27 @@ function EnvironmentSecretProviders({
   return (
     <>
       <SettingsSection
-        title="Secret providers"
+        title={gt("Secret providers")}
         headerAction={
           !readOnly ? (
             <Button size="xs" variant="outline" onClick={() => setDialog({ mode: "add" })}>
               <PlusIcon className="size-3" aria-hidden />
-              Add provider
+              {gt("Add provider")}
             </Button>
           ) : null
         }
       >
         {projectScoped ? (
           <p className="px-4 pt-3 text-xs text-muted-foreground">
-            Environment-wide setting. Select an environment to change it.
+            {gt("Environment-wide setting. Select an environment to change it.")}
           </p>
         ) : null}
         {entries.length === 0 ? (
           <SettingsRow
-            title="No secret providers configured."
-            description="Add a 1Password account, then pick it as the source of a provider variable."
+            title={gt("No secret providers configured.")}
+            description={gt(
+              "Add a 1Password account, then pick it as the source of a provider variable.",
+            )}
           />
         ) : (
           entries.map(([id, config]) => {
@@ -132,14 +141,14 @@ function EnvironmentSecretProviders({
                       <span className="shrink-0">1Password ·</span>
                       <RedactedSensitiveText
                         value={classified.account}
-                        ariaLabel="Toggle account visibility"
-                        revealTooltip="Click to reveal account"
-                        hideTooltip="Click to hide account"
+                        ariaLabel={gt("Toggle account visibility")}
+                        revealTooltip={gt("Click to reveal account")}
+                        hideTooltip={gt("Click to hide account")}
                         className="max-w-full truncate"
                       />
                     </span>
                   ) : (
-                    `Unsupported provider (${config.kind})`
+                    gt("Unsupported provider ({kind})", { kind: config.kind })
                   )
                 }
                 control={
@@ -151,7 +160,7 @@ function EnvironmentSecretProviders({
                           variant="ghost"
                           onClick={() => setDialog({ mode: "edit", id })}
                         >
-                          Edit
+                          {gt("Edit")}
                         </Button>
                       ) : null}
                       <RemoveSecretProviderButton
@@ -189,24 +198,28 @@ function RemoveSecretProviderButton({
   readonly id: SecretProviderId;
   readonly onConfirm: () => void;
 }) {
+  const gt = useGT();
   const [open, setOpen] = useState(false);
   return (
     <>
       <Button size="xs" variant="ghost" onClick={() => setOpen(true)}>
-        Remove
+        {gt("Remove")}
       </Button>
       <AlertDialog open={open} onOpenChange={setOpen}>
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove {label}?</AlertDialogTitle>
+            <AlertDialogTitle>{gt("Remove {name}?", { name: label })}</AlertDialogTitle>
             <AlertDialogDescription>
-              Settings that read from {label} keep their references but stop resolving until a
-              provider with ID {id} is added again or another source is selected. The secrets
-              themselves are untouched.
+              {gt(
+                "Settings that read from {name} keep their references but stop resolving until a provider with ID {id} is added again or another source is selected. The secrets themselves are untouched.",
+                { name: label, id },
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {gt("Cancel")}
+            </AlertDialogClose>
             <Button
               variant="destructive"
               onClick={() => {
@@ -214,7 +227,7 @@ function RemoveSecretProviderButton({
                 onConfirm();
               }}
             >
-              Remove provider
+              {gt("Remove provider")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>

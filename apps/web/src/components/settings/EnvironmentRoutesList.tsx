@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useResearchLocale } from "~/research/i18n";
 import {
   DndContext,
@@ -46,6 +47,7 @@ export function EnvironmentRoutesList({
   readonly onAddRoute: () => void;
 }) {
   const ko = useResearchLocale() === "ko";
+  const gt = useGT();
   const saved = connectionRoutes(environment.entry);
   const savedIds = saved.map((route) => connectionRouteId(route.target));
   const [pending, setPending] = useState<ReadonlyArray<string> | null>(null);
@@ -72,8 +74,8 @@ export function EnvironmentRoutesList({
     const address = connectionRouteAddress(route);
     const confirmed = await requestConfirmDialog(
       (ko
-        ? `${savedConnectionRouteLabel(route)} 경로를 삭제할까요?`
-        : `Remove ${savedConnectionRouteLabel(route)} route?`) +
+        ? `${savedConnectionRouteLabel(route, gt)} 경로를 삭제할까요?`
+        : `Remove ${savedConnectionRouteLabel(route, gt)} route?`) +
         `${address === null ? "" : `\n${address}`}`,
       { variant: "destructive" },
     );
@@ -153,8 +155,9 @@ function SortableRouteRow({
   readonly onRemove: () => void;
 }) {
   const ko = useResearchLocale() === "ko";
+  const gt = useGT();
   const id = connectionRouteId(route.target);
-  const label = savedConnectionRouteLabel(route);
+  const label = savedConnectionRouteLabel(route, gt);
   const address = connectionRouteAddress(route);
   const {
     attributes,

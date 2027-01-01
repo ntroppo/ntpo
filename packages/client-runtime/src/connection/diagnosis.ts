@@ -5,6 +5,7 @@ import {
 import type { RelayEnvironmentStatusResponse } from "@ntpo/contracts/relay";
 import * as DateTime from "effect/DateTime";
 
+import { englishFleetText, type FleetText } from "../state/fleetText.ts";
 import type {
   ConnectionAttemptError,
   ConnectionFailureCause,
@@ -27,6 +28,9 @@ export interface ConnectionDiagnosis {
   readonly facts: ReadonlyArray<readonly [label: string, value: string]>;
 
   readonly moreInfoUrl: string | null;
+
+  /** The report people copy into an issue, in English whatever the app's language is. */
+  readonly diagnosticsText: string;
 }
 
 export interface ConnectionDiagnosisInput {
@@ -94,141 +98,156 @@ function locate(input: ConnectionDiagnosisInput): Located | null {
   return { hop: cause !== null && NOT_ANSWERING.has(cause) ? "server" : "tunnel", cause };
 }
 
-function headline(host: string, located: Located, failure: ConnectionAttemptError | null): string {
+function headline(
+  host: string,
+  located: Located,
+  failure: ConnectionAttemptError | null,
+  gt: FleetText,
+): string {
   switch (located.cause) {
     case "offline":
-      return "This device is offline";
+      return gt("This device is offline");
     case "session_pending":
-      return "This device is still loading its ntpo Connect sign-in";
+      return gt("This device is still loading its ntpo Connect sign-in");
     case "outdated":
-      return `${host} runs an older ntpo`;
+      return gt("{host} runs an older ntpo", { host });
     case "clock_skew":
-      return "This device's clock is off";
+      return gt("This device's clock is off");
     case "not_linked":
-      return `${host} is not linked to your ntpo Connect account`;
+      return gt("{host} is not linked to your ntpo Connect account", { host });
     case "relay_error":
-      return "ntpo Connect returned an error";
+      return gt("ntpo Connect returned an error");
     case "tunnel_pending":
-      return `${host}'s tunnel is still being set up`;
+      return gt("{host}'s tunnel is still being set up", { host });
     case "tunnel_not_enabled":
-      return `ntpo Connect is not turned on for ${host}`;
+      return gt("ntpo Connect is not turned on for {host}", { host });
     case "released":
     case "tunnel_down":
-      return `${host}'s tunnel is offline`;
+      return gt("{host}'s tunnel is offline", { host });
     case "origin_unreachable":
-      return `Tunnel works, but ntpo on ${host} did not answer`;
+      return gt("Tunnel works, but ntpo on {host} did not answer", { host });
     case "invalid_response":
-      return `ntpo on ${host} sent an unexpected answer`;
+      return gt("ntpo on {host} sent an unexpected answer", { host });
     case "dns":
-      return `${host}'s tunnel address did not resolve`;
+      return gt("{host}'s tunnel address did not resolve", { host });
     case "tls":
-      return `Secure connection to ${host}'s tunnel failed`;
+      return gt("Secure connection to {host}'s tunnel failed", { host });
     case "refused":
-      return `${host}'s tunnel refused the connection`;
+      return gt("{host}'s tunnel refused the connection", { host });
     case "timeout":
-      return `${host} did not answer in time`;
+      return gt("{host} did not answer in time", { host });
     case "unknown":
     case null:
       break;
   }
   switch (located.hop) {
     case "device":
-      return "This device could not prepare the connection";
+      return gt("This device could not prepare the connection");
     case "relay":
       return failure?.reason === "authentication"
-        ? "ntpo Connect did not accept this device's sign-in"
-        : "This device can't reach ntpo Connect";
+        ? gt("ntpo Connect did not accept this device's sign-in")
+        : gt("This device can't reach ntpo Connect");
     case "tunnel":
       return failure?.reason === "network" ||
         failure?.reason === "transport" ||
         failure?.reason === "timeout"
-        ? `This device can't reach ${host}'s tunnel`
-        : `ntpo Connect could not reach ${host}'s tunnel`;
+        ? gt("This device can't reach {host}'s tunnel", { host })
+        : gt("ntpo Connect could not reach {host}'s tunnel", { host });
     case "server":
       return failure?.reason === "authentication" || failure?.reason === "permission"
-        ? `ntpo on ${host} did not accept this device`
-        : `ntpo on ${host} did not answer`;
+        ? gt("ntpo on {host} did not accept this device", { host })
+        : gt("ntpo on {host} did not answer", { host });
   }
 }
 
 export const SESSION_ENDED_STEP = "Reload this page, then pair this browser again.";
 
-function steps(host: string, located: Located, failure: ConnectionAttemptError | null): string[] {
-  const checkHost = `On ${host}, check Settings > Connections.`;
+function steps(
+  host: string,
+  located: Located,
+  failure: ConnectionAttemptError | null,
+  gt: FleetText,
+): string[] {
+  const checkHost = gt("On {host}, check Settings > Connections.", { host });
   switch (located.cause) {
     case "offline":
-      return ["Connect this device to the internet. ntpo reconnects on its own."];
+      return [gt("Connect this device to the internet. ntpo reconnects on its own.")];
     case "session_pending":
       return [
-        "Wait a moment. ntpo retries on its own.",
-        "If it keeps waiting, reload or restart ntpo on this device.",
+        gt("Wait a moment. ntpo retries on its own."),
+        gt("If it keeps waiting, reload or restart ntpo on this device."),
       ];
     case "outdated":
-      return [`Update ntpo on ${host}.`];
+      return [gt("Update ntpo on {host}.", { host })];
     case "clock_skew":
-      return [`Turn on automatic date and time on this device and on ${host}, then retry.`];
+      return [
+        gt("Turn on automatic date and time on this device and on {host}, then retry.", { host }),
+      ];
     case "not_linked":
       return [
-        "Check that this device is signed in to the same ntpo Connect account as the host.",
-        `On ${host}, open Settings > Connections and turn ntpo Connect on.`,
+        gt("Check that this device is signed in to the same ntpo Connect account as the host."),
+        gt("On {host}, open Settings > Connections and turn ntpo Connect on.", { host }),
       ];
     case "tunnel_pending":
-      return ["Wait a minute. ntpo retries on its own.", checkHost];
+      return [gt("Wait a minute. ntpo retries on its own."), checkHost];
     case "relay_error":
       return [
-        "Wait a few minutes. ntpo retries on its own.",
-        "If it keeps failing, copy the diagnostics and report it.",
+        gt("Wait a few minutes. ntpo retries on its own."),
+        gt("If it keeps failing, copy the diagnostics and report it."),
       ];
     case "tunnel_not_enabled":
-      return [`On ${host}, open Settings > Connections and turn ntpo Connect on.`];
+      return [gt("On {host}, open Settings > Connections and turn ntpo Connect on.", { host })];
     case "released":
     case "tunnel_down":
       return [
-        `Make sure ${host} is awake and ntpo is running on it.`,
+        gt("Make sure {host} is awake and ntpo is running on it.", { host }),
         checkHost,
-        `A VPN or Tailscale exit node on ${host} can block the tunnel (port 7844). Turn it off or allow the tunnel.`,
+        gt(
+          "A VPN or Tailscale exit node on {host} can block the tunnel (port 7844). Turn it off or allow the tunnel.",
+          { host },
+        ),
       ];
     case "origin_unreachable":
     case "invalid_response":
-      return [`Open or restart ntpo on ${host}.`, checkHost];
+      return [gt("Open or restart ntpo on {host}.", { host }), checkHost];
 
     case "dns":
     case "tls":
     case "refused":
     case "timeout":
     case "unknown":
-      return [`Make sure ${host} is awake and online.`, checkHost];
+      return [gt("Make sure {host} is awake and online.", { host }), checkHost];
     case null:
       break;
   }
   switch (located.hop) {
     case "device":
       return [
-        "Restart ntpo on this device.",
-        `If it keeps failing, remove ${host} from this device and add it again.`,
+        gt("Restart ntpo on this device."),
+        gt("If it keeps failing, remove {host} from this device and add it again.", { host }),
       ];
     case "relay":
       return failure?.reason === "authentication"
-        ? ["Sign out of ntpo Connect and sign in again."]
+        ? [gt("Sign out of ntpo Connect and sign in again.")]
         : [
-            "Check this device's internet connection.",
-            "A VPN, firewall, or ad blocker on this device can block ntpo Connect.",
+            gt("Check this device's internet connection."),
+            gt("A VPN, firewall, or ad blocker on this device can block ntpo Connect."),
           ];
     case "tunnel":
       return failure?.reason === "network" ||
         failure?.reason === "transport" ||
         failure?.reason === "timeout"
         ? [
-            "A VPN, firewall, or DNS filter on this device can block the tunnel.",
-            "Try another network, or add a direct route such as a Tailscale address.",
+            gt("A VPN, firewall, or DNS filter on this device can block the tunnel."),
+            gt("Try another network, or add a direct route such as a Tailscale address."),
           ]
-        : [`Make sure ${host} is awake and online.`, checkHost];
+        : [gt("Make sure {host} is awake and online.", { host }), checkHost];
     case "server":
       return failure?._tag === "ConnectionBlockedError" && failure.sessionEnded === true
-        ? [SESSION_ENDED_STEP]
+        ? [gt(SESSION_ENDED_STEP)]
         : [
-            `Make sure ntpo is running on ${host}.`,
-            "Retry. If it keeps failing, copy the diagnostics.",
+            gt("Make sure ntpo is running on {host}.", { host }),
+            gt("Retry. If it keeps failing, copy the diagnostics."),
           ];
   }
 }
@@ -291,22 +310,22 @@ const HOP_ORDER = {
   direct: ["device", "server"],
 } as const;
 
-function hopLabel(hop: ConnectionHop, host: string): string {
+function hopLabel(hop: ConnectionHop, host: string, gt: FleetText): string {
   switch (hop) {
     case "device":
-      return "This device";
+      return gt("This device");
     case "relay":
       return "ntpo Connect";
     case "tunnel":
-      return `${host} tunnel`;
+      return gt("{host} tunnel", { host });
     case "server":
-      return `ntpo on ${host}`;
+      return gt("ntpo on {host}", { host });
   }
 }
 
-export function presentConnectionDiagnosis(
-  input: ConnectionDiagnosisInput,
-): ConnectionDiagnosis | null {
+type DiagnosisContent = Omit<ConnectionDiagnosis, "diagnosticsText">;
+
+function diagnosisContent(input: ConnectionDiagnosisInput, gt: FleetText): DiagnosisContent | null {
   const located = locate(input);
   if (located === null) return null;
   const host = input.hostLabel;
@@ -320,7 +339,7 @@ export function presentConnectionDiagnosis(
   const failedIndex = order.indexOf(located.hop);
   const hops = order.map((hop, index): ConnectionDiagnosisHop => ({
     hop,
-    label: hopLabel(hop, host),
+    label: hopLabel(hop, host, gt),
     result:
       index === failedIndex
         ? "failed"
@@ -334,25 +353,25 @@ export function presentConnectionDiagnosis(
   const add = (label: string, value: string | number | null | undefined) => {
     if (value !== null && value !== undefined && value !== "") facts.push([label, String(value)]);
   };
-  add("Cause", located.cause ?? failure?.reason);
-  add("HTTP status", httpStatus);
-  add("Attempts", input.state.attempt > 0 ? input.state.attempt : null);
+  add(gt("Cause"), located.cause ?? failure?.reason);
+  add(gt("HTTP status"), httpStatus);
+  add(gt("Attempts"), input.state.attempt > 0 ? input.state.attempt : null);
   add(
-    "Next retry",
+    gt("Next retry"),
     input.state.retryAt === null
       ? null
       : DateTime.formatIso(DateTime.makeUnsafe(input.state.retryAt)),
   );
-  add("Route", relayPath ? "ntpo Connect" : "Direct");
-  add("App version", input.clientVersion);
-  add("Host version", input.serverVersion);
-  add("Error", failure?.detail);
-  add("Trace ID", failure?.traceId);
+  add(gt("Route"), relayPath ? "ntpo Connect" : gt("Direct"));
+  add(gt("App version"), input.clientVersion);
+  add(gt("Host version"), input.serverVersion);
+  add(gt("Error"), failure?.detail);
+  add(gt("Trace ID"), failure?.traceId);
 
   return {
-    headline: headline(host, located, failure),
+    headline: headline(host, located, failure, gt),
     hops,
-    steps: steps(host, located, failure),
+    steps: steps(host, located, failure, gt),
     facts,
     moreInfoUrl:
       relayPath || located.cause === "session_pending"
@@ -363,7 +382,7 @@ export function presentConnectionDiagnosis(
 
 const HOP_MARK = { ok: "ok", failed: "FAILED", unchecked: "not checked" } as const;
 
-export function connectionDiagnosisText(hostLabel: string, diagnosis: ConnectionDiagnosis): string {
+function diagnosisText(hostLabel: string, diagnosis: DiagnosisContent): string {
   return [
     `ntpo connection to ${hostLabel}: ${diagnosis.headline}`,
     "",
@@ -372,4 +391,15 @@ export function connectionDiagnosisText(hostLabel: string, diagnosis: Connection
     ...diagnosis.facts.map(([label, value]) => `${label}: ${value}`),
     ...(diagnosis.moreInfoUrl ? ["", `More info: ${diagnosis.moreInfoUrl}`] : []),
   ].join("\n");
+}
+
+/** What failed and what to try, in the language `gt` renders. */
+export function presentConnectionDiagnosis(
+  input: ConnectionDiagnosisInput,
+  gt: FleetText = englishFleetText,
+): ConnectionDiagnosis | null {
+  const content = diagnosisContent(input, gt);
+  const english = diagnosisContent(input, englishFleetText);
+  if (content === null || english === null) return null;
+  return { ...content, diagnosticsText: diagnosisText(input.hostLabel, english) };
 }

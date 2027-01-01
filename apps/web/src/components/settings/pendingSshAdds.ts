@@ -1,3 +1,4 @@
+import { msg } from "gt-react";
 import type {
   DesktopSshEnvironmentTarget,
   DesktopSshPreparationProgress,
@@ -81,7 +82,10 @@ export function startPendingSshAdd(
     );
   return request
     .run(report)
-    .catch((): PendingSshAddOutcome => ({ _tag: "failed", message: "Failed to connect SSH host." }))
+    .catch((): PendingSshAddOutcome => ({
+      _tag: "failed",
+      message: msg("Failed to connect SSH host."),
+    }))
     .then((outcome) => {
       const current = update(registry, request.key, attempt, (entry) =>
         outcome._tag === "failed" ? { ...entry, progress: null, error: outcome.message } : null,

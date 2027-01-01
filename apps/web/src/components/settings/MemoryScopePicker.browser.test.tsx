@@ -53,6 +53,8 @@ it.each([200, 2000])(
           value={null}
           onChange={select}
           label="Memory thread"
+          chooseLabel="Choose memory thread"
+          searchLabel="Search memory thread"
           disabled={false}
         />,
       ),

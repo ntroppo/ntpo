@@ -1,5 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useContext } from "react";
 
 import { sshRuntime } from "~/state/sshRuntime";
@@ -20,6 +20,7 @@ export function PendingSshAddRow({
 }) {
   const registry = useContext(RegistryContext);
   const gt = useGT();
+  const m = useMessages();
   const failed = add.error !== null;
   const route = add.routeEnvironmentId !== null;
   return (
@@ -41,7 +42,7 @@ export function PendingSshAddRow({
         <>
           {failed ? (
             <p role="alert" className="mt-1 max-w-lg text-xs text-destructive">
-              {add.error}
+              {m(add.error)}
             </p>
           ) : null}
           <SshRuntimeSettingsRow

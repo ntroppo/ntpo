@@ -9,20 +9,20 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 export function getThemeRoleLabel(role: ThemeColorRole): string {
   const labels: Partial<Record<ThemeColorRole, string>> = {
-    canvas: "Background",
-    toolbar: "Toolbar background",
-    toolbarForeground: "Toolbar text",
-    toolbarBorder: "Toolbar border",
-    toolbarControl: "Toolbar control",
-    toolbarControlForeground: "Toolbar control text",
-    toolbarControlHover: "Toolbar control hover",
+    canvas: msg("Background"),
+    toolbar: msg("Toolbar background"),
+    toolbarForeground: msg("Toolbar text"),
+    toolbarBorder: msg("Toolbar border"),
+    toolbarControl: msg("Toolbar control"),
+    toolbarControlForeground: msg("Toolbar control text"),
+    toolbarControlHover: msg("Toolbar control hover"),
     accent: msg("Accent color"),
-    errorForeground: "Error text",
-    errorSurface: "Error background",
-    warningForeground: "Warning text",
-    warningSurface: "Warning background",
-    updateForeground: "Update text",
-    updateSurface: "Update background",
+    errorForeground: msg("Error text"),
+    errorSurface: msg("Error background"),
+    warningForeground: msg("Warning text"),
+    warningSurface: msg("Warning background"),
+    updateForeground: msg("Update text"),
+    updateSurface: msg("Update background"),
   };
   const label = labels[role];
   if (label) return label;

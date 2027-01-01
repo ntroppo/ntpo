@@ -1,5 +1,5 @@
 import { captureSetupDesktopName } from "./SnapShotSetupDialog.logic";
-import { useGT, useMessages } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   isModifierPairShortcut,
@@ -229,7 +229,7 @@ export function SnapShotSettings() {
         savedShortcut,
         availability: {
           available: false,
-          message: error instanceof Error ? error.message : "Could not check this shortcut.",
+          message: error instanceof Error ? error.message : msg("Could not check this shortcut."),
         },
       });
     }
@@ -269,7 +269,7 @@ export function SnapShotSettings() {
         : shortcutCheck.availability
           ? shortcutCheck.availability.available
             ? gt("Ready to save.")
-            : shortcutCheck.availability.message
+            : m(shortcutCheck.availability.message)
           : state?.mode === "portal" &&
               !state.shortcutLabel &&
               isModifierPairShortcut(displayShortcut)

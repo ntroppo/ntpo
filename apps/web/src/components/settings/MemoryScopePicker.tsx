@@ -1,4 +1,5 @@
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
+import { useGT } from "gt-react";
 import { useRef, useState } from "react";
 import { Button } from "../ui/button";
 import {
@@ -17,14 +18,19 @@ export function MemoryScopePicker({
   value,
   onChange,
   label,
+  chooseLabel,
+  searchLabel,
   disabled,
 }: {
   items: readonly { id: string; title: string }[];
   value: string | null;
   onChange: (value: string) => void;
   label: string;
+  chooseLabel: string;
+  searchLabel: string;
   disabled: boolean;
 }) {
+  const gt = useGT();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const list = useRef<LegendListRef | null>(null);
@@ -61,20 +67,18 @@ export function MemoryScopePicker({
       <ComboboxTrigger
         render={<Button variant="outline" size="sm" disabled={disabled} aria-label={label} />}
       >
-        {value
-          ? (titles.get(value) ?? `Choose ${label.toLowerCase()}`)
-          : `Choose ${label.toLowerCase()}`}
+        {(value ? titles.get(value) : undefined) ?? chooseLabel}
       </ComboboxTrigger>
       <ComboboxPopup>
         <ComboboxSearchInput
-          aria-label={`Search ${label.toLowerCase()}`}
+          aria-label={searchLabel}
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
             void list.current?.scrollToOffset({ offset: 0, animated: false });
           }}
         />
-        <ComboboxEmpty>No matches found.</ComboboxEmpty>
+        <ComboboxEmpty>{gt("No matches found.")}</ComboboxEmpty>
         <div style={{ height: 224 }}>
           <ComboboxListVirtualized>
             <LegendList<string>

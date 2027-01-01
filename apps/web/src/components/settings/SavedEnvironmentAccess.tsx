@@ -1,5 +1,6 @@
 import { SavedEnvironmentAccessView } from "./SavedEnvironmentAccessView";
 import { AuthAccessReadScope, type EnvironmentId } from "@ntpo/contracts";
+import { useGT } from "gt-react";
 import { useState } from "react";
 import type { EnvironmentPresentation } from "../../state/environments";
 import { authEnvironment } from "../../state/auth";
@@ -7,7 +8,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope, useEnvironmentSessionState } from "../../state/session";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
-import { searchableSetting } from "./settingsSearch";
+import { useTranslatedSearchableSetting } from "./useTranslatedSearchableSetting";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
 import { HeadlessServerSetting } from "./HeadlessServerSetting";
@@ -18,6 +19,7 @@ function SavedEnvironmentAccessSection({
 }: {
   environments: ReadonlyArray<EnvironmentPresentation>;
 }) {
+  const gt = useGT();
   const [selectedId, setSelectedId] = useState<EnvironmentId | null>(null);
   const [pendingChanges, setPendingChanges] = useState(0);
   const candidates = environments.filter((environment) => environment.entry.enabled);
@@ -28,7 +30,7 @@ function SavedEnvironmentAccessSection({
   if (!selected) return null;
   return (
     <SettingsSection
-      title="Service access"
+      title={gt("Service access")}
       headerAction={
         candidates.length > 1 ? (
           <Select
@@ -38,7 +40,7 @@ function SavedEnvironmentAccessSection({
               if (value !== null) setSelectedId(value);
             }}
           >
-            <SelectTrigger variant="soft" aria-label="Environment">
+            <SelectTrigger variant="soft" aria-label={gt("Environment")}>
               <SelectValue>{selected.label}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -74,6 +76,7 @@ export function SavedEnvironmentAccess({
   connected: boolean;
   onBusyChange?: (delta: 1 | -1) => void;
 }) {
+  const gt = useGT();
   const canRead = useEnvironmentScope(environmentId, AuthAccessReadScope);
   const session = useEnvironmentSessionState(environmentId);
   const access = useEnvironmentQuery(
@@ -84,14 +87,17 @@ export function SavedEnvironmentAccess({
     return (
       <SettingsRow
         title={label}
-        description="Connect this environment to view its service access."
+        description={gt("Connect this environment to view its service access.")}
       />
     );
   if (session.isPending && session.data === null)
-    return <SettingsRow title={label} description="Loading service access…" />;
+    return <SettingsRow title={label} description={gt("Loading service access…")} />;
   if (session.hasError && session.data === null)
     return (
-      <SettingsRow title={label} description="Could not read this connection's permissions." />
+      <SettingsRow
+        title={label}
+        description={gt("Could not read this connection's permissions.")}
+      />
     );
   return (
     <SavedEnvironmentAccessView
@@ -116,16 +122,18 @@ export function NoLocalEnvironmentSettings({
   canReadRelay: boolean;
   canManageRelay: boolean;
 }) {
+  const gt = useGT();
+  const setting = useTranslatedSearchableSetting();
   const localOff = isLocalEnvironmentDisabled();
   return (
     <>
-      <SettingsSection {...searchableSetting("connections-environment")}>
+      <SettingsSection {...setting("connections-environment")}>
         <SettingsRow
-          title={localOff ? "Local environment is off" : "No environment selected"}
+          title={localOff ? gt("Local environment is off") : gt("No environment selected")}
           description={
             localOff
-              ? "Use a saved environment to view its service access."
-              : "Connect an environment to view its settings and access."
+              ? gt("Use a saved environment to view its service access.")
+              : gt("Connect an environment to view its settings and access.")
           }
         />
         <LocalEnvironmentSetting />

@@ -1,3 +1,4 @@
+import { msg } from "gt-react";
 import { randomUUID } from "./utils";
 import {
   createMemoryImportRecoveryStore,
@@ -8,11 +9,14 @@ import {
 
 export function unsafeImportBrowserMessage() {
   return globalThis.isSecureContext === false
-    ? "Imports need a secure connection. Open ntpo over HTTPS, for example with Tailscale HTTPS in Settings → Connections, or use the desktop app."
-    : "This browser can't safely run imports. Use a current browser or the desktop app.";
+    ? msg(
+        "Imports need a secure connection. Open ntpo over HTTPS, for example with Tailscale HTTPS in Settings → Connections, or use the desktop app.",
+      )
+    : msg("This browser can't safely run imports. Use a current browser or the desktop app.");
 }
-export const changedImportDestinationMessage =
-  "Destination changed. Choose a scope and preview again.";
+export const changedImportDestinationMessage = msg(
+  "Destination changed. Choose a scope and preview again.",
+);
 export function canSafelyImport() {
   return typeof navigator !== "undefined" && !!navigator.locks;
 }

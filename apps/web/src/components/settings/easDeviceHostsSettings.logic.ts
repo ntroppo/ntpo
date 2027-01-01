@@ -1,3 +1,4 @@
+import { englishFleetText, type FleetText } from "@ntpo/client-runtime/state/fleet-text";
 import {
   EasDeviceHostConfig,
   type EasDeviceHostConfig as EasDeviceHostConfigType,
@@ -28,8 +29,12 @@ export function updateEasDeviceHosts(
     : [...hosts, host];
 }
 
-export function easSessionLimits(host: EasDeviceHostConfigType) {
-  const sessions =
-    host.maxConcurrentSessions === 1 ? "1 session" : `${host.maxConcurrentSessions} sessions`;
-  return `Up to ${sessions} at once, each stopped after ${host.maxSessionMinutes} min or ${host.idleMinutes} idle min`;
+export function easSessionLimits(host: EasDeviceHostConfigType, gt: FleetText = englishFleetText) {
+  const limits = { minutes: host.maxSessionMinutes, idle: host.idleMinutes };
+  return host.maxConcurrentSessions === 1
+    ? gt("Up to 1 session at once, stopped after {minutes} min or {idle} idle min", limits)
+    : gt("Up to {count} sessions at once, each stopped after {minutes} min or {idle} idle min", {
+        ...limits,
+        count: host.maxConcurrentSessions,
+      });
 }

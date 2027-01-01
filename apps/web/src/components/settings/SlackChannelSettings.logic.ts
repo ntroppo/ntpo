@@ -1,3 +1,5 @@
+import { msg } from "gt-react";
+import { englishFleetText, type FleetText } from "@ntpo/client-runtime/state/fleet-text";
 import type {
   ProjectId,
   RuntimeMode,
@@ -130,29 +132,32 @@ export function slackConfigureInput(
   draft: SlackSettingsDraft,
   settings: SlackChannelSettings | undefined,
   accessChoices: boolean,
+  gt: FleetText = englishFleetText,
 ): SlackConfigureDraftResult {
   const appToken = draft.appToken.trim();
   const botToken = draft.botToken.trim();
   if (appToken.length > 0 && !appToken.startsWith("xapp-")) {
-    return { _tag: "invalid", message: "The app-level token starts with xapp-." };
+    return { _tag: "invalid", message: msg("The app-level token starts with xapp-.") };
   }
   if (botToken.length > 0 && !botToken.startsWith("xoxb-")) {
-    return { _tag: "invalid", message: "The bot token starts with xoxb-." };
+    return { _tag: "invalid", message: msg("The bot token starts with xoxb-.") };
   }
   const channels = parseSlackChannelIds(draft.channels);
   if (channels.invalid.length > 0) {
     return {
       _tag: "invalid",
-      message: `Use channel IDs such as C0123456789, not ${channels.invalid.join(", ")}.`,
+      message: gt("Use channel IDs such as C0123456789, not {ids}.", {
+        ids: channels.invalid.join(", "),
+      }),
     };
   }
   if (accessChoices && draft.channelScope === "listed" && channels.ids.length === 0) {
-    return { _tag: "invalid", message: "Add a channel ID, or answer in every channel." };
+    return { _tag: "invalid", message: msg("Add a channel ID, or answer in every channel.") };
   }
   const hasAppToken = appToken.length > 0 || settings?.hasAppToken === true;
   const hasBotToken = botToken.length > 0 || settings?.hasBotToken === true;
   if (draft.enabled && !(hasAppToken && hasBotToken)) {
-    return { _tag: "invalid", message: "Add both tokens before turning Slack on." };
+    return { _tag: "invalid", message: msg("Add both tokens before turning Slack on.") };
   }
   // Always sent: an omitted target keeps the stored one, so clearing the project needs `{}`.
   const modelSelection = settings?.defaultTarget?.modelSelection;
@@ -201,51 +206,60 @@ export function withLiveStatus(
 export function slackStatusLabel(status: SlackChannelConnectionStatus): string {
   switch (status) {
     case "disabled":
-      return "Off";
+      return msg("Off");
     case "connecting":
-      return "Connecting";
+      return msg("Connecting");
     case "connected":
-      return "Connected";
+      return msg("Connected");
     case "reconnecting":
-      return "Reconnecting";
+      return msg("Reconnecting");
     case "error":
-      return "Needs attention";
+      return msg("Needs attention");
   }
 }
 
 const CONNECTION_ERROR_MESSAGES: Record<string, string> = {
-  token_revoked: "Slack revoked the bot token. Add a new bot token to reconnect.",
-  app_uninstalled: "The Slack app was removed from the workspace. Reinstall it and add new tokens.",
-  invalid_token: "Slack rejected a token. Check both tokens.",
-  missing_token: "Add both tokens to connect.",
-  owner_missing: "Save these settings again to connect.",
-  workspace_mismatch: "Slack sent events from a different workspace than the bot token.",
+  token_revoked: msg("Slack revoked the bot token. Add a new bot token to reconnect."),
+  app_uninstalled: msg(
+    "The Slack app was removed from the workspace. Reinstall it and add new tokens.",
+  ),
+  invalid_token: msg("Slack rejected a token. Check both tokens."),
+  missing_token: msg("Add both tokens to connect."),
+  owner_missing: msg("Save these settings again to connect."),
+  workspace_mismatch: msg("Slack sent events from a different workspace than the bot token."),
 };
 
 /** The server sends fixed reasons; anything else is shown as a generic failure. */
 export function slackConnectionErrorMessage(lastError: string | undefined): string | undefined {
   if (lastError === undefined) return undefined;
-  return CONNECTION_ERROR_MESSAGES[lastError] ?? "Slack could not connect. Try again later.";
+  return CONNECTION_ERROR_MESSAGES[lastError] ?? msg("Slack could not connect. Try again later.");
 }
 
 /** What to do about the latest failed reply. */
-export function slackDeliveryErrorMessage(error: SlackChannelDeliveryError | undefined) {
+export function slackDeliveryErrorMessage(
+  error: SlackChannelDeliveryError | undefined,
+  gt: FleetText = englishFleetText,
+) {
   if (error === undefined) return undefined;
-  const channel = error.channelId === undefined ? "that channel" : error.channelId;
+  const channel = error.channelId;
   switch (error.code) {
     case "not_in_channel":
-      return `Invite the bot to ${channel} so it can reply there.`;
+      return channel === undefined
+        ? gt("Invite the bot to that channel so it can reply there.")
+        : gt("Invite the bot to {channel} so it can reply there.", { channel });
     case "channel_not_found":
-      return `The bot can't see ${channel}. Check the channel ID or invite the bot.`;
+      return channel === undefined
+        ? gt("The bot can't see that channel. Check the channel ID or invite the bot.")
+        : gt("The bot can't see {channel}. Check the channel ID or invite the bot.", { channel });
     case "invalid_auth":
     case "token_revoked":
-      return "A reply failed because Slack rejected the bot token.";
+      return gt("A reply failed because Slack rejected the bot token.");
     case "rate_limited":
-      return "Slack is rate limiting replies; they will be sent shortly.";
+      return gt("Slack is rate limiting replies; they will be sent shortly.");
     case "timeout":
     case "network":
-      return "A reply may not have reached Slack because the connection dropped.";
+      return gt("A reply may not have reached Slack because the connection dropped.");
     case "unknown":
-      return "A reply could not be sent to Slack.";
+      return gt("A reply could not be sent to Slack.");
   }
 }

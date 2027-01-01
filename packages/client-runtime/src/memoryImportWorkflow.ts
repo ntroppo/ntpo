@@ -19,6 +19,7 @@ import {
   type MemoryOperationId,
 } from "@ntpo/contracts";
 import * as Schema from "effect/Schema";
+import { englishFleetText, type FleetText } from "./state/fleetText.ts";
 import type { MemoryExposure } from "./state/memory.ts";
 import type { MemoryImportDestination, MemoryImportRecoveryStore } from "./memoryImportRecovery.ts";
 
@@ -37,44 +38,53 @@ export function memoryImportIssueReason(
   issue: MemoryImportIssue,
   scope: "request" | "item" = "request",
   format?: MemoryImportSourceFormat,
+  gt: FleetText = englishFleetText,
 ): string {
   switch (issue) {
     case "unsupported_format":
-      return "This provider's memory format is not supported.";
+      return gt("This provider's memory format is not supported.");
     case "source_missing":
       return format
-        ? `No ${memoryImportFormatLabels[format]} memories were found on this device. ntpo looks in ${memoryImportLocations[format]} in your home folder.`
-        : "That memory store or profile is not on this device.";
+        ? gt(
+            "No {provider} memories were found on this device. ntpo looks in {location} in your home folder.",
+            { provider: memoryImportFormatLabels[format], location: memoryImportLocations[format] },
+          )
+        : gt("That memory store or profile is not on this device.");
     case "source_unreadable":
-      return "The memory store could not be read.";
+      return gt("The memory store could not be read.");
     case "invalid_utf8":
-      return "A memory file is not valid text.";
+      return gt("A memory file is not valid text.");
     case "path_rejected":
       return scope === "item"
-        ? "A memory file is outside the allowed location."
-        : "A memory folder or file is a link, a junction or outside the allowed location. ntpo does not follow links; keep the memory folder as a regular folder in your home folder.";
+        ? gt("A memory file is outside the allowed location.")
+        : gt(
+            "A memory folder or file is a link, a junction or outside the allowed location. ntpo does not follow links; keep the memory folder as a regular folder in your home folder.",
+          );
     case "limit_exceeded":
       return scope === "item"
-        ? "This memory exceeds the import size limit."
-        : `This source is over an import limit: up to ${MEMORY_IMPORT_PREVIEW_MAX_ITEMS} memories per preview, 256 KiB per file and 8 MiB in total. Two other previews running at once also hit this limit.`;
+        ? gt("This memory exceeds the import size limit.")
+        : gt(
+            "This source is over an import limit: up to {count} memories per preview, 256 KiB per file and 8 MiB in total. Two other previews running at once also hit this limit.",
+            { count: MEMORY_IMPORT_PREVIEW_MAX_ITEMS },
+          );
     case "source_changed":
-      return "The source changed. Preview again before importing.";
+      return gt("The source changed. Preview again before importing.");
     case "scope_unmapped":
-      return "Items in projects/ need a project scope.";
+      return gt("Items in projects/ need a project scope.");
     case "mapping_changed":
-      return "The destination changed. Preview again before importing.";
+      return gt("The destination changed. Preview again before importing.");
     case "bootstrap_required":
-      return "Set up memory on this device before importing.";
+      return gt("Set up memory on this device before importing.");
     case "secret_detected":
       return scope === "item"
-        ? "This file contains sensitive content."
-        : "Import stopped because sensitive content was found.";
+        ? gt("This file contains sensitive content.")
+        : gt("Import stopped because sensitive content was found.");
     case "storage_failed":
-      return "The import could not be saved.";
+      return gt("The import could not be saved.");
     case "operation_id_reused":
-      return "This import request was already used. Preview again.";
+      return gt("This import request was already used. Preview again.");
     case "capacity_exceeded":
-      return "Memory storage is full.";
+      return gt("Memory storage is full.");
   }
 }
 
@@ -151,24 +161,33 @@ const capacityNextSteps: Partial<Record<MemoryCapacityDimension, string>> = {
 };
 
 /** What is full and how to free it, from a capacity refusal. */
-function memoryImportCapacityMessage(capacity: MemoryCapacityExceeded): string {
+function memoryImportCapacityMessage(capacity: MemoryCapacityExceeded, gt: FleetText): string {
   if (isMemoryStoreBudgetCapacity(capacity)) {
     const mib = (bytes: number) => `${(bytes / 1048576).toFixed(1)} MiB`;
-    return `${MEMORY_STORE_FULL_LABEL}: ${mib(capacity.current)} of ${mib(capacity.limit)} used. ${storeFullNextStep}.`;
+    return `${gt("Memory storage limit reached: {used} of {limit} used.", {
+      used: mib(capacity.current),
+      limit: mib(capacity.limit),
+    })} ${gt(storeFullNextStep)}.`;
   }
   const next = capacityNextSteps[capacity.dimension];
-  return `Memory storage is full: ${memoryCapacityLabels[capacity.dimension]} (${capacity.current} of ${capacity.limit}).${next ? ` ${next}.` : ""}`;
+  const full = gt("Memory storage is full: {reason} ({used} of {limit}).", {
+    reason: gt(memoryCapacityLabels[capacity.dimension]),
+    used: capacity.current,
+    limit: capacity.limit,
+  });
+  return next ? `${full} ${gt(next)}.` : full;
 }
 
 /** The typed refusal's reason, or null when the failure is not a memory-import error. */
 export function memoryImportRequestFailureMessage(
   error: unknown,
   format?: MemoryImportSourceFormat,
+  gt: FleetText = englishFleetText,
 ): string | null {
   if (!isMemoryImportRpcError(error)) return null;
   return error.capacity
-    ? memoryImportCapacityMessage(error.capacity)
-    : memoryImportIssueReason(error.issue, "request", format);
+    ? memoryImportCapacityMessage(error.capacity, gt)
+    : memoryImportIssueReason(error.issue, "request", format, gt);
 }
 
 const memoryImportOutcomeLabels: Record<MemoryImportOutcome, string> = {
@@ -198,24 +217,27 @@ const memoryImportIssueLabels: Record<MemoryImportIssue, string> = {
 };
 
 /** Totals across settled chunks, with the reason for every refusal and what storage is full. */
-export function memoryImportResultLines(counts: MemoryImportCounts): readonly string[] {
+export function memoryImportResultLines(
+  counts: MemoryImportCounts,
+  gt: FleetText = englishFleetText,
+): readonly string[] {
   const lines = <K extends string>(names: Record<K, string>, values: Partial<Record<K, number>>) =>
     (Object.keys(names) as K[]).flatMap((key) => {
       const count = values[key] ?? 0;
-      return count ? [`${names[key]}: ${count}`] : [];
+      return count ? [`${gt(names[key])}: ${count}`] : [];
     });
   const capacity = lines(memoryCapacityLabels, counts.capacity);
   return [
     ...lines(memoryImportOutcomeLabels, counts.outcomes),
     ...lines(memoryImportIssueLabels, counts.issues),
     ...(counts.storeFull
-      ? [`${MEMORY_STORE_FULL_LABEL}: ${counts.storeFull}`, storeFullNextStep]
+      ? [`${gt(MEMORY_STORE_FULL_LABEL)}: ${counts.storeFull}`, gt(storeFullNextStep)]
       : []),
     ...capacity,
     ...new Set(
       (Object.keys(counts.capacity) as MemoryCapacityDimension[]).flatMap((dimension) => {
         const next = counts.capacity[dimension] ? capacityNextSteps[dimension] : undefined;
-        return next ? [next] : [];
+        return next ? [gt(next)] : [];
       }),
     ),
   ];

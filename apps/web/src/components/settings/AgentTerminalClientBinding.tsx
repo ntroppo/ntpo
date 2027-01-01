@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { AuthAccessWriteScope, type EnvironmentId, type ThreadId } from "@ntpo/contracts";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
+import { useGT } from "gt-react";
 import { useState } from "react";
 
 import { usePrimaryEnvironmentId } from "../../state/environments";
@@ -14,8 +15,8 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 
-function bindingErrorMessage(cause: unknown): string {
-  return cause instanceof Error ? cause.message : "Terminal binding could not be saved.";
+function bindingErrorMessage(cause: unknown, gt: ReturnType<typeof useGT>): string {
+  return cause instanceof Error ? cause.message : gt("Terminal binding could not be saved.");
 }
 
 export function AgentTerminalClientBinding({
@@ -23,6 +24,7 @@ export function AgentTerminalClientBinding({
 }: {
   readonly clientSession: ServerClientSessionRecord;
 }) {
+  const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
 
   // oxlint-disable-next-line ntpo/no-rpc-permission-bypass -- AuthClientSession.client is display metadata, not an RPC client.
@@ -35,7 +37,7 @@ export function AgentTerminalClientBinding({
     return null;
   return (
     <div className="mt-2">
-      <h3 className="text-sm font-medium">Terminal binding</h3>
+      <h3 className="text-sm font-medium">{gt("Terminal binding")}</h3>
       <div>
         <BindingControl
           key={`${environmentId}:${clientSession.sessionId}`}
@@ -56,6 +58,7 @@ function BindingControl({
 }) {
   // oxlint-disable-next-line ntpo/no-rpc-permission-bypass -- AuthClientSession.client is display metadata, not an RPC client.
   const { client: metadata } = clientSession;
+  const gt = useGT();
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const shell = useAtomValue(environmentShell.stateValueAtom(environmentId));
   const binding = config?.settings.agentTerminalClientBindings[clientSession.sessionId];
@@ -96,18 +99,18 @@ function BindingControl({
       });
       if (result._tag === "Failure") {
         const cause = Cause.squash(result.cause);
-        setError(bindingErrorMessage(cause));
+        setError(bindingErrorMessage(cause, gt));
       }
     } catch (cause) {
-      setError(bindingErrorMessage(cause));
+      setError(bindingErrorMessage(cause, gt));
     }
     setPending(false);
   };
   return (
     <div className="mt-3 space-y-2">
       <Input
-        aria-label="Search terminal threads"
-        placeholder="Search existing threads"
+        aria-label={gt("Search terminal threads")}
+        placeholder={gt("Search existing threads")}
         value={query}
         disabled={pending}
         onChange={(event) => {
@@ -116,7 +119,7 @@ function BindingControl({
         }}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-medium">Terminal thread</span>
+        <span className="text-xs font-medium">{gt("Terminal thread")}</span>
         <Select
           value={binding?.threadId ?? null}
           disabled={disabled || shell.status !== "live"}
@@ -127,15 +130,17 @@ function BindingControl({
         >
           <SelectTrigger
             variant="soft"
-            aria-label={`Terminal thread for ${metadata.label ?? clientSession.sessionId}`}
+            aria-label={gt("Terminal thread for {client}", {
+              client: metadata.label ?? clientSession.sessionId,
+            })}
           >
             <SelectValue>
               {pending
-                ? "Saving…"
+                ? gt("Saving…")
                 : binding
                   ? (threads.find((thread) => thread.id === binding.threadId)?.title ??
-                    "Bound thread unavailable")
-                  : "Unbound"}
+                    gt("Bound thread unavailable"))
+                  : gt("Unbound")}
             </SelectValue>
           </SelectTrigger>
           <SelectPopup align="start" alignItemWithTrigger={false}>
@@ -148,7 +153,7 @@ function BindingControl({
         </Select>
         {binding ? (
           <Button size="xs" variant="outline" disabled={disabled} onClick={() => void save(null)}>
-            Unbind
+            {gt("Unbind")}
           </Button>
         ) : null}
       </div>
@@ -159,12 +164,15 @@ function BindingControl({
           disabled={currentPage === 0}
           onClick={() => setPage(currentPage - 1)}
         >
-          Previous threads
+          {gt("Previous threads")}
         </Button>
         <span className="text-xs text-muted-foreground">
           {matches.length === 0
-            ? "No matching threads"
-            : `Page ${currentPage + 1} of ${Math.ceil(matches.length / pageSize)}`}
+            ? gt("No matching threads")
+            : gt("Page {page} of {pages}", {
+                page: currentPage + 1,
+                pages: Math.ceil(matches.length / pageSize),
+              })}
         </span>
         <Button
           size="xs"
@@ -172,22 +180,22 @@ function BindingControl({
           disabled={(currentPage + 1) * pageSize >= matches.length}
           onClick={() => setPage(currentPage + 1)}
         >
-          Next threads
+          {gt("Next threads")}
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
         {shell.status !== "live"
-          ? "Connect to load existing threads. "
+          ? `${gt("Connect to load existing threads.")} `
           : threads.length === 0
-            ? "No nonarchived threads are available. "
+            ? `${gt("No nonarchived threads are available.")} `
             : ""}
-        Binding applies only to this session in this environment. Unbinding blocks new terminal
-        calls but leaves running terminals for you to close. A new consent session has no binding;
-        revoke the old session explicitly to reduce its access.
+        {gt(
+          "Binding applies only to this session in this environment. Unbinding blocks new terminal calls but leaves running terminals for you to close. A new consent session has no binding; revoke the old session explicitly to reduce its access.",
+        )}
       </p>
       {!allowed || !canManageAccess ? (
         <p className="text-xs text-muted-foreground">
-          Changing a binding requires settings:write and access:write.
+          {gt("Changing a binding requires settings:write and access:write.")}
         </p>
       ) : null}
       {error ? (

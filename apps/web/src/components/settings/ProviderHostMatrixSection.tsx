@@ -47,7 +47,7 @@ function ProviderHostMatrixPanel({ environmentId }: { readonly environmentId: En
       ) : null}
       {matrix.error ? (
         <p role="alert" className="px-3 py-2 text-xs text-destructive sm:px-4">
-          {matrix.error}
+          {m(matrix.error)}
         </p>
       ) : null}
       {matrix.pending ? (

@@ -7,7 +7,7 @@ import type {
 } from "@ntpo/contracts";
 import { presentMemorySync } from "@ntpo/client-runtime/memory-presentation";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT, useLocale } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { useEnvironment } from "../../state/environments";
@@ -59,6 +59,7 @@ export function MemoryPages({
   renderDetails: ((onNotice: (message: string) => void) => ReactNode) | null;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const navigate = useNavigate();
   const [filter, setFilter] = useState<MemoryFilter>({ scope: null, environmentId: null });
   const [adding, setAdding] = useState(false);
@@ -94,7 +95,7 @@ export function MemoryPages({
             environmentId={environmentId}
             memorySpaceId={canRead ? memorySpaceId : null}
             sync={sync}
-            error={syncError}
+            error={syncError === null ? null : m(syncError)}
             onRetry={onRefreshSync}
           />
         </SettingsSection>

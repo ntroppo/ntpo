@@ -336,7 +336,7 @@ function ServerDialog({
               {draft.entries.map((entry, index) => (
                 <div key={entry.id} className="flex gap-2">
                   <Input
-                    aria-label={`Key ${index + 1}`}
+                    aria-label={gt("Key {number}", { number: index + 1 })}
                     disabled={entry.value === "••••••"}
                     value={entry.key}
                     onChange={(event) =>
@@ -348,7 +348,7 @@ function ServerDialog({
                     }
                   />
                   <Input
-                    aria-label={`Value ${index + 1}`}
+                    aria-label={gt("Value {number}", { number: index + 1 })}
                     type="password"
                     value={entry.value}
                     onChange={(event) =>

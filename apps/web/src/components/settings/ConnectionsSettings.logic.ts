@@ -1,3 +1,4 @@
+import { msg } from "gt-react";
 import { buildMobilePairingLink } from "@ntpo/shared/mobilePairingLink";
 import { readHostedPairingRequest } from "@ntpo/shared/remote";
 import { isLoopbackHostname } from "../../environments/primary/target";
@@ -12,6 +13,7 @@ import {
   sshPreparationFailure,
   type EnvironmentPresentation,
 } from "@ntpo/client-runtime/connection";
+import { englishFleetText, type FleetText } from "@ntpo/client-runtime/state/fleet-text";
 import { sshRuntimeStatusText } from "@ntpo/client-runtime/state/sshRuntime";
 import { NTPO_CONNECT_COMING_SOON } from "@ntpo/shared/ntpoConnect";
 import * as Option from "effect/Option";
@@ -108,7 +110,7 @@ export function savedConnectionSshRoute(environment: EnvironmentPresentation) {
   return undefined;
 }
 
-export function koreanRuntimeStatus(runtime: SshHostStatus) {
+export function koreanRuntimeStatus(runtime: SshHostStatus, gt?: FleetText) {
   switch (runtime.state) {
     case "auth_failed":
       return "SSH 키 인증 실패";
@@ -132,7 +134,7 @@ export function koreanRuntimeStatus(runtime: SshHostStatus) {
       break;
     }
   }
-  return sshRuntimeStatusText(runtime);
+  return sshRuntimeStatusText(runtime, gt);
 }
 
 /** Both the subtitle and an already-open tooltip must describe the same observation. */
@@ -140,8 +142,10 @@ export function savedConnectionPresentation({
   environment,
   runtimeStatus,
   ko = false,
+  gt = englishFleetText,
 }: {
   readonly ko?: boolean;
+  readonly gt?: FleetText;
   readonly environment: EnvironmentPresentation;
   readonly runtimeStatus?: SshHostStatus | undefined;
 }) {
@@ -226,12 +230,12 @@ export function savedConnectionPresentation({
       : (ownerStatus ?? ready?.runtimeStatus);
   const runtimeText = runtime
     ? ko
-      ? koreanRuntimeStatus(runtime)
-      : sshRuntimeStatusText(runtime)
+      ? koreanRuntimeStatus(runtime, gt)
+      : sshRuntimeStatusText(runtime, gt)
     : null;
   const runtimeTooltip =
     runtimeText && runtime?.runtimeVersion && runtime.requestedVersion
-      ? `${runtimeText} · This app ${runtime.requestedVersion}`
+      ? `${runtimeText} · ${gt("This app {version}", { version: runtime.requestedVersion })}`
       : runtimeText;
   const tooltip = [connectionStatusText(connection), runtimeTooltip].filter(Boolean).join("\n");
   if (connection.phase === "connected")
@@ -597,16 +601,16 @@ export function parseRemotePairingFields(input: {
   const host = input.host.trim();
   const pairingCode = input.pairingCode.trim();
   if (!host) {
-    throw new Error("Enter a backend host.");
+    throw new Error(msg("Enter a backend host."));
   }
   if (!pairingCode) {
-    throw new Error("Enter a pairing code.");
+    throw new Error(msg("Enter a pairing code."));
   }
   return { host, pairingCode };
 }
 
 export function formatDesktopSshConnectionError(error: unknown): string {
-  const fallback = "Failed to connect SSH host.";
+  const fallback = msg("Failed to connect SSH host.");
   const rawMessage = error instanceof Error ? error.message : fallback;
   const withoutIpcPrefix = rawMessage.replace(
     /^Error invoking remote method 'desktop:ensure-ssh-environment':\s*/u,
@@ -751,17 +755,17 @@ export function isHostedAppPairingUrl(value: string): boolean {
 
 export function endpointShareHint(endpoint: AdvertisedEndpoint, url: string): string {
   if (isHostedAppPairingUrl(url)) {
-    return "Opens the hosted app, no install needed";
+    return msg("Opens the hosted app, no install needed");
   }
   switch (endpoint.reachability) {
     case "lan":
-      return "Devices on the same network";
+      return msg("Devices on the same network");
     case "private-network":
-      return "Devices on your private network";
+      return msg("Devices on your private network");
     case "public":
-      return "Reachable from anywhere";
+      return msg("Reachable from anywhere");
     case "loopback":
-      return "Clients on this machine";
+      return msg("Clients on this machine");
   }
 }
 

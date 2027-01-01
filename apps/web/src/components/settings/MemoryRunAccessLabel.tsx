@@ -1,20 +1,28 @@
 import { presentMemoryRunAccess } from "@ntpo/client-runtime/memory-presentation";
+import { msg, useGT, useMessages } from "gt-react";
 import type { MemoryCurrentAccess, MemoryTaskGrantCeiling } from "@ntpo/contracts";
 
-const accessLabels = { none: "None", read: "Read only", read_write: "Read and write" };
+const ceilingLabels = { none: msg("none"), read: msg("read"), read_write: msg("read & write") };
+const accessLabels = {
+  none: msg("None"),
+  read: msg("Read only"),
+  read_write: msg("Read and write"),
+};
 const reasonLabels = {
-  policy_unready: "Policy is not ready",
-  environment_off: "Agent memory access is off",
-  legacy_none: "No saved permission",
-  ceiling: "Within the saved limit",
-  read_only_destination: "Destination allows reads only",
-  dispatch_scope: "Limited by this dispatch",
+  policy_unready: msg("Policy is not ready"),
+  environment_off: msg("Agent memory access is off"),
+  legacy_none: msg("No saved permission"),
+  ceiling: msg("Within the saved limit"),
+  read_only_destination: msg("Destination allows reads only"),
+  dispatch_scope: msg("Limited by this dispatch"),
 };
 
 export function MemoryRunAccessLabel(props: {
   memoryGrantCeiling?: MemoryTaskGrantCeiling | undefined;
   currentMemoryAccess?: MemoryCurrentAccess | undefined;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const view = presentMemoryRunAccess({
     ...(props.memoryGrantCeiling === undefined
       ? {}
@@ -25,12 +33,12 @@ export function MemoryRunAccessLabel(props: {
   });
   return (
     <span className="text-xs text-muted-foreground">
-      {view.savedCeilingLabel}
+      {gt("Memory limit: {access}", { access: m(ceilingLabels[view.savedCeiling]) })}
       {view.effectiveAccess !== "unknown" ? (
         <>
           {" "}
-          · Allowed now: {accessLabels[view.effectiveAccess]}
-          {view.effectiveReason ? ` (${reasonLabels[view.effectiveReason]})` : null}
+          · {gt("Allowed now: {access}", { access: m(accessLabels[view.effectiveAccess]) })}
+          {view.effectiveReason ? ` (${m(reasonLabels[view.effectiveReason])})` : null}
         </>
       ) : null}
     </span>

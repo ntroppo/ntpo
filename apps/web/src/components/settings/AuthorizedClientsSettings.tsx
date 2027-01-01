@@ -1,5 +1,5 @@
 import { useConnectionPermissionMessages } from "./connectionPermissionMessages";
-import { useGT, useLocale } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { AUTH_SCOPE_OPTIONS as PAIRING_SCOPE_OPTIONS } from "@ntpo/shared/authScopeOptions";
 import { PlusIcon, QrCodeIcon } from "~/components/solar";
 import { memo, useId, useRef, useState } from "react";
@@ -122,6 +122,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
   canRevoke,
 }: PairingLinkListRowProps) {
   const gt = useGT();
+  const m = useMessages();
   const locale = useLocale();
   const nowMs = useNowSecond();
   const expiresAtMs = new Date(pairingLink.expiresAt).getTime();
@@ -161,7 +162,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
         preferenceKey: endpointDefaultPreferenceKey(endpoint),
         label: endpoint.label,
         url,
-        detail: endpointShareHint(endpoint, url),
+        detail: m(endpointShareHint(endpoint, url)),
         qrShareable: isQrShareableEndpoint(endpoint),
       });
     }
