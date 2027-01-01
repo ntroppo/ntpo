@@ -1,10 +1,10 @@
 import { DEFAULT_UNIFIED_SETTINGS } from "@ntpo/contracts/settings";
-import { Option } from "effect";
+import { Duration, Option } from "effect";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { act, fakeTimers, render } from "../../../test/render";
 
-const state = vi.hoisted(() => ({ refresh: vi.fn() }));
+const state = vi.hoisted(() => ({ refresh: vi.fn(), update: vi.fn() }));
 vi.mock("@effect/atom-react", async (original) => ({
   ...(await original<typeof import("@effect/atom-react")>()),
   useAtomValue: () => true,
@@ -53,19 +53,15 @@ vi.mock("./ProjectDefaultsSettings", () => ({ ProjectDefaultsSettings: () => nul
 vi.mock("./SourceControlWritingSettings", () => ({
   SourceControlWritingSettingsSection: () => null,
 }));
-vi.mock("./SourceControlHostSettings", () => ({ SourceControlHostSettings: () => null }));
-vi.mock("./SourceControlAccountSettings", () => ({ SourceControlAccountSettings: () => null }));
-vi.mock("./SourceControlTokenSettings", () => ({ SourceControlTokenSettings: () => null }));
+vi.mock("./SourceControlProviderRow", () => ({ SourceControlProviderRow: () => null }));
 vi.mock("./useScopedSettings", () => ({
   useScopedSettings: () => DEFAULT_UNIFIED_SETTINGS,
-  useUpdateScopedSettings: () => vi.fn(),
+  useUpdateScopedSettings: () => state.update,
 }));
 vi.mock("./settingsLayout", () => ({
   SettingsPageContainer: ({ children }: { children: ReactNode }) => <main>{children}</main>,
   SettingsSection: ({ children }: { children: ReactNode }) => <section>{children}</section>,
   SettingsSearchTarget: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  PolicyTooltip: () => null,
-  SettingResetButton: () => null,
   useSettingsSearchTargetId: () => undefined,
 }));
 
@@ -87,4 +83,17 @@ it("keeps Git settings visible and omits the Jujutsu placeholder even on hosts w
   await using screen = await render(<SourceControlSettingsPanel />, { router: false });
   await expect.element(screen.getByText("Git", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Jujutsu", { exact: true })).not.toBeInTheDocument();
+});
+
+it("saves how often Git checks for remote changes", async () => {
+  state.update.mockReset();
+  await using screen = await render(<SourceControlSettingsPanel />, { router: false });
+  await screen.getByRole("combobox", { name: "Check for remote changes" }).click();
+  await screen.getByRole("option", { name: "Every 5m" }).click();
+  expect(state.update).toHaveBeenCalledWith({
+    backgroundActivity: expect.objectContaining({
+      profile: "custom",
+      overrides: { automaticGitFetchInterval: Duration.minutes(5) },
+    }),
+  });
 });

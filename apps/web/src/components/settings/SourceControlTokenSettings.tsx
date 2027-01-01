@@ -17,11 +17,6 @@ import { Input } from "../ui/input";
 import { SecretInput } from "./SecretInput";
 import { SecretReferencePicker } from "./SecretReferencePicker";
 import { Label } from "../ui/label";
-import { useResearchLocale } from "~/research/i18n";
-
-const TOKEN_ACCESS_KO: Readonly<Record<string, string>> = {
-  "read and write access to pull requests and contents": "풀 리퀘스트와 콘텐츠 읽기·쓰기",
-};
 
 export function SourceControlTokenSettings({
   environmentId,
@@ -35,11 +30,6 @@ export function SourceControlTokenSettings({
   readonly onSaved: () => void;
 }) {
   const gt = useGT();
-  const ko = useResearchLocale() === "ko";
-  const envVar = (
-    <code className="rounded bg-muted px-1 py-px text-2xs">{credentials.tokenEnvVar}</code>
-  );
-  const cli = <code className="rounded bg-muted px-1 py-px text-2xs">{credentials.cliName}</code>;
   const { tokens } = useEnvironmentSettings(environmentId, (settings) =>
     readHostCredentialSettings(settings, definition.kind),
   );
@@ -82,34 +72,6 @@ export function SourceControlTokenSettings({
     >
       {/* Locked while saving: a successful save clears the draft, which would drop edits made mid-request. */}
       <fieldset disabled={saving} className="contents">
-        <p className="max-w-2xl text-xs leading-relaxed text-muted-foreground">
-          {ko ? (
-            <>
-              여기에 저장한 토큰을 {envVar}, {cli} 로그인보다 먼저 써요. 그래서{" "}
-              {credentials.cliLabel} 없이도 {definition.label}에 연결돼요. 필요한 권한:{" "}
-              {TOKEN_ACCESS_KO[credentials.tokenAccess] ?? credentials.tokenAccess}.{" "}
-            </>
-          ) : (
-            <>
-              A token saved here is used before {envVar} and the {cli} login, so {definition.label}{" "}
-              works without the {credentials.cliLabel}. Give it {credentials.tokenAccess}.{" "}
-            </>
-          )}
-          {normalizedHost || defaultHost ? (
-            <InlineButton
-              render={
-                <a
-                  href={credentials.newTokenUrl(normalizedHost || defaultHost)}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                />
-              }
-            >
-              {gt("Create a token")}
-              <ExternalLinkIcon aria-hidden className="size-3" />
-            </InlineButton>
-          ) : null}
-        </p>
         <div className="grid gap-3 sm:grid-cols-[12rem_1fr]">
           <div className="grid gap-1.5">
             <Label htmlFor={`${definition.kind}-token-host-${environmentId}`}>{gt("Host")}</Label>
@@ -143,15 +105,31 @@ export function SourceControlTokenSettings({
           </div>
         </div>
         <div className="flex items-center justify-between gap-3">
-          <p className="text-xs text-muted-foreground">
-            {savedHosts.length === 0
-              ? ko
-                ? `저장한 토큰이 없어서 ${credentials.tokenEnvVar} 또는 ${credentials.cliName} 로그인을 써요.`
-                : `No token saved; the server uses ${credentials.tokenEnvVar} or the ${credentials.cliName} login.`
-              : ko
-                ? `${savedHosts.join(", ")}에 저장했어요.`
-                : `Saved for ${savedHosts.join(", ")}.`}
-          </p>
+          <div className="min-w-0 text-xs text-muted-foreground">
+            {savedHosts.length > 0 ? (
+              <p>{gt("Saved for {hosts}.", { hosts: savedHosts.join(", ") })}</p>
+            ) : (
+              <p>
+                {definition.kind === "github"
+                  ? gt("Needs read and write access to pull requests and contents.")
+                  : credentials.tokenAccess}
+              </p>
+            )}
+            {normalizedHost || defaultHost ? (
+              <InlineButton
+                render={
+                  <a
+                    href={credentials.newTokenUrl(normalizedHost || defaultHost)}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                  />
+                }
+              >
+                {gt("Create a token")}
+                <ExternalLinkIcon aria-hidden className="size-3" />
+              </InlineButton>
+            ) : null}
+          </div>
           <div className="flex shrink-0 gap-2">
             {isSaved ? (
               <Button

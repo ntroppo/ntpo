@@ -6,9 +6,8 @@ import type { HomeStudy } from "~/research/home/useHomeStudies";
 import { useResearchText } from "~/research/i18n";
 import { cn } from "../../lib/utils";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { ArrowRightIcon, MessageSquareIcon } from "../solar";
+import { ArrowRightIcon } from "../solar";
 import { Button } from "../ui/button";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { paneStatus } from "./deviceTasks";
 import { useDeviceTerminalTabs } from "./deviceTerminalTabs";
 import type { FleetConnection } from "./fleetConnection";
@@ -21,12 +20,7 @@ import type {
 import { fleetWorkPhaseLabel, programOf } from "./fleetTopologyModel";
 import { shownRunStatus, type FleetExperiment } from "./groupFleetExperiments";
 import { tmuxPaneTitle } from "./terminalWorkspacesStore";
-import {
-  tmuxAgentDriver,
-  tmuxContinueDescription,
-  tmuxContinueLabel,
-  tmuxCwdLabel,
-} from "./tmuxChatTakeover";
+import { tmuxAgentDriver, tmuxContinueLabel, tmuxCwdLabel } from "./tmuxChatTakeover";
 import { TmuxTakeoverChoice } from "./TmuxTakeoverChoice";
 import { useResumeTmuxInChat } from "./useResumeTmuxInChat";
 
@@ -225,11 +219,6 @@ function PaneRow({
   const resuming = takeover.resumingKey !== null;
   const continues = tmuxAgentDriver(pane) !== null && takeover.canContinue;
   const continueLabel = tmuxContinueLabel(takeover.continueMode, ko);
-  const continueDescription = tmuxContinueDescription(
-    takeover.continueMode,
-    programOf(pane.command),
-    ko,
-  );
   const program = programOf(pane.command);
   const sourceLabel = pane.jobState
     ? ""
@@ -246,7 +235,6 @@ function PaneRow({
             title: tmuxPaneTitle(pane),
           })
       : null;
-  const openLabel = ko ? "터미널 열기" : "Open terminal";
   const openName = ko ? `${pane.name} 터미널 열기` : `Open ${pane.name} terminal`;
   return (
     <AttentionRow
@@ -263,39 +251,26 @@ function PaneRow({
         <>
           {attach !== null ? (
             <Button size="compact" variant="ghost-muted" aria-label={openName} onClick={attach}>
-              {openLabel}
-              <ArrowRightIcon aria-hidden className="size-3.5" />
+              {ko ? "터미널" : "Terminal"}
             </Button>
           ) : null}
           {continues ? (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    size="compact"
-                    variant="ghost-muted"
-                    disabled={resuming}
-                    aria-busy={resuming}
-                    aria-label={
-                      ko
-                        ? `${pane.name} ${continueLabel}`
-                        : takeover.continueMode === "ssh"
-                          ? `${continueLabel} for ${pane.name}`
-                          : `Continue ${pane.name} in chat`
-                    }
-                    onClick={() => void takeover.resumePane(pane)}
-                  >
-                    <MessageSquareIcon aria-hidden className="size-3.5" />
-                    {takeover.continueMode === "ssh"
-                      ? continueLabel
-                      : ko
-                        ? "이어받기"
-                        : "Take over"}
-                  </Button>
-                }
-              />
-              <TooltipPopup>{continueDescription}</TooltipPopup>
-            </Tooltip>
+            <Button
+              size="compact"
+              variant="outline"
+              disabled={resuming}
+              aria-busy={resuming}
+              aria-label={
+                ko
+                  ? `${pane.name} ${continueLabel}`
+                  : takeover.continueMode === "ssh"
+                    ? `${continueLabel} for ${pane.name}`
+                    : `Continue ${pane.name} in chat`
+              }
+              onClick={() => void takeover.resumePane(pane)}
+            >
+              {takeover.continueMode === "ssh" ? continueLabel : ko ? "이어받기" : "Take over"}
+            </Button>
           ) : null}
           {!continues && attach === null ? (
             <Button

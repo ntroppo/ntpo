@@ -23,7 +23,8 @@ const ACTIVE_ACCOUNT = "active cli account";
 function RedactedLogin(props: {
   readonly account: string;
   readonly revealed: boolean;
-  readonly label?: string;
+  /** Read out while the name is blurred. */
+  readonly label: string;
 }) {
   return props.revealed ? (
     <span className="min-w-0 truncate font-mono text-2xs">{props.account}</span>
@@ -32,7 +33,7 @@ function RedactedLogin(props: {
       <span className="select-none blur-xs" aria-hidden>
         {redactedPlaceholder(props.account)}
       </span>
-      <span className="sr-only">{props.label ?? "Hidden account"}</span>
+      <span className="sr-only">{props.label}</span>
     </span>
   );
 }
@@ -41,12 +42,15 @@ export function SourceControlAccountSettings({
   environmentId,
   definition,
   credentials,
+  installed,
   auth,
   onSaved,
 }: {
   readonly environmentId: EnvironmentId;
   readonly definition: SourceControlDefinition;
   readonly credentials: SourceControlHostCredentials;
+  /** Whether the server found the command line tool. */
+  readonly installed: boolean;
   readonly auth: SourceControlProviderAuth;
   readonly onSaved: () => void;
 }) {
@@ -83,38 +87,57 @@ export function SourceControlAccountSettings({
   };
 
   if (groups.length === 0) {
+    // Accounts the server could not read are not missing, so a sign-in hint would be wrong.
+    if (auth.status === "unknown") return null;
     return (
-      <p className="text-xs text-muted-foreground">
-        Sign in with{" "}
-        <code className="rounded bg-muted px-1 py-px text-2xs">{credentials.loginCommand}</code> on
-        the server host, then rescan to choose accounts here.
+      <p className="text-xs text-foreground">
+        {installed
+          ? gt("No one is signed in. Run this command, then rescan.")
+          : gt("{cli} is not installed. Install it and run this command, then rescan.", {
+              cli: credentials.cliLabel,
+            })}{" "}
+        <code className="rounded bg-muted px-1 py-px text-2xs">{credentials.loginCommand}</code>
       </p>
     );
   }
 
+  // One signed-in host needs no choice, so it adds nothing to the page.
+  const listed = groups.filter(
+    (group) =>
+      groups.length > 1 ||
+      group.selectable.length > 1 ||
+      group.broken.length > 0 ||
+      group.environmentVariable !== null ||
+      hosts[group.host] !== undefined,
+  );
+  if (listed.length === 0) return null;
+
   return (
     <div className="grid gap-4">
-      <div className="flex items-center justify-between gap-3">
-        <p className="max-w-2xl text-xs leading-relaxed text-muted-foreground">
-          Choose which <code className="rounded bg-muted px-1 py-px text-2xs">{cliName}</code> login
-          each {label} host uses, or turn a host off.
-        </p>
-        <Button
-          size="icon-xs"
-          variant="ghost-muted"
-          onClick={() => setRevealed((current) => !current)}
-          aria-label={revealed ? `Hide ${label} accounts` : `Reveal ${label} accounts`}
-          aria-pressed={revealed}
-        >
-          {revealed ? <EyeOffIcon /> : <EyeIcon />}
+      <div className="flex justify-end">
+        <Button size="xs" variant="ghost-muted" onClick={() => setRevealed((current) => !current)}>
+          {revealed ? <EyeOffIcon aria-hidden /> : <EyeIcon aria-hidden />}
+          {revealed ? gt("Hide accounts") : gt("Show accounts")}
         </Button>
       </div>
-      {groups.map((group) => {
+      {listed.map((group) => {
         const choice = hosts[group.host];
         const enabled = choice?.enabled ?? true;
         const stalePin =
           choice?.account !== undefined && !group.selectable.includes(choice.account);
         const pinned = choice?.account !== undefined && !stalePin ? choice.account : ACTIVE_ACCOUNT;
+        const activeLabel = (
+          <span className="flex min-w-0 items-center gap-1">
+            {gt("Active in {cli}", { cli: cliName })}
+            {group.activeAccount ? (
+              <RedactedLogin
+                revealed={revealed}
+                account={group.activeAccount}
+                label={gt("Hidden account")}
+              />
+            ) : null}
+          </span>
+        );
         return (
           <div key={group.host} className="grid gap-2">
             <div className="flex items-center justify-between gap-3">
@@ -123,14 +146,18 @@ export function SourceControlAccountSettings({
                 {group.selectable.length === 1 && group.selectable[0] !== undefined ? (
                   <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
                     <span>{gt("Signed in as")}</span>
-                    <RedactedLogin revealed={revealed} account={group.selectable[0]} />
+                    <RedactedLogin
+                      revealed={revealed}
+                      account={group.selectable[0]}
+                      label={gt("Hidden account")}
+                    />
                   </p>
                 ) : null}
               </div>
               <Switch
                 checked={enabled}
                 disabled={saving}
-                aria-label={`Use ${label} on ${group.host}`}
+                aria-label={gt("Use {label} on {host}", { label, host: group.host })}
                 onCheckedChange={(checked) => void save(group.host, { enabled: checked })}
               />
             </div>
@@ -148,46 +175,32 @@ export function SourceControlAccountSettings({
                       });
                     }}
                   >
-                    <SelectTrigger variant="soft" aria-label={`${label} account for ${group.host}`}>
+                    <SelectTrigger
+                      variant="soft"
+                      aria-label={gt("{label} account for {host}", { label, host: group.host })}
+                    >
                       <SelectValue>
                         {(value: string) =>
                           value === ACTIVE_ACCOUNT ? (
-                            <span className="flex min-w-0 items-center gap-1">
-                              Active {cliName} account
-                              {group.activeAccount ? (
-                                <>
-                                  (
-                                  <RedactedLogin
-                                    revealed={revealed}
-                                    account={group.activeAccount}
-                                  />
-                                  )
-                                </>
-                              ) : null}
-                            </span>
+                            activeLabel
                           ) : (
-                            <RedactedLogin revealed={revealed} account={value} />
+                            <RedactedLogin
+                              revealed={revealed}
+                              account={value}
+                              label={gt("Hidden account")}
+                            />
                           )
                         }
                       </SelectValue>
                     </SelectTrigger>
                     <SelectPopup align="end" alignItemWithTrigger={false}>
-                      <SelectItem value={ACTIVE_ACCOUNT}>
-                        <span className="flex min-w-0 items-center gap-1">
-                          Active {cliName} account
-                          {group.activeAccount ? (
-                            <>
-                              (<RedactedLogin revealed={revealed} account={group.activeAccount} />)
-                            </>
-                          ) : null}
-                        </span>
-                      </SelectItem>
+                      <SelectItem value={ACTIVE_ACCOUNT}>{activeLabel}</SelectItem>
                       {group.selectable.map((account, index) => (
                         <SelectItem key={account} value={account}>
                           <RedactedLogin
                             revealed={revealed}
                             account={account}
-                            label={`Account ${index + 1}`}
+                            label={gt("Account {number}", { number: index + 1 })}
                           />
                         </SelectItem>
                       ))}
@@ -199,7 +212,9 @@ export function SourceControlAccountSettings({
             {stalePin ? (
               <div className="flex items-center justify-between gap-3">
                 <p className="text-xs text-warning">
-                  The chosen login is no longer signed in, so the active {cliName} login is used.
+                  {gt("The chosen account is signed out, so the account active in {cli} is used.", {
+                    cli: cliName,
+                  })}
                 </p>
                 <Button
                   size="xs"
@@ -216,16 +231,20 @@ export function SourceControlAccountSettings({
                 key={entry.account}
                 className="flex min-w-0 flex-wrap items-center gap-1 text-xs text-muted-foreground/70"
               >
-                <RedactedLogin revealed={revealed} account={entry.account} />
-                <span>
-                  can't be used: {entry.error ?? `${cliName} reports this login as invalid.`}
-                </span>
+                <RedactedLogin
+                  revealed={revealed}
+                  account={entry.account}
+                  label={gt("Hidden account")}
+                />
+                <span>{gt("Cannot be used. Sign in again.")}</span>
+                {entry.error ? <span className="wrap-anywhere">{entry.error}</span> : null}
               </p>
             ))}
             {group.environmentVariable ? (
               <p className="text-xs text-warning">
-                {group.environmentVariable} is set on the server, so it overrides the account chosen
-                here until it is unset.
+                {gt("{variable} is set on the server, so its token is used first.", {
+                  variable: group.environmentVariable,
+                })}
               </p>
             ) : null}
           </div>

@@ -830,10 +830,10 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "git-fetch-interval",
-    title: msg("Git fetch interval"),
+    title: msg("Git remote change checks"),
     to: "/settings/source-control",
     searchTerms: [
-      "automatic remote branch refresh background credentials security keys seconds off",
+      "git fetch interval automatic remote branch refresh background credentials security keys seconds off",
     ],
     environmentOnly: true,
     scope: "environment-defaults",

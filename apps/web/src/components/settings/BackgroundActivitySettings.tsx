@@ -179,7 +179,7 @@ function BackgroundActivityAdvancedDialog({
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 <IntervalSecondsField
-                  label={gt("Git fetch interval")}
+                  label={gt("Git remote change checks")}
                   value={automaticGitFetchIntervalSeconds}
                   min={0}
                   step={5}
