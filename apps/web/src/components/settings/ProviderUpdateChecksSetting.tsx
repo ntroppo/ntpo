@@ -15,7 +15,7 @@ export function ProviderUpdateChecksSetting() {
       settingKeys={["enableProviderUpdateChecks"]}
       {...setting("provider-update-checks")}
       description={gt(
-        "Check installed provider CLIs for newer available versions. Off by default.",
+        "Shows an Update button in Settings → Providers when a newer version is out.",
       )}
       resetAction={
         settings.enableProviderUpdateChecks !==

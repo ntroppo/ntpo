@@ -1206,9 +1206,7 @@ export const ServerSettings = Schema.Struct({
   chatVisualizationMode: ChatVisualizationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("smart" as const)),
   ),
-  enableProviderUpdateChecks: Schema.Boolean.pipe(
-    Schema.withDecodingDefault(Effect.succeed(false)),
-  ),
+  enableProviderUpdateChecks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   keepAwakeWhileAgentsWork: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   automaticServerUpdates: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   ...Restart.RestartSettingsFields,

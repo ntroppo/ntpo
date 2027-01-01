@@ -10,9 +10,9 @@ analytics events anywhere, and there is no setting or environment variable that 
 ntpo also goes online to do what you ask and to stay current. These requests carry no usage events:
 
 - **Update checks.** The desktop app checks ntpo's release feed for a new version, and the mobile
-  app checks for an app update when it opens. With **Provider update checks** turned on in
-  Settings, the server also checks installed provider CLIs for newer versions. That setting is off
-  by default. ntpo never downloads a model list: it uses the copy built into ntpo and the models
+  app checks for an app update when it opens. The server also checks
+  installed provider CLIs for newer versions at most once an hour, so **Settings → Providers** can
+  offer **Update**. Turn that off with **Provider update checks** in Settings. ntpo never downloads a model list: it uses the copy built into ntpo and the models
   your installed provider CLIs report.
 - **Downloads.** Installing or updating a provider CLI or Cua Driver downloads it from its
   publisher. ntpo starts Cua Driver with its own telemetry turned off.

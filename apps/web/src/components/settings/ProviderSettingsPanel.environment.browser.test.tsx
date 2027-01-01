@@ -245,6 +245,7 @@ function panel(options?: {
 
 const button = (name: string) => page.getByRole("button", { name, exact: true });
 const select = (name: string) => button(`Select ${name}`);
+const openAdvanced = () => userEvent.click(page.getByRole("button", { name: /^Advanced/ }));
 
 async function setup() {
   await page.viewport(1280, 900);
@@ -456,8 +457,8 @@ describe("EnvironmentProviderSettings routing", () => {
         },
       },
     };
-    await using _screen = await render(panel());
-    await userEvent.click(page.getByRole("switch", { name: "Enable Work" }).first());
+    await using _screen = await render(panel({ targetInstanceId: customId }));
+    await userEvent.click(page.getByRole("switch", { name: "Enable Work" }));
 
     expect(state.mutateProviderInstance).toHaveBeenCalledWith(
       {
@@ -578,17 +579,59 @@ describe("EnvironmentProviderSettings cloud siblings", () => {
 });
 
 describe("EnvironmentProviderSettings provider list", () => {
-  it("selects a provider when its row is clicked near the edge", async () => {
+  it("shows the settings of the agent picked above them", async () => {
     await setup();
     await setProviders([provider()]);
     await using _screen = await render(panel());
-    const select = page.getByRole("button", { name: "Select Claude" });
-    await expect.element(select).toHaveAttribute("aria-pressed", "false");
-    const row = page.elementLocator(select.element().closest('[data-slot="settings-row"]')!);
+    await expect.element(page.getByRole("switch", { name: "Enable Codex" })).toBeVisible();
 
-    await userEvent.click(row, { position: { x: 3, y: 3 } });
+    await userEvent.click(select("Claude"));
 
-    await expect.element(select).toHaveAttribute("aria-pressed", "true");
+    await expect.element(select("Claude")).toHaveAttribute("aria-pressed", "true");
+    await expect.element(page.getByRole("switch", { name: "Enable Claude" })).toBeVisible();
+    await expect
+      .element(page.getByRole("switch", { name: "Enable Codex" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("updates an outdated agent with one press and offers nothing once it is current", async () => {
+    await setup();
+    await setProviders([provider()]);
+    await using _screen = await render(panel());
+    await expect.element(page.getByText("v1.0.0 → v1.1.0")).toBeVisible();
+
+    await userEvent.click(button("Update Codex"));
+    expect(state.updateProvider).toHaveBeenCalledWith({
+      environmentId,
+      input: { provider: "codex", instanceId: codexId },
+    });
+
+    await setProviders([
+      {
+        ...provider(),
+        version: "1.1.0",
+        versionAdvisory: {
+          ...provider().versionAdvisory!,
+          status: "current",
+          currentVersion: "1.1.0",
+        },
+      },
+    ]);
+    await expect.element(page.getByText("v1.1.0", { exact: true })).toBeVisible();
+    await expect.element(button("Update Codex")).not.toBeInTheDocument();
+  });
+
+  it("shows the command when ntpo cannot run the update itself", async () => {
+    await setup();
+    await setProviders([
+      { ...provider(), versionAdvisory: { ...provider().versionAdvisory!, canUpdate: false } },
+    ]);
+    await using _screen = await render(panel());
+    await expect.element(button("Update Codex")).not.toBeInTheDocument();
+
+    await userEvent.click(button("Update it yourself"));
+
+    await expect.element(page.getByText("pnpm add -g @openai/codex@latest")).toBeVisible();
   });
 });
 
@@ -607,7 +650,8 @@ describe("EnvironmentProviderSettings instance removal", () => {
     };
     await setProviders([provider()]);
     await using _screen = await render(panel({ targetInstanceId: codexId }));
-    const reset = page.getByRole("button", { name: "Reset Codex provider settings to default" });
+    await openAdvanced();
+    const reset = page.getByRole("button", { name: "Reset Codex settings to default" });
     await userEvent.click(reset);
 
     expect(state.mutateProviderInstance).not.toHaveBeenCalled();
@@ -639,7 +683,8 @@ describe("EnvironmentProviderSettings instance removal", () => {
     };
     await setProviders([{ ...provider(), instanceId: antigravityId, driver: antigravity }]);
     await using _screen = await render(panel({ targetInstanceId: antigravityId }));
-    await userEvent.click(page.getByRole("button", { name: /^Reset .* provider settings/ }));
+    await openAdvanced();
+    await userEvent.click(page.getByRole("button", { name: /^Reset .* settings to default/ }));
 
     expect(state.confirm).toHaveBeenCalledWith(
       expect.stringContaining("It will also be turned off."),
@@ -659,6 +704,7 @@ describe("EnvironmentProviderSettings instance removal", () => {
       },
     };
     await using _screen = await render(panel({ targetInstanceId: customId }));
+    await openAdvanced();
     const remove = page.getByRole("button", { name: `Delete instance ${customId}` });
     await userEvent.click(remove);
 

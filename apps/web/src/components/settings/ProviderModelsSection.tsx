@@ -1,12 +1,5 @@
 import { useGT, msg, useMessages } from "gt-react";
-import {
-  ArrowDownIcon,
-  ArrowUpIcon,
-  PencilIcon,
-  PlusIcon,
-  StarIcon,
-  XIcon,
-} from "~/components/solar";
+import { ArrowDownIcon, ArrowUpIcon, PencilIcon, StarIcon, XIcon } from "~/components/solar";
 import { memo, useEffect, useRef, useState } from "react";
 import {
   ProviderDriverKind,
@@ -35,6 +28,7 @@ const CUSTOM_MODEL_PLACEHOLDER_BY_KIND: Partial<Record<ProviderDriverKind, strin
 };
 
 const FILTER_THRESHOLD = 8;
+const SHORT_LIST = 5;
 
 const PROVIDER_ALIAS_SLUGS = new Set(["default", "auto"]);
 
@@ -150,6 +144,7 @@ export function ProviderModelsSection({
   const [isAdding, setIsAdding] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const addAttemptRef = useRef(0);
+  const [isExpanded, setIsExpanded] = useState(false);
   const [filter, setFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
@@ -187,13 +182,18 @@ export function ProviderModelsSection({
   const showFilter = models.length > FILTER_THRESHOLD;
   const normalizedFilter = filter.trim().toLowerCase();
   const isFiltering = showFilter && normalizedFilter.length > 0;
+  // One hidden row would cost as much space as the button that reveals it.
+  const canCollapse = displayModels.length > SHORT_LIST + 1;
+  const isShort = canCollapse && !isExpanded && !isFiltering;
   const visibleModels = isFiltering
     ? displayModels.filter(
         (model) =>
           model.name.toLowerCase().includes(normalizedFilter) ||
           model.slug.toLowerCase().includes(normalizedFilter),
       )
-    : displayModels;
+    : isShort
+      ? displayModels.slice(0, SHORT_LIST)
+      : displayModels;
 
   // A model added or moved lands in a later commit, so each commit looks for the pending row.
   useEffect(() => {
@@ -250,6 +250,7 @@ export function ProviderModelsSection({
     if (attempt === addAttemptRef.current) setIsSaving(false);
     if (saved !== true || attempt !== addAttemptRef.current) return;
     scrollToSlugRef.current = normalized;
+    setIsExpanded(true);
     setFilter("");
     setInput("");
     setError(null);
@@ -359,34 +360,60 @@ export function ProviderModelsSection({
   };
 
   const groupLabel = (label: string, isFirst: boolean) => (
-    <div className={cn("px-2 pb-1.5 text-2xs text-muted-foreground", isFirst ? "pt-1" : "pt-5")}>
+    <div
+      className={cn(
+        "px-3 pb-1.5 text-2xs text-muted-foreground sm:px-4",
+        isFirst ? "pt-1" : "pt-5",
+      )}
+    >
       {label}
     </div>
   );
 
   return (
-    <div className="lg:flex lg:h-full lg:min-h-0 lg:flex-col">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {showFilter ? (
-          <Input
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Escape" || event.nativeEvent.isComposing || event.keyCode === 229)
-                return;
-              if (!filter && !event.repeat) return;
-              event.stopPropagation();
-              setFilter("");
-            }}
-            placeholder={gt("Filter models")}
-            size="sm"
-            className="w-56 max-w-full"
-            spellCheck={false}
-            aria-label={gt("Filter models")}
-          />
+    <div>
+      <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:px-4">
+        <h3 className="text-sm font-medium text-foreground">
+          {gt("{count, plural, one {# model} other {# models}}", { count: models.length })}
+        </h3>
+        {favoriteCount > 0 || hiddenCount > 0 ? (
+          <span className="text-xs text-muted-foreground">
+            {[
+              favoriteCount > 0
+                ? gt("{count, plural, one {# favorite} other {# favorites}}", {
+                    count: favoriteCount,
+                  })
+                : null,
+              hiddenCount > 0 ? gt("{count} hidden", { count: hiddenCount }) : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
         ) : null}
-        <div className="flex items-center gap-2">
-          {builtInModels.length > 0 ? (
+        <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
+          {showFilter ? (
+            <Input
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              onKeyDown={(event) => {
+                if (
+                  event.key !== "Escape" ||
+                  event.nativeEvent.isComposing ||
+                  event.keyCode === 229
+                )
+                  return;
+                if (!filter && !event.repeat) return;
+                event.stopPropagation();
+                setFilter("");
+              }}
+              placeholder={gt("Filter models")}
+              size="sm"
+              className="w-44 max-w-full"
+              spellCheck={false}
+              aria-label={gt("Filter models")}
+            />
+          ) : null}
+          {builtInModels.length > 0 && !isShort ? (
             <Button
               type="button"
               size="xs"
@@ -402,34 +429,22 @@ export function ProviderModelsSection({
               {allBuiltInModelsHidden ? gt("Enable all") : gt("Disable all")}
             </Button>
           ) : null}
-          <span className="text-xs text-muted-foreground">
-            {gt("{count, plural, one {# model} other {# models}}", { count: models.length })}
-            {favoriteCount > 0
-              ? ` · ${gt("{count, plural, one {# favorite} other {# favorites}}", { count: favoriteCount })}`
-              : ""}
-            {hiddenCount > 0 ? ` · ${gt("{count} hidden", { count: hiddenCount })}` : ""}
-          </span>
+          {driverKind !== "antigravity" && !isAdding ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={!canManageCustomModels}
+              onClick={() => setIsAdding(true)}
+            >
+              {gt("Add custom model")}
+            </Button>
+          ) : null}
         </div>
-        {driverKind !== "antigravity" && !isAdding ? (
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost-muted"
-            // The ghost padding would inset the label from the column edge the toggles align to.
-            className="ml-auto redesign:-me-2"
-            onClick={() => setIsAdding(true)}
-          >
-            <PlusIcon className="size-3" />
-            {gt("Add custom model")}
-          </Button>
-        ) : null}
       </div>
-      <div
-        ref={listRef}
-        className="mt-2 -mx-2 max-h-64 overflow-y-auto lg:max-h-none lg:min-h-0 lg:flex-1"
-      >
+      <div ref={listRef}>
         {visibleModels.length === 0 ? (
-          <p className="px-2 py-2 text-xs text-muted-foreground">
+          <p className="px-3 pt-1 pb-4 text-xs text-muted-foreground sm:px-4">
             {isFiltering ? gt("No models match.") : gt("No models reported for this provider yet.")}
           </p>
         ) : null}
@@ -443,13 +458,13 @@ export function ProviderModelsSection({
               : undefined;
           return (
             <div key={`${instanceId}:${model.slug}:group`}>
-              {startsGroup && favoriteCount > 0 && group === "favorite"
+              {!isShort && startsGroup && favoriteCount > 0 && group === "favorite"
                 ? groupLabel("Favorites", index === 0)
                 : null}
-              {startsGroup && favoriteCount > 0 && group === "visible"
+              {!isShort && startsGroup && favoriteCount > 0 && group === "visible"
                 ? groupLabel("All", index === 0)
                 : null}
-              {startsGroup && group === "hidden"
+              {!isShort && startsGroup && group === "hidden"
                 ? groupLabel("Hidden from picker", index === 0)
                 : null}
               {renderRow(model)}
@@ -474,9 +489,19 @@ export function ProviderModelsSection({
           );
         })}
       </div>
+      {canCollapse && !isFiltering ? (
+        <button
+          type="button"
+          className="block w-full cursor-pointer border-t border-border/50 py-2.5 text-center text-xs text-muted-foreground transition-colors outline-none hover:bg-muted/25 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          aria-expanded={isExpanded}
+          onClick={() => setIsExpanded((current) => !current)}
+        >
+          {isExpanded ? gt("Show less") : gt("Show all {count}", { count: displayModels.length })}
+        </button>
+      ) : null}
 
       {driverKind === "antigravity" || !canManageCustomModels ? null : isAdding ? (
-        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+        <div className="flex flex-col gap-2 border-t border-border/50 px-3 py-3 sm:flex-row sm:px-4">
           <Input
             id={`provider-instance-${instanceId}-custom-model`}
             size="sm"
@@ -514,7 +539,7 @@ export function ProviderModelsSection({
       ) : null}
 
       {driverKind !== "antigravity" && error ? (
-        <p className="mt-2 text-xs text-destructive">{error}</p>
+        <p className="px-3 pb-3 text-xs text-destructive sm:px-4">{error}</p>
       ) : null}
     </div>
   );
@@ -554,7 +579,7 @@ const ProviderModelRow = memo(function ProviderModelRow({
   const gt = useGT();
   const m = useMessages();
   const capLabels = describeModelCapabilities(model, flagMissingReasoning).map((label) => m(label));
-  const nameClassName = cn("text-xs", isHidden ? "text-muted-foreground" : "text-foreground/90");
+  const nameClassName = cn("text-sm", isHidden ? "text-muted-foreground" : "text-foreground/90");
   const pickerTooltip = model.isCustom
     ? gt("Custom models are always shown in the picker")
     : isHidden
@@ -565,7 +590,7 @@ const ProviderModelRow = memo(function ProviderModelRow({
     <div
       data-model-slug={model.slug}
       className={cn(
-        "grid h-7 grid-cols-[1.5rem_minmax(0,1fr)_auto_minmax(5.5rem,auto)_auto] items-center gap-2 rounded-md px-2 transition-colors hover:bg-muted/30",
+        "group/model grid h-9 grid-cols-[1.5rem_minmax(0,1fr)_auto_auto_auto] items-center gap-2 border-t border-border/50 px-3 transition-colors hover:bg-muted/25 sm:px-4",
         isHidden && "opacity-50",
       )}
     >
@@ -585,7 +610,7 @@ const ProviderModelRow = memo(function ProviderModelRow({
             />
           }
         >
-          <StarIcon className={cn("size-3", isFavorite && "fill-current text-warning")} />
+          <StarIcon className={cn("size-3", isFavorite && "fill-current text-foreground")} />
         </TooltipTrigger>
         <TooltipPopup side="top">
           {isFavorite ? gt("Remove from favorites") : gt("Add to favorites")}
@@ -599,11 +624,6 @@ const ProviderModelRow = memo(function ProviderModelRow({
             }
           >
             <span className={cn(nameClassName, "max-w-full shrink-0 truncate")}>{model.name}</span>
-            {model.name !== model.slug ? (
-              <code className="truncate font-mono text-2xs text-muted-foreground/70">
-                {model.slug}
-              </code>
-            ) : null}
           </TooltipTrigger>
           <TooltipPopup side="top" align="start">
             <div>{model.name}</div>
@@ -621,7 +641,7 @@ const ProviderModelRow = memo(function ProviderModelRow({
           <span className="hidden sm:inline">{capLabels.join(" · ")}</span>
         ) : null}
       </span>
-      <span className="flex shrink-0 items-center justify-end gap-0.5">
+      <span className="flex shrink-0 items-center justify-end gap-0.5 opacity-0 group-hover/model:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
         {!isHidden && !isFiltering ? (
           <>
             <Tooltip>

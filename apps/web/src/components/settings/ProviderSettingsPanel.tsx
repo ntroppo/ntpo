@@ -40,7 +40,6 @@ import {
 import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
 import * as Result from "effect/Result";
-import { PlusIcon } from "~/components/solar";
 import { useRef, useState, type ReactNode } from "react";
 
 import {
@@ -180,14 +179,13 @@ function ProviderLastChecked({ environmentId }: { environmentId: EnvironmentId }
   }
 
   const elapsed = lastCheckedAt === null ? 0 : (relativeTimeElapsedMs(lastCheckedAt) ?? 0);
+  if (elapsed < 60_000) return <span>{gt("Checked just now")}</span>;
   const [amount, unit] =
-    elapsed < 60_000
-      ? ([0, "second"] as const)
-      : elapsed < 3_600_000
-        ? ([Math.floor(elapsed / 60_000), "minute"] as const)
-        : elapsed < 86_400_000
-          ? ([Math.floor(elapsed / 3_600_000), "hour"] as const)
-          : ([Math.floor(elapsed / 86_400_000), "day"] as const);
+    elapsed < 3_600_000
+      ? ([Math.floor(elapsed / 60_000), "minute"] as const)
+      : elapsed < 86_400_000
+        ? ([Math.floor(elapsed / 3_600_000), "hour"] as const)
+        : ([Math.floor(elapsed / 86_400_000), "day"] as const);
   const time = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-amount, unit);
   return <span>{gt("Checked {time}", { time })}</span>;
 }
@@ -1013,27 +1011,8 @@ export function EnvironmentProviderSettings({
       <SettingsSection
         {...setting("providers")}
         variant="plain"
-        titleAction={
-          !readOnly ? (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    size="icon-xs"
-                    variant="ghost-muted"
-                    onClick={() => setIsAddInstanceDialogOpen(true)}
-                    aria-label={gt("Add provider")}
-                  >
-                    <PlusIcon />
-                  </Button>
-                }
-              />
-              <TooltipPopup side="top">{gt("Add provider")}</TooltipPopup>
-            </Tooltip>
-          ) : null
-        }
         headerAction={
-          <div className="flex min-w-0 items-center gap-2 redesign:-me-2">
+          <div className="flex min-w-0 items-center gap-2">
             <ProviderUpdatesAction />
             <Tooltip>
               <TooltipTrigger
@@ -1059,6 +1038,11 @@ export function EnvironmentProviderSettings({
               />
               <TooltipPopup side="top">{gt("Refresh provider status")}</TooltipPopup>
             </Tooltip>
+            {!readOnly ? (
+              <Button size="xs" variant="outline" onClick={() => setIsAddInstanceDialogOpen(true)}>
+                {gt("Add provider")}
+              </Button>
+            ) : null}
           </div>
         }
       >
@@ -1076,55 +1060,23 @@ export function EnvironmentProviderSettings({
             />
           </SettingsGroup>
         ) : null}
-        <SettingsGroup
-          divided={false}
-          className={cn(
-            providerCardHeightClassName,
-            "overflow-hidden @min-[48rem]/providers:grid @min-[48rem]/providers:grid-cols-[17rem_minmax(0,1fr)]",
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-2 pb-1.5">
+          {rows.map((row) => renderProviderInstance(row, "list"))}
+        </div>
+        <SettingsGroup data-provider-detail="">
+          {selectedRow ? (
+            renderProviderInstance(selectedRow, "editor")
+          ) : (
+            <div className="p-6 text-sm text-muted-foreground">
+              {targetInstanceMissing
+                ? gt("This provider instance is no longer available on this device.")
+                : gt("No providers configured.")}
+            </div>
           )}
-        >
-          <div className="border-b border-border/60 bg-muted/10 @min-[48rem]/providers:flex @min-[48rem]/providers:min-h-0 @min-[48rem]/providers:flex-col @min-[48rem]/providers:border-r @min-[48rem]/providers:border-b-0">
-            <ScrollArea
-              scrollFade
-              chainVerticalScroll
-              className="@min-[48rem]/providers:min-h-0 @min-[48rem]/providers:flex-1"
-            >
-              <div className="divide-y divide-border/50">
-                {rows.map((row) => renderProviderInstance(row, "list"))}
-                {!readOnly ? (
-                  <button
-                    type="button"
-                    className="flex w-full cursor-pointer items-center gap-3 px-3 py-3 text-left text-sm text-muted-foreground transition-colors outline-none hover:bg-muted/25 hover:text-foreground focus-visible:bg-muted/25 focus-visible:text-foreground sm:px-4"
-                    onClick={() => setIsAddInstanceDialogOpen(true)}
-                  >
-                    <PlusIcon className="size-4 shrink-0" />
-                    {gt("Add provider")}
-                  </button>
-                ) : null}
-              </div>
-            </ScrollArea>
-          </div>
-
-          <div data-provider-detail className="min-w-0 @min-[48rem]/providers:min-h-0">
-            {selectedRow ? (
-              <ScrollArea scrollFade chainVerticalScroll className="@min-[48rem]/providers:h-full">
-                {/* Flat sections run dividers edge to edge and inset text like the list beside them. */}
-                <div className="space-y-6 p-4 redesign:px-0">
-                  {renderProviderInstance(selectedRow, "editor")}
-                </div>
-              </ScrollArea>
-            ) : (
-              <div className="p-6 text-sm text-muted-foreground">
-                {targetInstanceMissing
-                  ? gt("This provider instance is no longer available on this device.")
-                  : gt("No providers configured.")}
-              </div>
-            )}
-          </div>
         </SettingsGroup>
       </SettingsSection>
 
-      <SettingsSection title={gt("Advanced")}>
+      <SettingsSection title={gt("Advanced")} hideTitle>
         <SettingsRow
           id={searchableSetting("provider-health-check-interval").id}
           title={
@@ -1309,7 +1261,6 @@ function ProviderInstanceRow({
   const favoriteModels = Arr.filterMap(favorites, (favorite) =>
     favorite.provider === instanceId ? Result.succeed(favorite.model) : Result.failVoid,
   );
-  const resetLabel = driverOption?.label ?? String(driver);
   const projectOverride = showProjectOverride
     ? {
         value: projectOverrideValue,
@@ -1453,13 +1404,10 @@ function ProviderInstanceRow({
           ? () => actions.deleteInstance(instanceId, instance)
           : undefined
       }
-      headerAction={
-        mode === "editor" && isDefault && isDirty ? (
-          <SettingResetButton
-            label={`${resetLabel} provider settings`}
-            onClick={() => actions.resetDefaultInstance(driver)}
-          />
-        ) : null
+      onReset={
+        mode === "editor" && isDefault && isDirty
+          ? () => actions.resetDefaultInstance(driver)
+          : undefined
       }
       hiddenModels={hiddenModels}
       favoriteModels={favoriteModels}

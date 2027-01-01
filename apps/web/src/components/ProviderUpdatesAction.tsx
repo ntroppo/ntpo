@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { AuthProvidersManageScope, PROVIDER_DISPLAY_NAMES } from "@ntpo/contracts";
 import {
   isAtomCommandInterrupted,
@@ -130,10 +131,13 @@ export function useProviderUpdates() {
 }
 
 export function ProviderUpdatesAction() {
+  const gt = useGT();
   const { machines, updateAll } = useProviderUpdates();
   const pending = useRef(false);
   const [isPending, setIsPending] = useState(false);
-  if (machines.length === 0 && !isPending) {
+  // A single update has its own button beside the agent's version.
+  const updateCount = machines.reduce((total, machine) => total + machine.candidates.length, 0);
+  if (updateCount < 2 && !isPending) {
     return null;
   }
 
@@ -156,7 +160,7 @@ export function ProviderUpdatesAction() {
             disabled={isPending}
             onClick={() => void handleUpdate()}
           >
-            {isPending ? "Updating…" : "Update all"}
+            {isPending ? gt("Updating…") : gt("Update all")}
           </Button>
         }
       />
