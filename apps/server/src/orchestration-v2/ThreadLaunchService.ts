@@ -1040,7 +1040,7 @@ const make = Effect.gen(function* () {
                   .folderForThread({
                     projectId: input.projectId,
                     threadId: candidateThreadId,
-                    text: input.initialMessage?.text ?? input.title,
+                    text: input.initialMessage?.text ?? input.terminalPrompt ?? input.title,
                   })
                   .pipe(Effect.mapError(mapError(input, "provision-worktree", candidateThreadId))),
                 {
@@ -1114,6 +1114,14 @@ const make = Effect.gen(function* () {
                 ...(atomicMessage === undefined
                   ? {}
                   : { initialMessage: { ...atomicMessage, workspaceStrategy } }),
+                ...(input.terminalPrompt === undefined
+                  ? {}
+                  : {
+                      terminalChat: {
+                        prompt: input.terminalPrompt,
+                        needsWorktree: workspaceStrategy.type === "worktree",
+                      },
+                    }),
                 ...(input.importedNativeThread === undefined
                   ? {}
                   : { importedNativeThread: input.importedNativeThread }),

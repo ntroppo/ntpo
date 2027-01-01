@@ -2436,6 +2436,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? {}
         : { externalLauncher: command.externalLauncher }),
       ...(command.sideChatOf === undefined ? {} : { sideChatOf: command.sideChatOf }),
+      ...(command.terminalChat === undefined ? {} : { terminalChat: command.terminalChat }),
       forkedFrom: null,
       createdAt: now,
       updatedAt: now,

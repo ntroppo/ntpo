@@ -1,4 +1,6 @@
 import { Toggle } from "~/components/ui/toggle";
+import { ChatScreenToggle } from "~/components/chat/ChatScreenToggle";
+import { pickChatScreen, useNewChatScreen } from "~/components/chat/newChatScreen";
 import { useHomeModel } from "./useHomeModel";
 import { PastResearch } from "./PastResearch";
 import { startInChat } from "~/hooks/useStartChatNew";
@@ -265,6 +267,13 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
     ko: locale === "ko",
     guided: startsInterview,
   });
+  const screenKey = `home:${targetKey}`;
+  const chatScreen = useNewChatScreen({
+    key: screenKey,
+    environmentId,
+    project: chosen ?? null,
+    instanceId: homeModel.selection?.instanceId ?? null,
+  });
   const run = async (action: () => Promise<boolean>) => {
     if (busy) return;
     setBusy(true);
@@ -355,7 +364,7 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
     }
     store.setRuntimeMode(draft.draftId, homeModel.runtimeMode);
     store.setPrompt(draft.draftId, cleanPrompt);
-    sendWhenOpened(draft.draftId, cleanPrompt);
+    sendWhenOpened(draft.draftId, cleanPrompt, guided ? "chat" : chatScreen.screen);
     interview.close();
     setQuestion((current) => (current === draftQuestion ? emptyQuestion : current));
     setWorkspaceView(threadKey, "chat");
@@ -585,6 +594,13 @@ export function ResearchHome({ onDefaultChat }: { readonly onDefaultChat: () => 
         />
         <div className="flex items-center gap-1 pt-2 @max-[34rem]/composer:flex-wrap @max-3xs/composer:-mx-1 @xs/composer:gap-2">
           {targetMenu}
+          {guided ? null : (
+            <ChatScreenToggle
+              value={chatScreen}
+              disabled={busy}
+              onChange={(screen) => pickChatScreen(screenKey, screen)}
+            />
+          )}
           <Toggle
             id={unified ? "design-study" : undefined}
             variant="quiet"

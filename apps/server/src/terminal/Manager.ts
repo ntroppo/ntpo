@@ -42,6 +42,7 @@ import {
 export { BoundedTerminalHistory } from "./BoundedTerminalHistory.ts";
 
 import { makeTerminalLeaseOrder, type TerminalLeaseBusy } from "./terminalLeaseOrder.ts";
+import { TerminalChatLauncher } from "./TerminalChatLauncher.ts";
 import { refuseMovedWorktree, TerminalThreadWorktree } from "./TerminalThreadWorktree.ts";
 import { registerTerminalProbe } from "./terminalProbes.ts";
 import {
@@ -796,6 +797,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const restartMarkerOption = yield* Effect.serviceOption(RuntimeDrain.RuntimeRestartMarker);
   const nice = yield* resolveNice(platform);
   const agentScope = yield* AgentScope;
+  const chatLauncher = yield* TerminalChatLauncher;
   // Inherit the full environment minus createTerminalSpawnEnv's blocklist; allowlists silently drop user tooling variables.
   const baseEnv = options.env ?? process.env;
   const shellResolver = options.shellResolver ?? (() => defaultShellResolver(platform, baseEnv));
@@ -1744,7 +1746,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       increment(terminalSessionsTotal, { lifecycle: eventType }).pipe(
         Effect.andThen(
           Effect.gen(function* () {
-            const shellCandidates = resolveShellCandidates(shellResolver, platform, baseEnv);
             const terminalEnv = withThreadMcpEnvironment(
               createTerminalSpawnEnv(
                 baseEnv,
@@ -1755,6 +1756,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               yield* mcpSessions.read(ThreadId.make(session.threadId)),
             );
             terminalEnv.NTPO_THREAD_ID = session.threadId;
+            const chat = yield* chatLauncher.resolve(session, terminalEnv);
+            const shellCandidates =
+              chat === null ? resolveShellCandidates(shellResolver, platform, baseEnv) : [chat];
             const spawnResult = yield* trySpawn(shellCandidates, terminalEnv, session, authorize);
             ptyProcess = spawnResult.process;
             startedShell = spawnResult.shellLabel;

@@ -58,6 +58,8 @@ export interface ThreadLaunchInput {
   readonly interactionMode: ProviderInteractionMode;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
   readonly initialMessage?: ThreadLaunchInitialMessage;
+  /** Makes a terminal chat: the agent's own terminal app starts with this message. */
+  readonly terminalPrompt?: string;
   readonly importedNativeThread?: {
     readonly ref: {
       readonly driver: ProviderDriverKind;

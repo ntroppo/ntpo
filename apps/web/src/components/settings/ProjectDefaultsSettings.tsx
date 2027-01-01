@@ -34,6 +34,7 @@ import { resolveDefaultModelSettingsPresentation } from "./ProjectDefaultsSettin
 import type { ProjectSettingsCategory } from "./ProjectSettingsPanel";
 import { searchableSetting } from "./settingsSearch";
 import { useSettingsScope } from "./SettingsScopeContext";
+import { ChatScreenSettings } from "./ChatScreenSettings";
 import { StandingInstructionsSettings } from "./StandingInstructionsSettings";
 import {
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
@@ -289,12 +290,14 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
     >
       {category === "project" ? (
         <>
+          <ChatScreenSettings isProjectScope={isProjectScope} />
           {modelRow}
           {workspaceRow}
           <StandingInstructionsSettings isProjectScope={isProjectScope} />
         </>
       ) : category === "general" ? (
         <>
+          <ChatScreenSettings isProjectScope={isProjectScope} />
           {modelRow}
           <SettingsRow
             serverScoped

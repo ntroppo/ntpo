@@ -443,20 +443,26 @@ export function resolveThreadSwitchTimeline<T extends readonly unknown[]>(input:
 
 export function resolveDraftPromotionNavigationTarget(input: {
   serverThreadRef: ScopedThreadRef | null;
-  serverThread: Pick<Thread, "latestRun" | "latestUserMessageAt"> | null | undefined;
+  serverThread:
+    | Pick<Thread, "latestRun" | "latestUserMessageAt" | "terminalScreen">
+    | null
+    | undefined;
   backgroundSubmissionPending: boolean;
 }): ScopedThreadRef | null {
   if (input.backgroundSubmissionPending) {
     return null;
   }
   const latestRun = input.serverThread?.latestRun ?? null;
-  const runStarted = latestRun?.startedAt != null;
   const startupStopped =
     latestRun?.status === "failed" ||
     latestRun?.status === "interrupted" ||
     latestRun?.status === "cancelled";
-  const messagePersisted = input.serverThread?.latestUserMessageAt != null;
-  return runStarted || startupStopped || messagePersisted ? input.serverThreadRef : null;
+  const started =
+    latestRun?.startedAt != null ||
+    startupStopped ||
+    input.serverThread?.latestUserMessageAt != null ||
+    input.serverThread?.terminalScreen !== undefined;
+  return started ? input.serverThreadRef : null;
 }
 
 export function startNewThreadForProject(

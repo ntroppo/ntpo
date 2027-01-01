@@ -178,6 +178,8 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly bootstrap?: StartThreadBootstrap;
+  /** Creates the thread as a terminal chat: the message goes to the agent's terminal app. */
+  readonly terminalChat?: boolean;
   readonly sourceProposedPlan?: { readonly threadId: ThreadId; readonly planId: PlanId };
   readonly dispatchMode?: "auto" | "queue" | "steer" | "restart" | "start";
   /** Defaults to true. Callers with their own retry queue opt out so a dead socket fails fast. */
@@ -656,12 +658,16 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       runtimeMode: input.runtimeMode,
       interactionMode: input.interactionMode,
       workspaceStrategy,
-      initialMessage: {
-        messageId: input.message.messageId,
-        text: input.message.text,
-        ...(context ? { context } : {}),
-        attachments,
-      },
+      ...(input.terminalChat === true
+        ? { terminalPrompt: input.message.text }
+        : {
+            initialMessage: {
+              messageId: input.message.messageId,
+              text: input.message.text,
+              ...(context ? { context } : {}),
+              attachments,
+            },
+          }),
     });
     return yield* resend ? resendAfterSocketLoss(launch) : launch;
   }

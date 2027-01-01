@@ -138,6 +138,16 @@ describe("resolveDraftPromotionNavigationTarget", () => {
     ).toBeNull();
   });
 
+  it("promotes a terminal chat, which never gets a message or a run", () => {
+    expect(
+      resolveDraftPromotionNavigationTarget({
+        serverThreadRef,
+        serverThread: makeThread({ terminalScreen: { needsWorktree: true } }),
+        backgroundSubmissionPending: false,
+      }),
+    ).toBe(serverThreadRef);
+  });
+
   it("promotes a persisted send while its worktree is still preparing", () => {
     const serverThread = makeThread({ latestRun: preparingRun, latestUserMessageAt: now });
     expect(

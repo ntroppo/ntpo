@@ -34,7 +34,7 @@ const claudeProjectsDir = Effect.fnUntraced(function* (input: {
   );
 });
 
-const locateClaudeTranscript = Effect.fnUntraced(function* (input: {
+export const locateClaudeTranscript = Effect.fnUntraced(function* (input: {
   readonly nativeThreadId: string;
   readonly environment: NodeJS.ProcessEnv;
   readonly cwd: string;

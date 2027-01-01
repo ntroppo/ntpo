@@ -154,6 +154,7 @@ export interface EnvironmentThreadShell {
   readonly forkedFrom: OrchestrationV2ThreadShell["forkedFrom"];
 
   readonly sideChatOf?: ThreadId | null | undefined;
+  readonly terminalScreen?: OrchestrationV2ThreadShell["terminalScreen"];
   readonly activeProviderThreadId: OrchestrationV2ThreadShell["activeProviderThreadId"];
   readonly latestRun: ThreadRunSummary | null;
   readonly runtime: ThreadRuntimeSummary | null;
@@ -318,6 +319,7 @@ export function presentThreadShell(
     lineage: thread.lineage,
     forkedFrom: thread.forkedFrom,
     ...(thread.sideChatOf == null ? {} : { sideChatOf: thread.sideChatOf }),
+    ...(thread.terminalScreen === undefined ? {} : { terminalScreen: thread.terminalScreen }),
     activeProviderThreadId: thread.activeProviderThreadId,
     latestRun,
     runtime,

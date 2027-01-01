@@ -366,6 +366,7 @@ export interface ChatComposerProps {
   onToggleKeepFullHistory: () => void;
   onUsageLimitsCommand?: (() => void) | undefined;
   forkCommand?: ComposerForkCommand | undefined;
+  autoSendHeld: boolean; // A prompt Home sends waits for the new worktree's base branch.
   environmentUnavailable: {
     readonly label: string;
     readonly connection: EnvironmentConnectionPresentation;
@@ -2079,7 +2080,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   useSendWhenOpened(
     draftId ?? composerDraftTargetKey,
     prompt,
-    !isSendBusy && environmentUnavailable === null,
+    !isSendBusy && !props.autoSendHeld && environmentUnavailable === null,
     submitComposerStable,
   );
   useQueuedSendDelivery(sendAfterUploads, () =>

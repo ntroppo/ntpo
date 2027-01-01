@@ -198,6 +198,7 @@ import * as OrchestrationHttp from "./orchestration-v2/http.ts";
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
 import * as ProjectionMaintenance from "./orchestration-v2/ProjectionMaintenance.ts";
 import * as ProjectionStoreV2 from "./orchestration-v2/ProjectionStore.ts";
+import * as TerminalChatLauncherLive from "./orchestration-v2/ntpo/terminalChatLauncher.ts";
 import * as TerminalThreadWorktreeLive from "./orchestration-v2/ntpo/terminalThreadWorktree.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as RunFinalizationService from "./orchestration-v2/RunFinalizationService.ts";
@@ -450,7 +451,11 @@ const layerTerminal = TerminalManager.layer(
 ).pipe(
   Layer.provide(layerPtyAdapter),
   Layer.provide(layerPortScanner),
-  Layer.provide(TerminalThreadWorktreeLive.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
+  Layer.provide(
+    Layer.mergeAll(TerminalThreadWorktreeLive.layer, TerminalChatLauncherLive.layer).pipe(
+      Layer.provide(ProjectionStoreV2.layer),
+    ),
+  ),
 );
 
 const layerPreview = Layer.empty.pipe(Layer.provideMerge(layerPortScanner));

@@ -265,6 +265,7 @@ import {
 } from "./chat/ChatOverlayHosts";
 import { useCitationRequest, useCitedHistory } from "./chat/citationProcedure";
 import { useThreadHistoryControls } from "./chat/useThreadHistoryControls";
+import { TerminalChat } from "./chat/TerminalChat";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
 import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
@@ -3392,6 +3393,15 @@ export default function ChatView(props: ChatViewProps) {
         )}
         {embedded ? null : <ServerMonitorBar environmentId={activeThread.environmentId} />}
         <DesignCanvas
+          replacement={
+            serverThread?.terminalScreen && activeProject ? (
+              <TerminalChat
+                thread={serverThread}
+                project={activeProject}
+                keybindings={keybindings}
+              />
+            ) : null
+          }
           aside={
             !embedded && activeThreadRef ? (
               <CompanionSshTerminalLane
@@ -3625,6 +3635,7 @@ export default function ChatView(props: ChatViewProps) {
                           activeProjectRef={activeProjectRef}
                           activeProjectTitle={activeProject?.title ?? null}
                           globalAgent={isGlobalAgentActive}
+                          agentInstanceId={activeProviderInstanceId}
                           threadRef={activeThreadRef}
                         />
                       </div>
@@ -3780,6 +3791,11 @@ export default function ChatView(props: ChatViewProps) {
                                   !composerHasNonPromptContent
                                     ? openUsageLimits
                                     : undefined
+                                }
+                                autoSendHeld={
+                                  sendEnvMode === "worktree" &&
+                                  !activeThreadBranch &&
+                                  !activeProjectIsScratch
                                 }
                                 environmentUnavailable={activeEnvironmentUnavailableState}
                                 activePendingApproval={activePendingApproval}

@@ -4,6 +4,7 @@ import {
   resolveEnvironmentMachineKind,
   type ScopedProjectRef,
   type ScopedThreadRef,
+  ProviderInstanceId,
 } from "@ntpo/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@ntpo/client-runtime/environment";
 import { isScratchProject } from "@ntpo/client-runtime/state/projects";
@@ -54,6 +55,8 @@ import { resolveProjectSettings } from "@ntpo/shared/projectSettings";
 import { prefetchNtpoProjectFiles } from "~/lib/ntpoProjectFileDefaults";
 import { useResearchDraftTitle } from "~/research/shell/researchDraftTitle";
 import { useResearchLocale } from "~/research/i18n";
+import { ChatScreenToggle } from "./ChatScreenToggle";
+import { pickChatScreen, useNewChatScreen } from "./newChatScreen";
 import { FriendlyChatHero, type FriendlyAgentDriver } from "./FriendlyChatHero";
 
 // Values of the two action rows that lead the picker; project rows use logical project keys.
@@ -74,6 +77,8 @@ interface DraftHeroHeadlineProps {
    * folder, so the picker under the headline offers moving into a project.
    */
   readonly globalAgent?: boolean | undefined;
+  /** The agent the composer below would send to. */
+  readonly agentInstanceId?: ProviderInstanceId | null | undefined;
   readonly threadRef?: ScopedThreadRef | null | undefined;
 }
 
@@ -82,6 +87,7 @@ export function DraftHeroHeadline({
   activeProjectRef,
   activeProjectTitle,
   globalAgent = false,
+  agentInstanceId = null,
   threadRef,
 }: DraftHeroHeadlineProps) {
   const gt = useGT();
@@ -426,12 +432,33 @@ export function DraftHeroHeadline({
     : activeDriverHint.includes("codex") || activeDriverHint.includes("gpt-")
       ? "codex"
       : null;
+  const chatScreen = useNewChatScreen({
+    key: globalAgent ? null : draftId,
+    environmentId: activeProjectRef?.environmentId ?? null,
+    project:
+      projects.find(
+        (project) =>
+          activeProjectRef !== null &&
+          project.environmentId === activeProjectRef.environmentId &&
+          project.id === activeProjectRef.projectId,
+      ) ?? null,
+    instanceId: agentInstanceId,
+  });
+  const heroControls = showProject ? (
+    <span className="flex min-w-0 max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-1.5">
+      {projectSelector}
+      <ChatScreenToggle
+        value={chatScreen}
+        onChange={(screen) => draftId && pickChatScreen(draftId, screen)}
+      />
+    </span>
+  ) : null;
   const useFriendlyHero = !researchTitle && !globalAgent && (isScratchDraft || hasResolvedProject);
 
   if (useFriendlyHero) {
     return (
       <FriendlyChatHero driver={heroDriver} ko={ko}>
-        {showProject ? projectSelector : null}
+        {heroControls}
       </FriendlyChatHero>
     );
   }
@@ -440,7 +467,7 @@ export function DraftHeroHeadline({
     <DraftHeroProjectHeading title={title}>
       {showProject || orStartWithoutProject ? (
         <>
-          {showProject && projectSelector}
+          {heroControls}
           {orStartWithoutProject}
         </>
       ) : null}

@@ -12,6 +12,19 @@ becomes an attachment when inserting it would exceed the message limit. On a
 hardware keyboard, use `Cmd+Shift+V` on Apple devices or `Ctrl+Shift+V` elsewhere
 to keep a large paste editable in the composer instead.
 
+## Chat or terminal
+
+A new chat with Claude Code or Codex can open as **Chat**, ntpo's own screen, or as **Terminal**,
+the agent's own terminal app inside ntpo. Pick one next to the project name before you send the
+first message. To change what new chats start with, use **Settings → Models → Chat
+screen**; select a project there to set it for that project only.
+
+A chat keeps the screen it started with. A terminal chat starts with the model and permissions you
+chose, and its first message is text only, so attached files and quotes need **Chat**. If the
+terminal closes, **Reopen** continues the same conversation. Figures, results, queued messages and
+other parts of ntpo's chat screen are not available in a terminal chat. Neither is deleting the
+agent's own copy along with the chat.
+
 ## Formatting
 
 The composer writes Markdown and shows it styled as you type. When your cursor

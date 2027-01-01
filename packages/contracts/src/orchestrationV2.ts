@@ -149,6 +149,7 @@ import {
   RuntimeMode,
 } from "./providerPolicy.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import { TerminalChat, TerminalChatPrompt, TerminalScreen } from "./terminalChat.ts";
 import { OrchestrationProjectShell } from "./orchestrationProject.ts";
 import {
   TurnTokenUsage,
@@ -416,6 +417,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   latestAnswerExcerpt: OrchestrationV2LatestAnswerExcerpt,
   historyArchive: Schema.optional(OrchestrationV2ThreadHistoryArchive),
   sideChatOf: SideChatOf,
+  terminalChat: Schema.optional(TerminalChat),
   forkedFrom: Schema.NullOr(
     Schema.Union([
       Schema.Struct({ type: Schema.Literal("run"), threadId: ThreadId, runId: RunId }),
@@ -1899,6 +1901,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   latestAnswerExcerpt: OrchestrationV2LatestAnswerExcerpt,
   historyArchive: Schema.optional(OrchestrationV2ThreadHistoryArchive),
   sideChatOf: SideChatOf,
+  terminalScreen: Schema.optional(TerminalScreen),
   forkedFrom: Schema.NullOr(OrchestrationV2AppThread.fields.forkedFrom),
   activeProviderThreadId: Schema.NullOr(ProviderThreadId),
   historyOrigin: Schema.optional(OrchestrationV2ThreadHistoryOrigin),
@@ -2780,6 +2783,7 @@ export const OrchestrationV2Command = Schema.Union([
     launchedBy: Schema.optional(OrchestrationV2ThreadLauncher),
     externalLauncher: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
     sideChatOf: Schema.optional(ThreadId),
+    terminalChat: Schema.optional(TerminalChat),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.archive"),
@@ -3466,6 +3470,8 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
       attachments: Schema.Array(ChatAttachment),
     }),
   ),
+  /** Starts a terminal chat with this first message, in place of `initialMessage`. */
+  terminalPrompt: Schema.optional(TerminalChatPrompt),
 });
 export type OrchestrationV2ThreadLaunchInput = typeof OrchestrationV2ThreadLaunchInput.Type;
 

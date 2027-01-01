@@ -1684,6 +1684,9 @@ export const layerWsRpc = (
                         runtimeMode: input.runtimeMode,
                         interactionMode: input.interactionMode,
                         workspaceStrategy: input.workspaceStrategy,
+                        ...(input.terminalPrompt === undefined
+                          ? {}
+                          : { terminalPrompt: input.terminalPrompt }),
                         ...(input.initialMessage === undefined
                           ? {}
                           : {

@@ -122,9 +122,15 @@ export function resolveNewThreadModelSelectionOverride(input: {
 }
 
 export function threadHasStarted(
-  thread: Pick<EnvironmentThreadShell, "latestRun" | "itemCount" | "runtime"> | null | undefined,
+  thread:
+    | Pick<EnvironmentThreadShell, "latestRun" | "itemCount" | "runtime" | "terminalScreen">
+    | null
+    | undefined,
 ): boolean {
-  return Boolean(thread && (thread.latestRun !== null || thread.itemCount > 0 || thread.runtime));
+  return Boolean(
+    thread &&
+    (thread.latestRun !== null || thread.itemCount > 0 || thread.runtime || thread.terminalScreen),
+  );
 }
 
 export function draftModelSelectionApplies(

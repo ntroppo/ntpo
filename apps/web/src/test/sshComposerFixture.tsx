@@ -120,7 +120,10 @@ vi.mock("/src/components/chat/ExpandedImageDialog", () => ({
   openExpandedImagePreview: () => {},
 }));
 vi.mock("/src/components/PullRequestThreadDialog", () => ({ PullRequestThreadDialog: () => null }));
-vi.mock("/src/components/ThreadTerminalDrawer", () => ({ default: () => null }));
+vi.mock("/src/components/ThreadTerminalDrawer", () => ({
+  default: () => null,
+  TerminalViewport: () => null,
+}));
 vi.mock("/src/components/ui/sidebar", () => ({
   useSidebar: () => ({ state: "expanded", isMobile: false }),
   useMobileSidebarSheetMounted: () => false,

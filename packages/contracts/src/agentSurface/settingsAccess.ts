@@ -127,6 +127,7 @@ export const SETTINGS_ACCESS = {
   backgroundActivityProfile: agent,
   environmentIcon: agent,
   defaultThreadEnvMode: agent,
+  defaultChatScreen: agent,
   newWorktreesStartFromOrigin: agent,
   worktreeSubmodules: agent,
   addProjectBaseDirectory: agent,

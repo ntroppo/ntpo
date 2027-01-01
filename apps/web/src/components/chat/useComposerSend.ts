@@ -131,6 +131,7 @@ import {
   showMultipleModelsNeedGitThread,
 } from "./useComposerSend.helpers";
 import { planComposerTurn } from "../composerTurnPlan";
+import { useTerminalChatSend } from "./newChatScreen";
 import { keepFailedSendInStash } from "./stashFailedSend";
 import { directionProof } from "../../research/direction/composerDirection";
 
@@ -228,6 +229,7 @@ export function useComposerSend(input: ComposerSendInput) {
     persistThreadSettingsForNextTurn,
   } = input;
   const handleNewThread = useNewThreadHandler();
+  const terminalChatSend = useTerminalChatSend();
   const navigate = useNavigate();
   const launchSshWorkspace = useAtomCommand(sshWorkspaceLaunchCommand, { reportFailure: false });
   const retryEnvironment = useAtomCommand(environmentCatalog.retryNow, { reportFailure: false });
@@ -841,6 +843,10 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return;
     }
+    const terminalChat = terminalChatSend(input, sendCtx, promptForSend);
+    if (terminalChat === "refused") return;
+    // The agent starts when its terminal first shows, so the chat has to open.
+    if (terminalChat) submissionIntent = "foreground";
     const threadIdForSend = activeThread.id;
     const sendSnapshot = snapshotComposerSend({
       prompt: promptForSend,
@@ -1374,7 +1380,7 @@ export function useComposerSend(input: ComposerSendInput) {
           runtimeMode,
           interactionMode: sendInteractionMode,
           dispatchMode: turnDispatchMode,
-          ...(bootstrap ? { bootstrap } : {}),
+          ...(bootstrap ? { bootstrap, terminalChat } : {}),
           createdAt: messageCreatedAt,
         },
       });

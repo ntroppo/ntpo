@@ -400,6 +400,13 @@ export const makeTimelineRecords = (deps: TimelineRecordDeps) => {
         threadId: command.threadId,
       });
     }
+    if (thread.terminalChat !== undefined) {
+      return yield* new OrchestratorCommandRejectedError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "This chat runs in the agent's own terminal app. Open the chat and type there.",
+      });
+    }
     const isBot = yield* botDirectory
       .isBotThread(command.threadId)
       .pipe(

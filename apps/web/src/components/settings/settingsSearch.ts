@@ -576,6 +576,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["codex app server process per thread shared isolation crash memory"],
   },
   {
+    id: "chat-screen",
+    title: msg("Chat screen"),
+    to: "/settings/models",
+    scope: "project-defaults",
+    searchTerms: ["대화 화면 채팅 터미널 terminal claude code codex cli tui new chat default"],
+  },
+  {
     id: "new-threads",
     title: msg("New threads"),
     to: "/settings/models",

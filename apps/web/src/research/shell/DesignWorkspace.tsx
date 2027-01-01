@@ -86,7 +86,16 @@ export function DesignColumn({
 }
 
 /** Keep the timeline and composer mounted, including unsent messages and the scroll position. */
-export function DesignCanvas({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
+export function DesignCanvas({
+  children,
+  aside,
+  replacement,
+}: {
+  children: ReactNode;
+  aside?: ReactNode;
+  /** Shown in place of the timeline and composer, which are then not mounted. */
+  replacement?: ReactNode;
+}) {
   const target = useContext(DocumentContext);
   const navigation = useDesignNavigation();
   const ko = useResearchLocale() === "ko";
@@ -100,7 +109,7 @@ export function DesignCanvas({ children, aside }: { children: ReactNode; aside?:
           hidden ? "invisible absolute inset-0 pointer-events-none" : "relative flex-1",
         )}
       >
-        <DualPaneSplitHost>{children}</DualPaneSplitHost>
+        <DualPaneSplitHost>{replacement ?? children}</DualPaneSplitHost>
       </div>
       {target && navigation && (
         <section

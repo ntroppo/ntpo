@@ -96,6 +96,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
       const {
         launchedBy: _sourceLauncher,
         sideChatOf: _sourceSideChatOf,
+        terminalChat: _sourceTerminalChat,
         ...sourceThread
       } = input.sourceProjection.thread;
       const targetThread: OrchestrationV2AppThread = {

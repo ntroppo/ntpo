@@ -260,6 +260,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   keepAwakeModes: Schema.optionalKey(Schema.Boolean),
   /** Agents whose own copy of a chat `thread.delete` can delete through `deleteOriginalFrom`. */
   originalChatDeletion: Schema.optionalKey(Schema.Array(ProviderDriverKind)),
+  /** Agents `launchThread` can start as a terminal chat through `terminalPrompt`. */
+  terminalChats: Schema.optionalKey(Schema.Array(ProviderDriverKind)),
   /** Subscribe to command output only when advertised; older servers never send it. */
   commandOutputStreaming: Schema.optionalKey(Schema.Boolean),
   /** Hosts headless Chromium tabs streamed over /api/preview-stream for clients without a local runtime. */

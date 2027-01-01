@@ -39,6 +39,8 @@ import {
 } from "@ntpo/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 
+import { terminalScreen } from "./ntpo/terminalScreen.ts";
+
 export function activeLocalTurnItems(
   projection: OrchestrationV2ThreadProjection,
   selectedTurnItemIds?: ReadonlySet<string>,
@@ -388,6 +390,7 @@ export function threadShellFromProjection(
       ? {}
       : { historyArchive: projection.thread.historyArchive }),
     ...(projection.thread.sideChatOf == null ? {} : { sideChatOf: projection.thread.sideChatOf }),
+    ...terminalScreen(projection.thread),
     ...(projection.thread.linkedPullRequest === undefined
       ? {}
       : { linkedPullRequest: projection.thread.linkedPullRequest }),
@@ -694,6 +697,7 @@ export function shellFromState(input: {
       ? {}
       : { historyArchive: input.state.thread.historyArchive }),
     ...(input.state.thread.sideChatOf == null ? {} : { sideChatOf: input.state.thread.sideChatOf }),
+    ...terminalScreen(input.state.thread),
     ...(input.state.thread.linkedPullRequest === undefined
       ? {}
       : { linkedPullRequest: input.state.thread.linkedPullRequest }),

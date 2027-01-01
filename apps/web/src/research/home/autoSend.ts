@@ -1,4 +1,7 @@
+import type { ChatScreen } from "@ntpo/contracts";
 import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
+
+import { pickChatScreen } from "~/components/chat/newChatScreen";
 
 // Drafts started from Home whose prompt should go out as soon as their composer can send.
 // The draft's route can mount before Home marks it, so the hook subscribes to changes.
@@ -12,7 +15,9 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-export function sendWhenOpened(draftId: string, prompt: string) {
+/** What Home and study pages start opens as a chat unless the person picked the terminal. */
+export function sendWhenOpened(draftId: string, prompt: string, screen: ChatScreen = "chat") {
+  pickChatScreen(draftId, screen);
   pending.set(draftId, prompt);
   for (const listener of listeners) listener();
 }
