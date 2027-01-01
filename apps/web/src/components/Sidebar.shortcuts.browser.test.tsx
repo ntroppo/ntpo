@@ -24,6 +24,12 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   trackRpcRequestSent: () => {},
 }));
 
+// A thread's browser tab counts as open only in the desktop runtime.
+vi.mock(import("~/previewStateStore"), async (original) => ({
+  ...(await original()),
+  isPreviewSupportedInRuntime: () => true,
+}));
+
 vi.mock(import("~/state/server"), async (original) => {
   const actual = await original();
   const { Atom } = await import("effect/reactivity");

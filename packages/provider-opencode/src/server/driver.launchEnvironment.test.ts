@@ -72,6 +72,8 @@ const create = (config: Partial<OpenCodeSettings>, http: HttpClient.HttpClient) 
 
 const noHttp = HttpClient.make(() => Effect.die("A local binary must not be probed over HTTP"));
 
+const AGENT_CONFIG = /[\\/](opencode\.jsonc?|\.opencode|\.claude|\.agents|opencode)$/;
+
 it.layer(layer)("OpenCodeDriver launch environment", (it) => {
   it.effect("memory follows a changed executable and caches its protocol", () =>
     Effect.gen(function* () {
@@ -112,6 +114,12 @@ it.layer(layer)("OpenCodeDriver launch environment", (it) => {
         Effect.provideService(HostProcess.Environment, hostEnvironment),
         Effect.provideService(HostProcess.HomeDirectory, root),
         Effect.provide(TestProviderHost.layer({ runBackgroundWork: false })),
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fs,
+          // This machine's own agent folders above the temp directory would refuse isolation.
+          exists: (target) =>
+            AGENT_CONFIG.test(target) ? Effect.succeed(false) : fs.exists(target),
+        }),
       );
       yield* instance.snapshot.resolveMaintenance();
       hostEnvironment.PATH = "/new";

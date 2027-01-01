@@ -199,7 +199,9 @@ describe("manual desktop update checks", () => {
         expect(descriptions()).toHaveLength(0);
         await publish(complete);
       }
-      await expect.element(page.getByText("ntpo 0.1.14", { exact: true })).toBeVisible();
+      await expect
+        .element(page.getByRole("heading", { name: "ntpo 0.1.14", exact: true }))
+        .toBeVisible();
       await expectToastDescription("Up to date");
       await publish(complete);
       expect(descriptions()).toHaveLength(1);
@@ -480,7 +482,7 @@ describe("SidebarUpdatePill release notes", () => {
         </GTProvider>,
       );
       await captureBoard("check");
-      const versionButton = page.getByRole("button", { name: "0.1.3 Preview" });
+      const versionButton = page.getByRole("button", { name: "앱 버전" });
       await versionButton.click();
       await page.getByRole("button", { name: "버전 복사 " + currentVersion }).click();
       expect(write).toHaveBeenCalledWith(currentVersion);
