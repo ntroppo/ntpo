@@ -4,6 +4,7 @@ import { ntpoBotRowTime } from "@ntpo/client-runtime/ntpoBot";
 import {
   formatDayAwareTimestamp,
   formatElapsedDurationLabel,
+  formatRemainingDuration,
   formatTimeOfDay,
   formatRelativeElapsed,
   formatUpcomingTimestamp,
@@ -86,4 +87,10 @@ it("uses localized elapsed units when the caller supplies a UI locale", () => {
   const now = Date.parse(start) + 90 * 60_000;
   expect(formatElapsedDurationLabel(start, now)).toBe("1h");
   expect(formatElapsedDurationLabel(start, now, "zh")).toBe("1小时");
+});
+
+it("writes the time left in the reader's language without empty units", () => {
+  expect(formatRemainingDuration(270_000, "en")).toBe("4m 30s");
+  expect(formatRemainingDuration(270_000, "ko")).toBe("4분 30초");
+  expect(formatRemainingDuration(86_400_000 + 3_600_000, "en")).toBe("1d 1h");
 });

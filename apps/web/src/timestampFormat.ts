@@ -381,44 +381,19 @@ export function formatElapsedDurationLabel(
   return unitLabel(days, "day", "d");
 }
 
-/** Pass nowMs to match a parent-driven render tick. */
-export function formatExpiresInLabel(isoDate: string, nowMs: number = Date.now()): string {
-  const date = parseTimestampDate(isoDate);
-  if (!date) return "";
-  const diffMs = date.getTime() - nowMs;
-  if (diffMs <= 0) return "Expired";
-
-  const totalSeconds = Math.floor(diffMs / 1000);
-  if (totalSeconds < 5) return "Expires in a moment";
-  if (totalSeconds < 60) return `Expires in ${totalSeconds}s`;
-
-  if (totalSeconds < 3600) {
-    const minutes = Math.floor(totalSeconds / 60);
-    const seconds = totalSeconds % 60;
-    return seconds === 0 ? `Expires in ${minutes}m` : `Expires in ${minutes}m ${seconds}s`;
-  }
-
-  if (totalSeconds < 86_400) {
-    const hours = Math.floor(totalSeconds / 3600);
-    const rem = totalSeconds % 3600;
-    const minutes = Math.floor(rem / 60);
-    const seconds = rem % 60;
-    const parts = [`${hours}h`];
-    if (minutes > 0) parts.push(`${minutes}m`);
-    if (seconds > 0) parts.push(`${seconds}s`);
-    return `Expires in ${parts.join(" ")}`;
-  }
-
-  const days = Math.floor(totalSeconds / 86_400);
-  const remAfterDays = totalSeconds % 86_400;
-  if (remAfterDays === 0) return `Expires in ${days}d`;
-  const hours = Math.floor(remAfterDays / 3600);
-  const rem = remAfterDays % 3600;
-  const minutes = Math.floor(rem / 60);
-  const seconds = rem % 60;
-  const tail: string[] = [];
-  if (hours > 0) tail.push(`${hours}h`);
-  if (minutes > 0) tail.push(`${minutes}m`);
-  if (seconds > 0) tail.push(`${seconds}s`);
-  return tail.length > 0 ? `Expires in ${days}d ${tail.join(" ")}` : `Expires in ${days}d`;
+/** Days to seconds, without the zero parts, such as `4m 30s` or `4분 30초`. */
+export function formatRemainingDuration(remainingMs: number, locale: string): string {
+  const total = Math.max(0, Math.floor(remainingMs / 1000));
+  const parts = [
+    ["day", Math.floor(total / 86_400)],
+    ["hour", Math.floor((total % 86_400) / 3600)],
+    ["minute", Math.floor((total % 3600) / 60)],
+    ["second", total % 60],
+  ] as const;
+  return parts
+    .filter(([unit, value]) => value > 0 || (unit === "second" && total === 0))
+    .map(([unit, value]) =>
+      new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "narrow" }).format(value),
+    )
+    .join(" ");
 }

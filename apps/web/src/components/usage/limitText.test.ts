@@ -15,6 +15,14 @@ it("translates each part of a composed limit sentence", () => {
   );
 });
 
+it("translates the notices shown in place of a limit", () => {
+  expect(limitTextKo("This account has no subscription limits.")).toBe(
+    "이 계정에는 구독 한도가 없어요.",
+  );
+  expect(limitTextKo("Could not read limits.")).toBe("한도를 읽지 못했어요.");
+  expect(limitTextKo("No limits reported.")).toBe("알려 준 한도가 없어요.");
+});
+
 it("keeps text it does not know", () => {
   expect(limitTextKo("Provider says: come back later")).toBe("Provider says: come back later");
 });

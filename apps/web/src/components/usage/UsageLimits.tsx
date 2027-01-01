@@ -230,7 +230,7 @@ export function LimitWindows({
         return (
           <Fragment key={window.id}>
             <span className="flex min-w-0 items-center gap-2 text-xs">
-              <span className="truncate text-muted-foreground">{window.label}</span>
+              <span className="truncate text-muted-foreground">{text(window.label)}</span>
               <span className="ms-auto shrink-0 font-medium text-foreground tabular-nums">
                 {ko ? `${remainingPercent(window)}% 남음` : `${remainingPercent(window)}% left`}
               </span>

@@ -6,6 +6,7 @@ import { ensureLocalApi } from "../../localApi";
 import { Button } from "../ui/button";
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
+import { useLimitText } from "../usage/limitText";
 import {
   LimitWindows,
   ResetCredits,
@@ -80,6 +81,7 @@ function UsageLimitsBannerBody({
   readonly report: UsageLimitsReport;
   readonly environmentId: EnvironmentId;
 }) {
+  const { text } = useLimitText();
   const now = Date.parse(report.createdAt);
   return (
     <ComposerBanner.Scroll>
@@ -101,7 +103,7 @@ function UsageLimitsBannerBody({
                 </span>
               ) : null}
               {notice ? (
-                <span className="text-xs text-muted-foreground">{notice}</span>
+                <span className="text-xs text-muted-foreground">{text(notice)}</span>
               ) : (
                 <LimitWindows
                   compact

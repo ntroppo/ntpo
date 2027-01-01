@@ -13,6 +13,7 @@ import { useResearchLocale } from "~/research/i18n";
 import { HOST_STATUS_REFRESH_MS, hostStatusAtom, refreshHostStatus } from "~/state/hostStatus";
 import { useEnvironmentScope } from "~/state/session";
 import { Badge } from "../ui/badge";
+import { useLimitText } from "../usage/limitText";
 import { LimitWindows, ZeroSpendCap } from "../usage/UsageLimits";
 import { EnvironmentRow } from "./EnvironmentRow";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
@@ -66,7 +67,7 @@ export function HostCard({
   readonly kind: EnvironmentMachineKind;
   readonly now: number;
 }) {
-  const ko = useResearchLocale() === "ko";
+  const { ko, text } = useLimitText();
   return (
     <EnvironmentRow
       kind={kind}
@@ -121,7 +122,7 @@ export function HostCard({
                     String(quota.driver)}
                 </span>
                 {notice ? (
-                  <span className="text-muted-foreground">{notice}</span>
+                  <span className="text-muted-foreground">{text(notice)}</span>
                 ) : (
                   <LimitWindows
                     compact
