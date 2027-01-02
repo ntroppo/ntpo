@@ -1,14 +1,8 @@
-import { contextWindowCacheUsage } from "@ntpo/client-runtime/state/context-window";
 import { useResearchLocale } from "~/research/i18n";
 import { Button } from "../ui/button";
 import { cn } from "~/lib/utils";
 import { type ContextWindowSnapshot, formatContextWindowTokens } from "~/lib/contextWindow";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
-import {
-  formatContextWindowCompactionMessage,
-  formatContextWindowCost,
-  formatContextWindowRemainingPercentage,
-} from "./ContextWindowMeter.logic";
 import { MinimizeIcon as Minimize2Icon } from "~/components/solar";
 import { composerFloatingLayerProps } from "./composerEventScope";
 
@@ -36,31 +30,29 @@ export function ContextWindowMeter(props: {
   compactDisabled?: boolean | undefined;
   compactDisabledReason?: string | null | undefined;
 }) {
-  const { usage, modelDisplayName, onCompact, compactDisabled, compactDisabledReason } = props;
+  const { usage, onCompact, compactDisabled, compactDisabledReason } = props;
   const ko = useResearchLocale() === "ko";
-  const name = ko ? "문맥 사용량" : "Context window";
+  const name = ko ? "대화 문맥" : "Context";
   const unreportedMessage =
     props.unreportedMessage ?? (ko ? "아직 사용량이 보고되지 않았어요." : "No usage reported yet");
   const usedPercentage = formatPercentage(usage?.usedPercentage ?? null);
   const normalizedPercentage = Math.max(0, Math.min(100, usage?.usedPercentage ?? 0));
-  const leftPercentage = formatContextWindowRemainingPercentage(usage?.usedPercentage ?? null);
   const radius = 9.75;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference * (1 - normalizedPercentage / 100);
-  const totalProcessedTokens = usage?.totalProcessedTokens ?? null;
-  const showTotalProcessed = totalProcessedTokens !== null && totalProcessedTokens > 0;
-  const cacheUsage = contextWindowCacheUsage(usage);
   const isOverloaded = nearContextLimit(usage);
-  const tokenUnit = ko ? "토큰 사용" : "tokens used";
+  const isHigh = !isOverloaded && (usage?.usedPercentage ?? 0) >= 75;
   const usageLabel =
     usage === null
       ? unreportedMessage
       : usage.maxTokens !== null && usedPercentage
         ? usedPercentage + (ko ? " 사용" : " used")
-        : formatContextWindowTokens(usage.usedTokens) + " " + tokenUnit;
+        : formatContextWindowTokens(usage.usedTokens) + (ko ? " 토큰 사용" : " tokens used");
   const usageColor = isOverloaded
     ? "var(--color-error)"
-    : "color-mix(in oklab, var(--color-muted-foreground) 72%, transparent)";
+    : isHigh
+      ? "var(--color-warning)"
+      : "color-mix(in oklab, var(--color-muted-foreground) 72%, transparent)";
 
   return (
     <Popover>
@@ -119,84 +111,47 @@ export function ContextWindowMeter(props: {
         width="sm"
         className="text-left whitespace-normal"
       >
-        <div className="flex flex-col gap-2 p-(--floating-content-inset)">
-          <div className="flex flex-col items-center gap-0.5 text-center text-xs leading-5 tabular-nums">
-            <div className="text-muted-foreground">{name}</div>
-            {usage === null ? (
-              <div className="font-medium">{unreportedMessage}</div>
-            ) : usage.maxTokens !== null && usedPercentage ? (
-              <>
-                <div className={cn("font-medium", isOverloaded && "text-error-foreground")}>
-                  {ko
-                    ? usedPercentage + " 사용 (" + leftPercentage + " 남음)"
-                    : usedPercentage + " used (" + leftPercentage + " left)"}
-                </div>
-                <div className="font-medium">
-                  {formatContextWindowTokens(usage.usedTokens)} /{" "}
-                  {formatContextWindowTokens(usage.maxTokens ?? null)} {tokenUnit}
-                </div>
-              </>
-            ) : (
-              <div className="font-medium">
-                {formatContextWindowTokens(usage.usedTokens)} {tokenUnit}
-              </div>
-            )}
-          </div>
-          {cacheUsage !== null ? (
-            <div className="flex items-center justify-between gap-3 text-2xs leading-4">
-              <span className="text-secondary-label">{ko ? "캐시됨" : "Cached"}</span>
-              <span className="font-medium tabular-nums text-secondary-label">
-                {ko
-                  ? formatContextWindowTokens(cacheUsage.inputTokens) +
-                    " 중 " +
-                    formatContextWindowTokens(cacheUsage.cachedTokens)
-                  : formatContextWindowTokens(cacheUsage.cachedTokens) +
-                    " of " +
-                    formatContextWindowTokens(cacheUsage.inputTokens)}
-              </span>
-            </div>
-          ) : null}
-          {showTotalProcessed ? (
-            <div className="flex items-center justify-between gap-3 text-2xs leading-4">
-              <span className="text-secondary-label">{ko ? "누적 처리량" : "Total processed"}</span>
-              <span className="font-medium tabular-nums text-secondary-label">
-                {formatContextWindowTokens(totalProcessedTokens)}
-              </span>
-            </div>
-          ) : null}
-          {usage?.cost != null ? (
-            <div className="flex items-center justify-between gap-3 text-2xs leading-4">
-              <span className="text-secondary-label">{ko ? "비용" : "Cost"}</span>
-              <span className="font-medium tabular-nums text-secondary-label">
-                {formatContextWindowCost(usage.cost)}
-              </span>
-            </div>
-          ) : null}
-          {usage?.compactsAutomatically ? (
-            <div className="mt-1 text-pretty text-secondary-label text-2xs font-medium">
-              {ko
-                ? usage.autoCompactThreshold && usage.autoCompactThreshold > 0
-                  ? "약 " +
-                    usage.autoCompactThreshold.toLocaleString("ko-KR") +
-                    "토큰부터 자동으로 압축해요."
-                  : "필요할 때 문맥을 자동으로 압축해요."
-                : formatContextWindowCompactionMessage(
-                    modelDisplayName,
-                    usage.autoCompactThreshold,
+        <div className="flex flex-col gap-2.5 p-(--floating-content-inset)">
+          {usage === null ? (
+            <div className="text-xs leading-4 text-muted-foreground">{unreportedMessage}</div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-3 text-xs leading-4">
+                <span className="text-muted-foreground">{name}</span>
+                <span
+                  className={cn(
+                    "font-medium tabular-nums",
+                    isOverloaded && "text-error-foreground",
+                    isHigh && "text-warning-foreground",
                   )}
-            </div>
-          ) : null}
+                >
+                  {usedPercentage ?? formatContextWindowTokens(usage.usedTokens)}
+                </span>
+              </div>
+              {usage.maxTokens !== null && usedPercentage !== null ? (
+                <div
+                  className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+                  aria-hidden="true"
+                >
+                  <div
+                    className="h-full rounded-full transition-[width,background-color] duration-300 ease-out motion-reduce:transition-none"
+                    style={{ width: `${normalizedPercentage}%`, backgroundColor: usageColor }}
+                  />
+                </div>
+              ) : null}
+            </>
+          )}
           {onCompact ? (
             <>
               <Button
                 size="xs"
                 variant="outline"
-                className="mt-1 w-full justify-center"
+                className="w-full justify-center"
                 disabled={compactDisabled}
                 onClick={onCompact}
               >
                 <Minimize2Icon aria-hidden="true" />
-                {ko ? "문맥 압축" : "Compact context"}
+                {ko ? "문맥 압축" : "Compact"}
               </Button>
               {compactDisabled && compactDisabledReason ? (
                 <div className="text-pretty text-secondary-label text-2xs">

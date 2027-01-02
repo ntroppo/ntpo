@@ -252,3 +252,23 @@ it("adds the tasks of turns this client no longer holds, and says when it cannot
   await expect.element(failed.getByRole("alert")).toBeVisible();
   await expect.element(failed.getByText(/running/)).toBeVisible();
 });
+
+it("expands column width to the columns actually used instead of leaving empty tracks", async () => {
+  setup();
+  state.subagents = [
+    task("first", "Analyze prompt cache", 30, "completed"),
+    task("second", "Wait for decision", 20, "running", [], "claudeAgent"),
+  ];
+  state.snapshot = {
+    ...state.snapshot,
+    items: [question("second", "Proceed with the wider column layout?")],
+  };
+  await using screen = await render(panel());
+  await expect.element(screen.getByText("Waiting for your answer")).toBeVisible();
+  const secondItem = screen
+    .getByRole("button", { name: /Wait for decision/ })
+    .element()
+    .closest("li");
+  expect(secondItem).not.toBeNull();
+  expect(Number.parseFloat(secondItem?.style.left ?? "0")).toBeGreaterThanOrEqual(270);
+});

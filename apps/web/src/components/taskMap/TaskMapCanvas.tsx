@@ -48,9 +48,10 @@ export function TaskMapCanvas({
       cancelAnimationFrame(frame);
     };
   };
-  const columns = Math.min(COLUMNS_MAX, Math.max(1, Math.floor(width / COLUMN_MIN)));
-  const columnWidth = Math.min(COLUMN_MAX, Math.floor(width / columns));
-  const places = placeTaskMap(tasks, columns);
+  const maxColumns = Math.min(COLUMNS_MAX, Math.max(1, Math.floor(width / COLUMN_MIN)));
+  const places = placeTaskMap(tasks, maxColumns);
+  const usedColumns = Math.max(1, ...[...places.values()].map((place) => place.column + 1));
+  const columnWidth = Math.min(COLUMN_MAX, Math.floor(width / usedColumns));
   const { height, rowTops, lines } = layoutTaskMapLines(tasks, places, columnWidth);
   const path = taskMapPath(tasks, selected);
   const onPath = (line: TaskMapLine) =>
