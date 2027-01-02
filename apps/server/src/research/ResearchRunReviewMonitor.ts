@@ -17,7 +17,7 @@ import { ServerSettingsService } from "../serverSettings.ts";
 import { TextGeneration } from "../textGeneration/TextGeneration.ts";
 import { makeMaster } from "./ResearchMaster.ts";
 import { newestPersonSession, storedPerson } from "./ResearchPersonSession.ts";
-import { recordMissingReviewer, startRunReview } from "./ResearchRunReview.ts";
+import { recordMissingReviewer, runReviewGeneration, startRunReview } from "./ResearchRunReview.ts";
 import { classifyStudy, readRunRevision } from "./ResearchStudyReports.ts";
 
 // Providers report their models a while after the server starts.
@@ -81,7 +81,8 @@ const make = Effect.gen(function* () {
       if (!due?.session_id) return;
       const person = yield* storedPerson(sessions, due.session_id);
       if (Option.isNone(person)) return;
-      const master = yield* makeMaster.pipe(Effect.provideService(SocketSession, person.value));
+      const forPerson = makeMaster.pipe(Effect.provideService(SocketSession, person.value));
+      const master = yield* forPerson;
       const routes = yield* master.models();
       const chosen = settings.researchReviewModelSelection;
       const route = chosen
@@ -93,9 +94,16 @@ const make = Effect.gen(function* () {
           yield* recordMissingReviewer(due.study_id, due.run_id, blind);
         return;
       }
+      const generation = yield* TextGeneration;
       yield* startRunReview(
         person.value,
-        master,
+        {
+          request: (input) =>
+            forPerson.pipe(
+              Effect.provideService(TextGeneration, runReviewGeneration(generation, input.bundle)),
+              Effect.flatMap((reviewer) => reviewer.request(input)),
+            ),
+        },
         {
           projectId: ProjectId.make(due.project_id),
           studyId: due.study_id,

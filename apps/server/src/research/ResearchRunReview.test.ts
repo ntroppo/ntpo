@@ -6,7 +6,7 @@ import {
   AuthSessionId,
   ProviderInstanceId,
   ResearchError,
-  type MasterModelOutput,
+  MasterModelOutput,
   type MasterRequest,
   type ModelSelection,
 } from "@ntpo/contracts";
@@ -16,6 +16,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { masterPrompt } from "../../../../packages/research-workbench-core/src/master.ts";
@@ -32,6 +33,7 @@ import { awaitFile } from "./ResearchStudyFlow.testkit.ts";
 import * as Monitor from "./ResearchStudyMonitor.ts";
 import * as Fixture from "./ResearchStudyMonitor.testkit.ts";
 
+const decodeMasterOutput = Schema.decodeEffect(MasterModelOutput);
 const route = {
   instanceId: ProviderInstanceId.make("text-api-fixture"),
   model: "reviewer-1",
@@ -158,6 +160,47 @@ it.live("keeps one review per run at a time and stores its verdict or its failur
   }).pipe(Effect.provide(host)),
 );
 
+it.live("stores compact and full reviewer replies identically and rejects an invalid verdict", () =>
+  Effect.gen(function* () {
+    const file = yield* dbFile;
+    yield* Effect.gen(function* () {
+      yield* project;
+      const study = yield* completedRun();
+      const compact = { verdict: output.verdict!, counterarguments: output.counterarguments };
+      const legacy = yield* decodeMasterOutput({
+        ...output,
+        observations: [{ text: "Measurement", evidenceIds: [] }],
+        interpretations: [{ text: "Interpretation", evidenceIds: [] }],
+        questions: [{ text: "Why?" }],
+        planDraft: { question: "Repeat?", controls: [], criterion: "Stable" },
+        userNoteComparison: "Agrees",
+      });
+      const options = { trigger: "auto" as const, awaitResult: true };
+      for (const reply of [
+        legacy,
+        compact,
+        { ...compact, verdict: { ...compact.verdict, reason: "" } },
+      ]) {
+        yield* startRunReview(
+          study.person,
+          { request: () => Effect.succeed(reply) },
+          study.input,
+          options,
+        );
+      }
+      const [old, current, invalid] = yield* study.reviews;
+      assert.equal(old?.status, "completed");
+      assert.deepInclude(current!, {
+        status: "completed",
+        verdict: old!.verdict,
+        concerns: old!.concerns,
+      });
+      assert.deepEqual(current?.verdict?.unverifiedNumbers, ["999"]);
+      assert.deepInclude(invalid!, { status: "failed", failure: "model_failed" });
+    }).pipe(Effect.scoped, Effect.provide(yield* services(file, [])));
+  }).pipe(Effect.provide(host)),
+);
+
 it.live("reviews a finished run by itself only where a person turned that on, and only once", () =>
   Effect.gen(function* () {
     const file = yield* dbFile;
@@ -191,6 +234,16 @@ it.live("reviews a finished run by itself only where a person turned that on, an
       assert.lengthOf(prompts, 1);
       assert.include(prompts[0], "median_ms=9");
       assert.notInclude(prompts[0], "userHypothesis");
+      assert.notInclude(prompts[0], "planDraft");
+      assert.notInclude(prompts[0], "userNoteComparison");
+      assert.include(prompts[0], '"observations":[]');
+      assert.include(prompts[0], '"interpretations":[]');
+      assert.include(prompts[0], '"questions":[]');
+      assert.include(prompts[0], '"checkExperiment"');
+      assert.deepEqual(reviews[0]?.verdict?.unverifiedNumbers, ["999"]);
+      assert.deepEqual(reviews[0]?.concerns, [
+        { text: "Only one repeat was measured.", check: "Repeat it." },
+      ]);
     }).pipe(Effect.scoped, Effect.provide(yield* services(file, prompts)));
   }).pipe(Effect.provide(host)),
 );
