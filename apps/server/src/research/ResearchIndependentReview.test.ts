@@ -3,18 +3,22 @@ import {
   MasterRequest,
   RESEARCH_WS_METHODS,
   ProviderInstanceId,
+  ResearchReportId,
   type StudyMaterial,
 } from "@ntpo/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 import { masterPrompt } from "../../../../packages/research-workbench-core/src/master.ts";
 import { app, dbFile, host, project, projectId } from "./ResearchAllocation.testkit.ts";
 import { ResearchService } from "./ResearchService.ts";
 import { rpcClient } from "./ResearchStudyFlow.testkit.ts";
 import { evidence, measured, seedStudy } from "./ResearchStudyReports.testkit.ts";
+import { resetStudyReviewCacheForTest } from "./researchReviewCache.ts";
 import {
   buildBlindReviewPacket,
   buildStudyMasterBundle,
+  requestStudyAnalysis,
   runIndependentStudyReview,
   evaluateIndependentReviewVerdict,
   formatIndependentReviewComment,
@@ -283,6 +287,7 @@ it.effect(
   "verifies the selected revision's citations and numbers and records a human-only review on line one",
   () =>
     Effect.gen(function* () {
+      resetStudyReviewCacheForTest();
       const file = yield* dbFile;
       yield* Effect.gen(function* () {
         yield* project;
@@ -343,6 +348,7 @@ it.effect(
           lineEnd: 1,
           quote: "# " + measured.question,
         });
+        resetStudyReviewCacheForTest();
         const invalid = yield* Effect.flip(
           runIndependentStudyReview(
             {
@@ -364,4 +370,110 @@ it.effect(
         assert.lengthOf((yield* review.reviewGet({ reportId })).comments, 1);
       }).pipe(Effect.provide(app(file)));
     }).pipe(Effect.provide(host)),
+);
+
+const reply = (text: string) => ({
+  observations: [{ text, evidenceIds: ["ev-condition"] }],
+  interpretations: [],
+  counterarguments: [],
+  questions: [],
+});
+const countingReviewer = () => {
+  let calls = 0;
+  return {
+    request: () => Effect.sync(() => reply("Answer " + ++calls)),
+    calls: () => calls,
+  };
+};
+
+it.effect("asks the model once for unchanged evidence and again once the answer is old", () =>
+  Effect.gen(function* () {
+    resetStudyReviewCacheForTest();
+    const master = countingReviewer();
+    const study = { ...packetInput, version: 2 };
+    const ask = (input: typeof study & { blind?: boolean }, reuse = true) =>
+      requestStudyAnalysis(master, route, input, { reuse });
+    const first = yield* ask(study);
+    const second = yield* ask(study);
+    assert.isFalse(first.reused);
+    assert.deepEqual(second, { ...first, reused: true });
+    assert.equal(master.calls(), 1);
+
+    yield* ask({ ...study, version: 3 });
+    yield* ask({ ...study, blind: false });
+    assert.equal(master.calls(), 3);
+    assert.isFalse((yield* ask(study, false)).reused);
+    assert.equal(master.calls(), 4);
+
+    yield* TestClock.adjust("30 minutes");
+    assert.isFalse((yield* ask(study)).reused);
+    assert.equal(master.calls(), 5);
+  }),
+);
+
+it.effect("does not keep an incomplete review", () =>
+  Effect.gen(function* () {
+    resetStudyReviewCacheForTest();
+    const study = { ...packetInput, version: 2 };
+    const broken = { request: () => Effect.succeed(reply("")) };
+    const error = yield* Effect.flip(requestStudyAnalysis(broken, route, study, { reuse: true }));
+    assert.equal(error.reason, "worker_failed");
+    const master = countingReviewer();
+    yield* requestStudyAnalysis(master, route, study, { reuse: true });
+    assert.equal(master.calls(), 1);
+  }),
+);
+
+const reviewStudy = (
+  material: StudyMaterial,
+  master: ReturnType<typeof countingReviewer>,
+  options: { reuse?: boolean } = {},
+) => {
+  const document = {
+    version: { version: 1, projectId, sha256: "b".repeat(64) },
+    markdown: "# Study",
+    study: { material, digest: "c".repeat(64), evidenceText: "stdout: median_ms=9" },
+  };
+  const unused = () => Effect.die("not called");
+  const deps = {
+    reportRead: () => Effect.succeed(document),
+    review: { reviewGet: unused, reviewCommentAdd: unused },
+    master,
+    ...options,
+  } as unknown as Parameters<typeof runIndependentStudyReview>[0];
+  return runIndependentStudyReview(deps, { reportId: ResearchReportId.make("report_a"), route });
+};
+
+it.effect("says when a review was reused, and asks again when reuse is off", () =>
+  Effect.gen(function* () {
+    resetStudyReviewCacheForTest();
+    const master = countingReviewer();
+    const first = yield* reviewStudy(studyMaterial, master);
+    assert.notInclude(first.summaryComment, "Reused a recent review");
+    const second = yield* reviewStudy(studyMaterial, master);
+    assert.include(second.summaryComment, "Reused a recent review");
+    assert.deepEqual(second.observations, first.observations);
+    assert.equal(master.calls(), 1);
+    yield* reviewStudy(studyMaterial, master, { reuse: false });
+    assert.equal(master.calls(), 2);
+  }),
+);
+
+it.effect("answers a study without evidence by itself and does not credit a model", () =>
+  Effect.gen(function* () {
+    const master = countingReviewer();
+    const result = yield* reviewStudy(
+      {
+        ...studyMaterial,
+        sources: studyMaterial.sources.map((source) => ({ ...source, availability: "missing" })),
+      },
+      master,
+    );
+    assert.equal(master.calls(), 0);
+    assert.equal(result.verdict?.judgment, "inconclusive");
+    assert.isFalse(result.canAutoApprove);
+    assert.include(result.summaryComment, "No model was called");
+    assert.notInclude(result.summaryComment, "`fixture`");
+    assert.include(result.summaryComment, "A person must confirm this.");
+  }),
 );

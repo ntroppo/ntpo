@@ -13,6 +13,7 @@ import {
   type StudyRow,
 } from "../researchStudyFlowModel.ts";
 import type { ChainStatus, ChainStepState } from "./chainScript.ts";
+import { summarizeTable } from "./summarizeTable.ts";
 import { STEP_LABEL } from "./studyChecks.ts";
 import type { Verdict } from "./studyJudge.ts";
 
@@ -45,6 +46,14 @@ const stepArtifacts = (step: ChainStepState | null) =>
     }),
   );
 
+const tableSummaries = (steps: ChainStatus["steps"]) => {
+  const found = ([1, 2, 3] as const).flatMap((n) => {
+    const summary = steps[n] && summarizeTable(steps[n]);
+    return summary ? [[STEP_LABEL[n], summary] as const] : [];
+  });
+  return found.length > 0 ? { tableSummary: Object.fromEntries(found) } : {};
+};
+
 export const stepSummary = (
   status: ChainStatus,
   overrun: boolean,
@@ -71,6 +80,7 @@ export const stepSummary = (
       condition: stepArtifacts(status.steps[2]),
       follow_up: stepArtifacts(status.steps[3]),
     },
+    ...tableSummaries(status.steps),
   });
 
 const LOG_VERDICT = {

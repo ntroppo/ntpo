@@ -7,6 +7,7 @@ import {
   type ResearchIndependentReviewResult,
   type StudyMaterial,
 } from "@ntpo/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -16,6 +17,12 @@ import {
   type MasterBundle,
 } from "../../../../packages/research-workbench-core/src/master.ts";
 import type { ResearchReviewMethods } from "./ResearchReview.ts";
+import {
+  precheckAnalysis,
+  precheckStudyBundle,
+  reviewCacheKey,
+  studyReviewCache,
+} from "./researchReviewCache.ts";
 
 // Matches the body limit of ResearchReview.reviewCommentAdd.
 const COMMENT_MAX_CHARS = 4000;
@@ -328,11 +335,16 @@ export interface StudyReviewer {
   readonly request: (input: MasterRequest) => Effect.Effect<MasterModelOutput, ResearchError>;
 }
 
-/** Sends one study revision to the reviewer and drops citations the evidence does not contain. */
+/**
+ * Sends one study revision to the reviewer and drops citations the evidence does not contain.
+ * `reuse` returns a recent answer for the same evidence and route. Run reviews leave it off: each
+ * one is recorded as a new review, and their shorter replies must not stand in for a full one.
+ */
 export const requestStudyAnalysis = Effect.fn("ResearchIndependentReview.analyze")(function* (
   master: StudyReviewer,
   route: MasterRoute,
   study: StudyBundleInput,
+  { reuse = false }: { readonly reuse?: boolean } = {},
 ) {
   const bundle = buildStudyMasterBundle(study);
   const confirmedBytes = Buffer.byteLength(masterPrompt(bundle));
@@ -341,6 +353,9 @@ export const requestStudyAnalysis = Effect.fn("ResearchIndependentReview.analyze
       reason: "too_large",
       message: "The study exceeds the review prompt limit.",
     });
+  const key = reuse ? reviewCacheKey({ bundle, route, blind: study.blind ?? true }) : undefined;
+  const cached = key && studyReviewCache.get(key, yield* Clock.currentTimeMillis);
+  if (cached) return { ...cached, reused: true };
   const verified = verifyMasterAnalysis(
     bundle,
     yield* master.request({ route, bundle, confirmedBytes }),
@@ -350,17 +365,20 @@ export const requestStudyAnalysis = Effect.fn("ResearchIndependentReview.analyze
       reason: "worker_failed",
       message: "The independent review was incomplete.",
     });
-  return verified;
+  if (key) studyReviewCache.set(key, verified, yield* Clock.currentTimeMillis);
+  return { ...verified, reused: false };
 });
 
 interface StudyReviewDeps {
   readonly reportRead: ResearchReviewMethods["reportRead"];
   readonly review: Pick<ResearchReviewMethods, "reviewGet" | "reviewCommentAdd">;
   readonly master: StudyReviewer;
+  /** False always asks the model, even when the evidence has not changed. */
+  readonly reuse?: boolean;
 }
 
 export const runIndependentStudyReview = Effect.fn("ResearchIndependentReview.run")(function* (
-  { reportRead, review, master }: StudyReviewDeps,
+  { reportRead, review, master, reuse = true }: StudyReviewDeps,
   input: ResearchIndependentReviewInput,
 ): Effect.fn.Return<ResearchIndependentReviewResult, ResearchError> {
   const { reportId, route, blind = true } = input;
@@ -410,13 +428,12 @@ export const runIndependentStudyReview = Effect.fn("ResearchIndependentReview.ru
     evidence.push({ id, text });
   }
 
-  const verified = yield* requestStudyAnalysis(master, route, {
-    reportId,
-    version,
-    studyMaterial: study.material,
-    evidence,
-    blind,
-  });
+  const studyInput = { reportId, version, studyMaterial: study.material, evidence, blind };
+  const findings = precheckStudyBundle(buildStudyMasterBundle(studyInput));
+  const settled = precheckAnalysis(findings);
+  const verified = settled
+    ? { ...settled, reused: false }
+    : yield* requestStudyAnalysis(master, route, studyInput, { reuse });
 
   const { observations, interpretations, counterarguments, questions, droppedCitations, verdict } =
     verified;
@@ -427,10 +444,19 @@ export const runIndependentStudyReview = Effect.fn("ResearchIndependentReview.ru
     ...questions,
   ].reduce((total, point) => total + (point.unverifiedNumbers?.length ?? 0), 0);
   const { instanceId: provider, model } = route;
+  const reviewer = settled
+    ? "**자동 사전 점검 / Automatic pre-check** · 모델을 호출하지 않았습니다 / No model was called"
+    : `**독립 검토 / Independent review** · ${code(provider, 100)} / ${code(model, 100)}`;
   const summaryComment = [
-    `**독립 검토 / Independent review** · ${code(provider, 100)} / ${code(model, 100)} · ${blind ? "블라인드 / Blind" : "작성자 해석 포함 / Author interpretation included"}`,
+    `${reviewer} · ${blind ? "블라인드 / Blind" : "작성자 해석 포함 / Author interpretation included"}`,
     `관찰 / Observations ${observations.length} · 해석 / Interpretations ${interpretations.length} · 반론 / Counterarguments ${counterarguments.length} · 질문 / Questions ${questions.length}`,
     `제외된 인용 / Dropped citations ${droppedCitations.length} · 미확인 수치 / Unverified numbers ${unverifiedNumberCount}`,
+    ...(verified.reused
+      ? [
+          "같은 증거에 대한 최근 검토를 다시 사용했습니다. / Reused a recent review of the same evidence.",
+        ]
+      : []),
+    ...findings.map((finding) => "사전 점검 / Pre-check: " + finding.message),
     "",
     "사람의 확인이 필요합니다. " + HUMAN_DECISION_NOTE,
   ].join("\n");
