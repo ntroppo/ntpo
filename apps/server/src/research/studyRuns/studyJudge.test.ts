@@ -4,7 +4,27 @@ import * as Schema from "effect/Schema";
 import { StudyMaterial } from "@ntpo/contracts";
 import { sha256Hex } from "@ntpo/shared/researchDirectionContext";
 import { classifyStudy } from "../ResearchStudyReports.ts";
-import { judgeHere, judgeProgram, type JudgeInput } from "./studyJudge.ts";
+import { parseStatus } from "./chainScript.ts";
+import { decideNextKit } from "./nextDecision.ts";
+import { ladderNextSamples } from "./samplePower.ts";
+import { buildMaterial, evaluateRun } from "./studyChecks.ts";
+import { studyCopy } from "./studyCopy.ts";
+import {
+  judgeHere as judgeWithPower,
+  judgeKit,
+  judgeProgram,
+  ledgerCharge,
+  type JudgeInput,
+} from "./studyJudge.ts";
+
+// The shipped script still picks sample counts from the fixed ladder, so parity is checked with it.
+const judgeHere = judgeKit({
+  parse: parseStatus,
+  evaluate: evaluateRun,
+  material: buildMaterial,
+  decide: decideNextKit(studyCopy, ({ currentSamples }) => ladderNextSamples(currentSamples)),
+  charge: ledgerCharge,
+});
 
 const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
 
@@ -545,6 +565,22 @@ it("holds a small-sample difference that only a normal threshold would call sign
     repeatedRun(baseline, "median_ms=5\nmedian_ms=7\nmedian_ms=9\n"),
   );
   assert.equal(cleared.evaluation.assessment, "supported");
+});
+
+it("differs from the shipped judge only in the variance-based sample option", () => {
+  const base = input("en", false);
+  const request = { ...base, facts: { ...base.facts, samples: 3 } };
+  const text = repeatedRun(
+    "median_ms=10\nmedian_ms=12\nmedian_ms=14\n",
+    "median_ms=9\nmedian_ms=11\nmedian_ms=13\n",
+  );
+  const here = JSON.parse(JSON.stringify(judgeWithPower(request, text, 1_700_000_000_000)));
+  const shipped = JSON.parse(runShipped(judgeProgram(), request, text).written);
+  assert.equal(here.decision.options[0].samplesOverride, 20);
+  assert.equal(shipped.decision.options[0].samplesOverride, 6);
+  here.decision.options.shift();
+  shipped.decision.options.shift();
+  assert.deepStrictEqual(here, shipped);
 });
 
 it("applies the same threshold to samples listed in one metrics file", () => {

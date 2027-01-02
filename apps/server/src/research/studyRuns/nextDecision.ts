@@ -1,5 +1,6 @@
 import type { ResearchQuestionV2Kind, ResearchQuestionV2Option } from "@ntpo/contracts";
-import type { RunEvaluation } from "./studyChecks.ts";
+import { MAX_SAMPLES, recommendNextSamples, type SampleGroup } from "./samplePower.ts";
+import type { MetricSampleStats, RunEvaluation } from "./studyChecks.ts";
 import { studyCopy, type StudyCopy, type StudyLocale } from "./studyCopy.ts";
 
 export interface NextDecisionInput {
@@ -23,7 +24,13 @@ export interface NextDecision {
   readonly reportNext: string;
 }
 
-export const decideNextKit = (copyOf: (locale: StudyLocale) => StudyCopy) => {
+const sampleGroup = (stats: MetricSampleStats | undefined): SampleGroup | undefined =>
+  stats && { mean: stats.value, stdDev: stats.stdDev, n: stats.samples.length };
+
+export const decideNextKit = (
+  copyOf: (locale: StudyLocale) => StudyCopy,
+  recommendSamples: typeof recommendNextSamples = recommendNextSamples,
+) => {
   const option = (
     fields: Omit<ResearchQuestionV2Option, "evidenceRef" | "commandOverride"> & {
       commandOverride?: string | null;
@@ -100,12 +107,13 @@ export const decideNextKit = (copyOf: (locale: StudyLocale) => StudyCopy) => {
     }
     const currentSamples = input.currentSamples ?? 1;
     const inconclusive =
-      comparable && input.evaluation.assessment === "inconclusive" && currentSamples < 20;
+      comparable && input.evaluation.assessment === "inconclusive" && currentSamples < MAX_SAMPLES;
     const contradicted = comparable && input.evaluation.assessment === "contradicted";
-    const nextSamples = Math.min(
-      20,
-      currentSamples <= 1 ? 3 : currentSamples === 2 ? 5 : currentSamples * 2,
-    );
+    const { nextSamples, estimatedConfidence } = recommendSamples({
+      currentSamples,
+      baseline: sampleGroup(input.evaluation.baselineStats),
+      condition: sampleGroup(input.evaluation.conditionStats),
+    });
     // More samples cost more CPU. Reusing the old reservation would stop the run before it compares.
     const projected =
       input.unit === "cpu_ms"
@@ -118,7 +126,10 @@ export const decideNextKit = (copyOf: (locale: StudyLocale) => StudyCopy) => {
         option({
           id: "o1",
           label: copy.increaseSamples(nextSamples).slice(0, 140),
-          rationale: copy.increaseSamplesWhy,
+          rationale:
+            estimatedConfidence === undefined
+              ? copy.increaseSamplesWhy
+              : copy.increaseSamplesPowerWhy(nextSamples, Math.round(estimatedConfidence * 100)),
           resourceImpact: copy.reserve(samplesAmount, input.unit),
           uncertainty: copy.increaseSamplesRisk,
           recommended: projected <= input.remaining,

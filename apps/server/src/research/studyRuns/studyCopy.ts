@@ -140,6 +140,8 @@ export const studyCopyTables = () => {
     increaseSamples: (n: number) => `신뢰도 높이기: 명령별 ${n}회로 늘려 재측정`,
     increaseSamplesWhy:
       "측정 차이가 표본 변동 안에 있어 결론을 보류했어요. 횟수를 늘려 신호와 잡음을 구분해 보세요.",
+    increaseSamplesPowerWhy: (n: number, percent: number) =>
+      `측정 차이가 표본 변동 안에 있어 결론을 보류했어요. 지금의 차이와 변동이 유지된다면 명령별 ${n}회 측정에서 차이를 확인할 확률은 약 ${percent}%예요.`,
     increaseSamplesRisk: "측정 횟수가 늘어나 예산과 시간이 더 듭니다.",
     wrapUpNegativeWhy:
       "가설에 반하는 결과가 나왔어요. 현재 보고서로 마무리하고 다음 가설로 분기할 수 있어요.",
@@ -303,6 +305,8 @@ export const studyCopyTables = () => {
     increaseSamples: (n) => `Higher confidence: re-run with ${n} samples per command`,
     increaseSamplesWhy:
       "The difference was within sample spread or tied. Increasing repetitions helps separate signal from noise.",
+    increaseSamplesPowerWhy: (n, percent) =>
+      `The difference was within sample spread. If the measured difference and spread hold, ${n} samples per command have an estimated ${percent}% chance of confirming it.`,
     increaseSamplesRisk: "More repetitions use more budget and take longer.",
     wrapUpNegativeWhy:
       "The run showed evidence against the hypothesis. Keep this finding and branch to a new hypothesis.",
