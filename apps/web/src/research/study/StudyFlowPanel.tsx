@@ -23,7 +23,7 @@ import type {
   ThreadId,
 } from "@ntpo/contracts";
 import { StudyFiles } from "./StudyFiles";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { DraftSaveFailure, SetupDraftStatus } from "./SetupDraftStatus";
 import { studyDraft, initialSetup } from "./setupDraft";
 import { studySelection, studyInfo, studyKey, storeSelection } from "./studyNavigation";
@@ -45,12 +45,13 @@ import {
   useResearchResource,
 } from "../context";
 import { useResearchLocale, useResearchText } from "../i18n";
-import { holdSharedTask, refreshResources } from "../resource";
+import { holdSharedTask } from "../resource";
 import { ResearchFailureNotice } from "../ui";
 import { QuestionV2Card } from "./QuestionV2Card";
 import { DecisionFlowGraph } from "./DecisionFlowGraph";
 import { ACTIVE_RUN } from "./decisionFlowModel";
 import { reviewPending, useReviewSettings } from "./reviewSettings";
+import { startStudyPolling, studyPollMode } from "./studyPolling";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { appendReadingQuestion } from "../board/revealChat";
 import { StudyRecord } from "./StudyRecord";
@@ -60,15 +61,6 @@ export function studyStateKey(projectId: ProjectId): string {
   return `study:${projectId}`;
 }
 
-const studySignature = (state: ResearchStudyState) =>
-  [
-    state.latestReportId ?? "",
-    state.coordinator.status,
-    ...state.runs.map((run) => run.runId + ":" + run.status),
-    ...state.questions.map((question) => question.id + ":" + question.status),
-  ].join("|");
-const LOCAL_POLL_MS = 1500;
-const REMOTE_POLL_MS = 5000;
 const studyTones = {
   awaiting_plan: "bg-warning/10 text-warning-foreground",
   paused: "bg-warning/10 text-warning-foreground",
@@ -176,48 +168,22 @@ export function StudyFlowPanel(props: {
   const pollStudyId =
     shouldPoll && !(props.inline && props.boardVisible) ? liveStudy.studyId : null;
   const activeRuns = state.value?.runs.filter((run) => ACTIVE_RUN.has(run.status)) ?? [];
-  const remote = activeRuns.some((run) => run.targetMode === "ssh");
-  // The server monitor already observes dispatched SSH runs and backs off on
-  // disconnect. Queued commands still need a coordinator tick for dispatch.
-  const waitsForReview =
-    reviewing && activeRuns.length === 0 && state.value?.coordinator.status !== "reconciling";
-  const observeOnly =
-    waitsForReview ||
-    (remote && activeRuns.every((run) => run.targetMode === "ssh" && run.status !== "queued"));
+  const { observeOnly, slow } = studyPollMode(state.value, reviewing);
   const setStudyState = state.set;
+  const shownState = useEffectEvent(() => state.value);
   useEffect(() => {
     if (pollStudyId === null) return;
-    return holdSharedTask(calls, `studyTick:${props.projectId}:${pollStudyId}`, () => {
-      let stopped = false;
-      let seen = "";
-      let pending = false;
-      const timer = window.setInterval(
-        () => {
-          if (pending) return;
-          pending = true;
-          const input = { projectId: props.projectId, studyId: pollStudyId };
-          void (observeOnly ? calls.studyStateGet(input) : calls.studyTick(input))
-            .then((res) => {
-              if (stopped || !res.ok) return;
-              setStudyState(res.value);
-              const signature = studySignature(res.value);
-              if (signature === seen) return;
-              seen = signature;
-              void refreshResources(calls, `reports:${props.projectId}`);
-              void refreshResources(calls, "review:");
-            })
-            .finally(() => {
-              pending = false;
-            });
-        },
-        remote || waitsForReview ? REMOTE_POLL_MS : LOCAL_POLL_MS,
-      );
-      return () => {
-        stopped = true;
-        window.clearInterval(timer);
-      };
-    });
-  }, [pollStudyId, calls, props.projectId, setStudyState, remote, observeOnly, waitsForReview]);
+    return holdSharedTask(calls, `studyTick:${props.projectId}:${pollStudyId}`, () =>
+      startStudyPolling(calls, {
+        projectId: props.projectId,
+        studyId: pollStudyId,
+        observeOnly,
+        slow,
+        shown: shownState(),
+        onState: setStudyState,
+      }),
+    );
+  }, [pollStudyId, calls, props.projectId, setStudyState, observeOnly, slow]);
 
   if (state.value === null) {
     if (props.compact || props.inline) return null;
