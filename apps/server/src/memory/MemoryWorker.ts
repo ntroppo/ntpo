@@ -138,6 +138,8 @@ const make = Effect.gen(function* () {
             sql`SELECT 1 FROM orchestration_events WHERE application_event_version=2 AND aggregate_kind='thread' AND stream_id=${meta.sourceThread.threadId} AND sequence>${meta.observedThroughSequence ?? meta.sourceWatermark.throughSequence} AND (event_type='thread.deleted' OR event_type='message.updated' OR (event_type='run.updated' AND json_extract(payload_json,'$.status') IN ('completed','failed','interrupted','cancelled','rolled_back'))) LIMIT 1`,
           );
           if (newer.length) return yield* new MemoryWorkerError({ code: "source_invalidated" });
+          if (meta.fromSequence === meta.sourceWatermark.throughSequence)
+            return { messages: [], watermark: meta.sourceWatermark };
           const excluded = yield* store.readSuppressions(
             M.MemorySpaceId.make(
               work.space.startsWith("_local:") ? Service.memoryStableUuid(work.space) : work.space,
@@ -228,49 +230,6 @@ const make = Effect.gen(function* () {
           ),
         ).pipe(Effect.map((project) => ({ ...promotions, project, replace })))
       : Effect.undefined;
-  const summaryEvidenceValid = Effect.fn("MemoryWorker.summaryEvidenceValid")(function* (
-    work: Store.MemoryWork,
-    payload: M.MemoryPayload,
-  ) {
-    if (work.metadata.kind !== "summary") return false;
-    const meta = work.metadata;
-    const records = yield* store.readSuppressions(
-      M.MemorySpaceId.make(
-        work.space.startsWith("_local:") ? Service.memoryStableUuid(work.space) : work.space,
-      ),
-      meta.memoryId,
-    );
-    // One pass over the source serves every evidence entry.
-    let scan: SourceScan.SourceScan | undefined;
-    for (const evidence of payload.evidence) {
-      if (evidence.origin === "model") continue;
-      if (
-        !evidence.sourceThread ||
-        !evidence.watermark ||
-        evidence.sourceThread.environmentId !== environmentId ||
-        evidence.sourceThread.threadId !== meta.sourceThread.threadId
-      )
-        return false;
-      const ids = [...new Set(evidence.messageIds)];
-      if (
-        records.some(
-          (r) =>
-            r.kind === "sourceExclusion" &&
-            r.exclusion.sourceThread.environmentId === environmentId &&
-            r.exclusion.sourceThread.threadId === meta.sourceThread.threadId &&
-            r.exclusion.messageIds.some((id) => ids.includes(id)),
-        )
-      )
-        return false;
-      scan ??= yield* query(SourceScan.scanWholeSource(sql, meta.sourceThread.threadId));
-      const through = evidence.watermark.throughSequence;
-      const eligible = SourceScan.eligibleSourceMessages(scan, { ids: new Set(ids) }).filter(
-        (message) => message.sequence <= through,
-      );
-      if (eligible.length !== ids.length) return false;
-    }
-    return payload.evidence.some((e) => e.origin !== "model" && e.messageIds.length > 0);
-  });
   const catchUp = Effect.fn("MemoryWorker.catchUp")(function* () {
     const now = yield* Clock.currentTimeMillis;
     const watermark = yield* store.readThreadHookWatermark();
@@ -347,69 +306,22 @@ const make = Effect.gen(function* () {
             // Continuations recover skipped summaries when memory is turned back on.
             if (modelSelection === null) continue;
             if (yield* query(SourceScan.isDelegatedChildThread(sql, row.stream_id))) continue;
-            const source = yield* query(
-              sql<{
-                event_id: string;
-                occurred_at: string;
-                sequence: number;
-              }>`SELECT event_id,occurred_at,sequence FROM orchestration_events WHERE application_event_version=2 AND aggregate_kind='thread' AND stream_id=${row.stream_id} AND event_type='message.updated' AND sequence<=${row.sequence} ORDER BY sequence LIMIT 1`,
-            );
-            if (!source[0]) continue;
-            const key = `${environmentId}:${row.stream_id}`;
-            const memoryId = M.MemoryId.make(Service.memoryStableUuid(`${key}:summary`));
-            const latest = yield* query(sql<{
-              watermark: number;
-              consolidated: number | null;
-              consolidated_at: number | null;
-            }>`SELECT max(CASE WHEN status='completed' THEN json_extract(metadata_json,'$.sourceWatermark.throughSequence') END) AS watermark,
-          max(CASE WHEN kind='consolidate' AND status='completed' THEN json_extract(metadata_json,'$.sourceWatermark.throughSequence') END) AS consolidated,
-          max(CASE WHEN kind='consolidate' AND status='completed' AND json_extract(metadata_json,'$.sourceWatermark.throughSequence')>=coalesce(json_extract(metadata_json,'$.observedThroughSequence'),0) THEN json_extract(metadata_json,'$.completedAt') END) AS consolidated_at FROM memory_outbox WHERE kind IN ('summary','consolidate') AND json_extract(metadata_json,'$.sourceThread.environmentId')=${environmentId} AND json_extract(metadata_json,'$.sourceThread.threadId')=${row.stream_id}`);
-            const mode =
-              now - (latest[0]?.consolidated_at ?? Date.parse(source[0].occurred_at)) >= 86400000
-                ? ("consolidate" as const)
-                : ("summary" as const);
-            // Extraction and consolidation consume independent source ranges.
-            const fromSequence =
-              mode === "consolidate" ? (latest[0]?.consolidated ?? 0) : (latest[0]?.watermark ?? 0);
-            const delta = yield* query(
-              sql`SELECT 1 FROM orchestration_events WHERE application_event_version=2 AND aggregate_kind='thread' AND stream_id=${row.stream_id} AND event_type='message.updated' AND sequence>${fromSequence} AND sequence<=${row.sequence} LIMIT 1`,
-            );
-            if (!delta.length) continue;
-            const workId = `${key}:${row.sequence}:v1:${mode}`;
-            const candidate: Store.MemoryWork = {
-              id: workId,
-              space: space ?? `_local:${environmentId}`,
-              memoryId,
-              kind: mode,
-              status: "pending",
-              payloadRef: null,
-              attempt: 0,
-              nextAttemptAt: 0,
-              claimedBy: null,
-              claimedUntil: null,
-              metadata: {
-                kind: "summary",
-                sourceThread: thread,
-                fromSequence,
-                observedThroughSequence: row.sequence,
-                sourceWatermark: {
-                  fromEventId: M.EventId.make(source[0].event_id),
-                  toEventId: M.EventId.make(row.event_id),
-                  throughSequence: row.sequence,
-                },
-                memoryId,
-                operationId: M.MemoryOperationId.make(
-                  Service.memoryStableUuid(`${workId}:operation`),
-                ),
-                revisionId: M.MemoryRevisionId.make(Service.memoryStableUuid(`${workId}:revision`)),
+            const candidate = yield* query(
+              Policy.planSummaryWork(sql, {
+                thread,
+                space: space ?? `_local:${environmentId}`,
                 modelSelection,
-              },
-            };
+                now,
+                row,
+              }),
+            );
+            if (!candidate) continue;
+            const { id: workId, metadata } = candidate;
             const scheduledOnly = yield* query(
               Policy.isScheduledOnlySource(sql, {
                 threadId: row.stream_id,
                 userMessageId: run.userMessageId,
-                afterSequence: fromSequence,
+                afterSequence: metadata.fromSequence,
                 throughSequence: row.sequence,
               }),
             );
@@ -423,15 +335,10 @@ const make = Effect.gen(function* () {
                         : Effect.succeed({
                             messages: [],
                             // Persist a work item so execute owns failure reporting and retry policy.
-                            watermark: {
-                              fromEventId: M.EventId.make(source[0]!.event_id),
-                              toEventId: M.EventId.make(row.event_id),
-                              throughSequence: row.sequence,
-                            },
+                            watermark: metadata.sourceWatermark,
                           }),
                   }),
                 );
-            if (candidate.metadata.kind !== "summary") continue;
             if (!chunk) {
               // An invalidated or scheduled run never becomes eligible; settle it or scans reread it.
               if (continuationSequences.has(row.sequence))
@@ -449,12 +356,7 @@ const make = Effect.gen(function* () {
               metadata: {
                 ...candidate.metadata,
                 sourceWatermark: chunk.watermark,
-                operationId: M.MemoryOperationId.make(
-                  Service.memoryStableUuid(`${chunkId}:operation`),
-                ),
-                revisionId: M.MemoryRevisionId.make(
-                  Service.memoryStableUuid(`${chunkId}:revision`),
-                ),
+                ...Policy.summaryIds(chunkId),
               },
             });
           }
@@ -543,7 +445,7 @@ const make = Effect.gen(function* () {
       const meta = work.metadata;
       const checkPolicy = yield* query(ConversationMemory.admitConversationSummary(sql));
       const summarize = ConversationMemory.admittedSummary(generation, query(checkPolicy));
-      let source = yield* readSource(work);
+      const initialSource = yield* readSource(work);
       const existingReceipt = work.space.startsWith("_local:")
         ? undefined
         : yield* store.receipt(M.MemorySpaceId.make(work.space), meta.operationId);
@@ -585,12 +487,29 @@ const make = Effect.gen(function* () {
         );
       if (previousSummary && scanMemoryValue(previousSummary).kind !== "allowed")
         return yield* new MemoryWorkerError({ code: "secret_detected" });
-      let sourceWork = work;
-      if (previousSummary && !(yield* summaryEvidenceValid(work, previousSummary))) {
+      const evidenceValid = (payload: M.MemoryPayload) =>
+        store
+          .readSuppressions(dependencySpace, meta.memoryId)
+          .pipe(
+            Effect.flatMap((records) =>
+              query(Policy.summaryEvidenceValid(sql, meta.sourceThread, records, payload)),
+            ),
+          );
+      let fromSequence = meta.fromSequence ?? 0;
+      if (previousSummary && !(yield* evidenceValid(previousSummary))) {
         previousSummary = undefined;
-        sourceWork = { ...work, metadata: { ...meta, fromSequence: 0 } };
-        source = yield* readSource(sourceWork);
+        fromSequence = 0;
+      } else if (work.kind === "consolidate" && fromSequence > 0) {
+        const target = { thread: meta.sourceThread, space: work.space, memoryId: work.memoryId };
+        fromSequence = yield* query(
+          Policy.recheckSummaryRange(sql, target, fromSequence, previousSummary),
+        );
       }
+      const sourceWork =
+        fromSequence === (meta.fromSequence ?? 0)
+          ? work
+          : { ...work, metadata: { ...meta, fromSequence } };
+      const source = sourceWork === work ? initialSource : yield* readSource(sourceWork);
       const readDependencies = Effect.gen(function* () {
         const lineage = yield* store.readThreadLineage(meta.sourceThread, dependencySpace);
         if (lineage.state !== "tracked")
@@ -612,7 +531,7 @@ const make = Effect.gen(function* () {
       const recheckSource = Effect.gen(function* () {
         yield* query(checkPolicy);
         yield* requireVerifiedPrevious;
-        yield* readSource(work);
+        yield* readSource(sourceWork);
         const latest = yield* readDependencies;
         if (
           latest.length !== dependencies.length ||
@@ -623,14 +542,14 @@ const make = Effect.gen(function* () {
           yield* Service.validateSummaryDependencies(dependencySpace, previousSummary).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
           );
-        if (previousSummary && !(yield* summaryEvidenceValid(work, previousSummary)))
+        if (previousSummary && !(yield* evidenceValid(previousSummary)))
           return yield* new MemoryWorkerError({ code: "source_invalidated" });
       });
       const generated = yield* Effect.scoped(
         Effect.gen(function* () {
           const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "memory-generation-" });
           const holdKey = yield* hold.keyFor(meta.modelSelection);
-          return yield* generateSummaryChunks({
+          const options = {
             first: source,
             throughSequence: meta.sourceWatermark.throughSequence,
             previousSummary,
@@ -653,7 +572,7 @@ const make = Effect.gen(function* () {
               ),
             readFrom: (fromSequence) =>
               readSource({ ...work, metadata: { ...meta, fromSequence } }),
-            renewClaim: renewClaim.pipe(Effect.andThen(query(checkPolicy))),
+            renewClaim: query(renewClaim.pipe(Effect.andThen(checkPolicy))),
             generate: (input) =>
               hold
                 .guard(holdKey, redacted(summarize(input)))
@@ -669,7 +588,27 @@ const make = Effect.gen(function* () {
               execution.providerInstanceId === meta.modelSelection.instanceId &&
               encodeSelection(execution.requestedModelSelection) ===
                 encodeSelection(meta.modelSelection),
-          });
+          } satisfies Parameters<typeof generateSummaryChunks<MemoryWorkerError, never>>[0];
+          if (
+            work.kind !== "consolidate" ||
+            !options.promote ||
+            !previousSummary ||
+            fromSequence !== options.throughSequence
+          )
+            return yield* generateSummaryChunks(options);
+          // A hub can promote from the standing summary without sending any old messages.
+          const input = yield* options.buildInput(source, previousSummary, true);
+          yield* options.renewClaim;
+          const { result, execution, promotions } = yield* options.generate(input);
+          if (!options.sameExecution(execution))
+            return yield* new MemoryWorkerError({ code: "identity_mismatch" });
+          return {
+            summary: result ? { input, output: { result, execution } } : undefined,
+            promotions:
+              promotions && scanMemoryValue(promotions).kind === "allowed"
+                ? { input, candidates: promotions, execution }
+                : undefined,
+          };
         }),
       );
       const summary = generated.summary;
@@ -754,53 +693,52 @@ const make = Effect.gen(function* () {
           ),
         });
     });
-    yield* run
-      .pipe(
-        Effect.catch((error) =>
-          Effect.gen(function* () {
-            const code = safeCode(error);
-            if (
-              code === "source_invalidated" ||
-              code === "forgotten" ||
-              code === "revision_changed"
-            ) {
-              yield* store.transact(
-                Effect.gen(function* () {
-                  const current = yield* store.readWork(work.id);
-                  if (
-                    current?.status === "running" &&
-                    current.claimedBy === work.claimedBy &&
-                    current.attempt === work.attempt
-                  )
-                    yield* store.finishWork(work.id, "cancelled");
-                }),
-              );
-              return;
-            }
-            const now = yield* Clock.currentTimeMillis;
-            // Another call opened the hold after this row was claimed: put it back untouched.
-            if (isWorkerError(error) && isHeld(error.cause)) {
-              yield* store.retryWork(owned, now);
-              return;
-            }
-            if (work.metadata.kind === "summary") {
-              const heldNow = yield* hold.isHeld(yield* hold.keyFor(work.metadata.modelSelection));
-              const recorded = yield* store.failGenerationAttempt({
-                work: owned,
-                environmentId,
-                failureCode: code,
-                now,
-                retryAt: Policy.summaryRetryAt(code, work.attempt, now, heldNow),
-              });
-              // A lapsed claim cannot record a report, but while no one reclaimed the row it
-              // still gets a backoff instead of being picked up again immediately.
-              if (!recorded)
-                yield* store.retryWork(owned, now + Policy.memoryRetryDelay(work.attempt));
-            } else yield* store.retryWork(owned, now + Policy.memoryRetryDelay(work.attempt));
-          }),
-        ),
-      )
-      .pipe(Effect.mapError(workerError));
+    yield* run.pipe(
+      Effect.catch((error) =>
+        Effect.gen(function* () {
+          const code = safeCode(error);
+          if (
+            code === "source_invalidated" ||
+            code === "forgotten" ||
+            code === "revision_changed"
+          ) {
+            yield* store.transact(
+              Effect.gen(function* () {
+                const current = yield* store.readWork(work.id);
+                if (
+                  current?.status === "running" &&
+                  current.claimedBy === work.claimedBy &&
+                  current.attempt === work.attempt
+                )
+                  yield* store.finishWork(work.id, "cancelled");
+              }),
+            );
+            return;
+          }
+          const now = yield* Clock.currentTimeMillis;
+          // Another call opened the hold after this row was claimed: put it back untouched.
+          if (isWorkerError(error) && isHeld(error.cause)) {
+            yield* store.retryWork(owned, now);
+            return;
+          }
+          if (work.metadata.kind === "summary") {
+            const heldNow = yield* hold.isHeld(yield* hold.keyFor(work.metadata.modelSelection));
+            const recorded = yield* store.failGenerationAttempt({
+              work: owned,
+              environmentId,
+              failureCode: code,
+              now,
+              retryAt: Policy.summaryRetryAt(code, work.attempt, now, heldNow),
+            });
+            // A lapsed claim cannot record a report, but while no one reclaimed the row it
+            // still gets a backoff instead of being picked up again immediately.
+            if (!recorded)
+              yield* store.retryWork(owned, now + Policy.memoryRetryDelay(work.attempt));
+          } else yield* store.retryWork(owned, now + Policy.memoryRetryDelay(work.attempt));
+        }),
+      ),
+      Effect.mapError(workerError),
+    );
   });
   const deferred = Effect.fn("MemoryWorker.deferred")(function* () {
     const now = yield* Clock.currentTimeMillis;
