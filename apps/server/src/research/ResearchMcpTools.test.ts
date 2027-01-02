@@ -15,6 +15,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 import * as Schema from "effect/Schema";
 import { McpSchema, McpServer } from "effect/ai";
 import * as Server from "../mcp/McpHttpServer.ts";
@@ -32,10 +33,11 @@ import { ThreadManagementService } from "../orchestration-v2/ThreadManagementSer
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as Results from "../threadResults/ThreadResultService.ts";
 import * as Research from "./ResearchService.ts";
-import { AgentStudyGetResult } from "./ResearchStudyAgentApi.ts";
+import { AgentStudyGetResult, AgentStudyUnchangedResult } from "./ResearchStudyAgentApi.ts";
 import { getWorkspaceState } from "./ResearchWorkspaceState.ts";
 
 const decodeStudy = Schema.decodeUnknownEffect(AgentStudyGetResult);
+const decodeUnchanged = Schema.decodeUnknownEffect(AgentStudyUnchangedResult);
 const decodeReport = Schema.decodeUnknownEffect(ResearchReportVersion);
 const decodeProposal = Schema.decodeUnknownEffect(ResearchAgentProposal);
 const threadId = ThreadId.make("research-test");
@@ -625,6 +627,72 @@ it.effect(
         failure: { _tag: "InvalidParams" },
       });
     }).pipe(Effect.provide(registered)),
+);
+
+it.effect("answers a matching study revision without the brief until the study changes", () =>
+  Effect.gen(function* () {
+    const sql = yield* seedStudy;
+    const studyId = "study_mcp_1";
+    const read = (input: Record<string, unknown> = {}) =>
+      call("study_get", input).pipe(
+        Effect.flatMap((result) => decodeStudy(result.structuredContent)),
+      );
+    yield* call("study_propose_plan", validArgs("study_propose_plan"));
+    let current = (yield* read()).revision;
+    expect(current).toMatch(/^[0-9a-f]{16}$/);
+    expect((yield* read({ studyId })).revision).toBe(current);
+
+    const insertRun = sql`INSERT INTO research_study_runs(
+      run_id,study_id,project_id,authority_id,question_id,job_id,attempt_id,dispatch_id,operation_key,
+      target_id,target_mode,policy,placement_reason,condition_label,command,status,execution,started_at)
+      SELECT 'run-1',study_id,project_id,authority_id,question_id,'job','attempt','dispatch','op',
+      'local-machine','local','fast-result','Local','batch','echo','running','running',1000
+      FROM research_questions_v2`;
+    const changes: ReadonlyArray<readonly [string, Effect.Effect<unknown, SqlError>]> = [
+      ["run started", insertRun],
+      ["run output", sql`UPDATE research_study_runs SET stdout_tail='step 1'`],
+      ["run progress", sql`UPDATE research_study_runs SET live_progress_json='{}'`],
+      [
+        "run finished",
+        sql`UPDATE research_study_runs SET status='completed', condition_value=12, finished_at=2000`,
+      ],
+      ["question status", sql`UPDATE research_questions_v2 SET status='confirmed'`],
+      [
+        "journal entry",
+        sql`INSERT INTO research_study_entries VALUES (${studyId},'e1','{"entryId":"e1","createdAt":1000,"kind":"note","text":"Seen"}',1000)`,
+      ],
+      ["study without a new timestamp", sql`UPDATE research_studies SET auto_review=1-auto_review`],
+      ["budget", sql`UPDATE research_job_accounts SET capacity=4000`],
+    ];
+    const seen = new Set([current]);
+    for (const [change, apply] of changes) {
+      yield* apply;
+      const changed = yield* read({ ifRevision: current });
+      expect(seen, change).not.toContain(changed.revision);
+      expect(changed.study?.studyId, change).toBe(studyId);
+      current = changed.revision;
+      seen.add(current);
+      const unchanged = yield* call("study_get", { ifRevision: current });
+      expect(unchanged.isError, change).toBe(false);
+      expect(unchanged.structuredContent, change).toEqual({
+        unchanged: true,
+        revision: current,
+        studyId,
+      });
+      yield* decodeUnchanged(unchanged.structuredContent);
+      expect(Buffer.byteLength(JSON.stringify(unchanged.structuredContent))).toBeLessThan(120);
+    }
+
+    const full = yield* read({ include: ["full"], ifRevision: current });
+    expect(full.runs).toMatchObject([{ runId: "run-1", jobId: "job" }]);
+    expect(
+      (yield* call("study_get", { include: ["full"], ifRevision: full.revision }))
+        .structuredContent,
+    ).toMatchObject({ unchanged: true });
+    expect((yield* read({ include: ["runs", "journal"] })).revision).toBe(
+      (yield* read({ include: ["journal", "runs", "runs"] })).revision,
+    );
+  }).pipe(Effect.provide(registered)),
 );
 
 it.effect("reads inclusive lines and publishes only against the latest owned report hash", () =>

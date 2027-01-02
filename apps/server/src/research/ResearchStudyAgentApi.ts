@@ -18,7 +18,7 @@ import {
   type RunId,
 } from "@ntpo/contracts";
 import { randomUuidV4 } from "@ntpo/shared/randomUuid";
-import { canonicalJson } from "@ntpo/shared/researchDirectionContext";
+import { canonicalJson, sha256Hex } from "@ntpo/shared/researchDirectionContext";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -62,6 +62,7 @@ export const AgentStudyGetInput = Schema.Struct({
       ),
     ),
   ),
+  ifRevision: Schema.optionalKey(bounded(64)),
 });
 
 const runFields = ResearchStudyRun.fields;
@@ -84,7 +85,9 @@ const runSummary = Schema.Struct({
 });
 const targetKeys = ["targetId", "label", "mode", "allowed"] as const;
 const state = ResearchStudyState.fields;
+const StudyRevision = Schema.String.check(Schema.isPattern(/^[0-9a-f]{16}$/));
 export const AgentStudyGetResult = Schema.Struct({
+  revision: StudyRevision,
   study: state.study,
   account: state.account,
   coordinator: state.coordinator,
@@ -100,7 +103,16 @@ export const AgentStudyGetResult = Schema.Struct({
   latestReportId: state.latestReportId,
   questionV2Supported: state.questionV2Supported,
 });
+export const AgentStudyUnchangedResult = Schema.Struct({
+  unchanged: Schema.Literal(true),
+  revision: StudyRevision,
+  studyId: Schema.NullOr(StudyKey),
+});
 const decodeBrief = Schema.decodeUnknownEffect(AgentStudyGetResult);
+const unchangedStudy = (
+  revision: string,
+  studyId: typeof StudyKey.Type | null,
+): typeof AgentStudyUnchangedResult.Type => ({ unchanged: true, revision, studyId });
 
 export const AgentStudyProposeOption = Schema.Struct({
   id: ResearchOptionId,
@@ -211,6 +223,65 @@ const agentCurrentStudy = Effect.fn("ResearchStudyAgent.current")(function* (
   return study ?? null;
 });
 
+type RevisionRow = Record<string, string | number | null>;
+
+// The requested view is part of the token, so a compact read never hides an expanded one.
+const revisionOf = (
+  input: typeof AgentStudyGetInput.Type,
+  state: Parameters<typeof canonicalJson>[0],
+) =>
+  sha256Hex(
+    canonicalJson({
+      include: input.include?.includes("full") ? ["full"] : [...new Set(input.include)].sort(),
+      since: input.since === undefined ? null : Date.parse(input.since),
+      state,
+    }),
+  ).slice(0, 16);
+
+const studyRevision = Effect.fn("ResearchStudyAgent.revision")(function* (
+  studyRow: StudyRow,
+  balance: RevisionRow,
+  input: typeof AgentStudyGetInput.Type,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const studyId = studyRow.study_id;
+  // Progress and output change without a timestamp until the run finishes.
+  const runs = yield* sql<RevisionRow>`
+    SELECT run_id, status, execution, exit_code, baseline_value, condition_value, follow_up_value,
+      unit, reserved, spent, transport_note, workspace_dir, started_at, finished_at,
+      CASE WHEN finished_at IS NULL THEN live_progress_json END AS progress,
+      CASE WHEN finished_at IS NULL THEN stdout_tail END AS stdout,
+      CASE WHEN finished_at IS NULL THEN stderr_tail END AS stderr
+    FROM research_study_runs WHERE study_id=${studyId} ORDER BY run_id
+  `;
+  const questions = yield* sql<RevisionRow>`
+    SELECT question_id, status, updated_at FROM research_questions_v2
+    WHERE study_id=${studyId} ORDER BY question_id
+  `;
+  const journal = yield* sql<RevisionRow>`
+    SELECT entry_id, (SELECT count(*) FROM research_study_entries WHERE study_id=${studyId}) AS total
+    FROM research_study_entries WHERE study_id=${studyId} ORDER BY rowid DESC LIMIT 1
+  `;
+  const targets = yield* sql<RevisionRow>`
+    SELECT target_id, label, mode, enrollment_generation, enrollment_digest, config_json
+    FROM research_study_targets WHERE project_id=${studyRow.project_id}
+      AND target_id IN (SELECT value FROM json_each(${studyRow.allowed_targets_json}))
+    ORDER BY target_id
+  `;
+  const report = yield* sql<RevisionRow>`
+    SELECT max(version) AS version FROM research_report_versions WHERE report_id=${studyRow.report_id}
+  `;
+  return revisionOf(input, {
+    study: { ...studyRow },
+    balance,
+    runs,
+    questions,
+    journal,
+    targets,
+    report,
+  });
+});
+
 export const agentStudyGet = Effect.fn("ResearchStudyAgent.get")(function* (
   owner: AgentOwner,
   input: typeof AgentStudyGetInput.Type = {},
@@ -218,7 +289,10 @@ export const agentStudyGet = Effect.fn("ResearchStudyAgent.get")(function* (
   const sql = yield* SqlClient.SqlClient;
   const studyRow = yield* agentCurrentStudy(owner, input.studyId);
   if (!studyRow) {
+    const revision = revisionOf(input, null);
+    if (input.ifRevision === revision) return unchangedStudy(revision, null);
     return yield* decodeBrief({
+      revision,
       study: null,
       account: null,
       coordinator: {
@@ -234,6 +308,16 @@ export const agentStudyGet = Effect.fn("ResearchStudyAgent.get")(function* (
       questionV2Supported: true,
     });
   }
+  const scope = yield* decodeLedgerScope({
+    projectId: studyRow.project_id,
+    authorityId: studyRow.authority_id,
+  });
+  const ledger = yield* openTrustedJobLedger(scope);
+  const balance = yield* ledger.balance();
+  // Read before the brief: a write in between makes the next poll miss instead of hiding it.
+  const revision = yield* studyRevision(studyRow, balance, input);
+  if (input.ifRevision === revision)
+    return unchangedStudy(revision, StudyKey.make(studyRow.study_id));
   const expand = (section: typeof studySection.Type) =>
     input.include?.includes("full") || input.include?.includes(section);
   const since = input.since === undefined ? undefined : Date.parse(input.since);
@@ -245,12 +329,6 @@ export const agentStudyGet = Effect.fn("ResearchStudyAgent.get")(function* (
     ${createdSince}
     ORDER BY created_at ASC, target_id ASC
   `;
-  const scope = yield* decodeLedgerScope({
-    projectId: studyRow.project_id,
-    authorityId: studyRow.authority_id,
-  });
-  const ledger = yield* openTrustedJobLedger(scope);
-  const balance = yield* ledger.balance();
   const account = yield* decodeAccount({
     authorityId: scope.authorityId,
     unit: balance.unit,
@@ -292,6 +370,7 @@ export const agentStudyGet = Effect.fn("ResearchStudyAgent.get")(function* (
   const targets = yield* Effect.forEach(targetRows, toTargetSpec);
   const questions = yield* Effect.forEach(questionRows, toQuestionModel);
   return yield* decodeBrief({
+    revision,
     study,
     account,
     coordinator: {

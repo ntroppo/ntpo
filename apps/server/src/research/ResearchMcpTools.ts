@@ -36,6 +36,7 @@ import {
   AgentStudyProposePlanInput,
   AgentStudyRecordMetricsInput,
   AgentStudyRecordMetricsResult,
+  AgentStudyUnchangedResult,
   agentStudyDraftSetup,
   agentStudyGet,
   agentStudyJournalAdd,
@@ -97,9 +98,9 @@ export const ResearchToolkit = Toolkit.make(
   Tool.make("ntpo_research_study_get", {
     ...shared,
     description:
-      "Read a study brief. Use include to expand sections or full for all details. Filter history since an inclusive ISO timestamp.",
+      "Read a study brief. Use include to expand sections or full for all details. Filter history since an inclusive ISO timestamp. To poll, repeat the same query with the last revision as ifRevision; an unchanged study returns only { unchanged, revision, studyId }.",
     parameters: AgentStudyGetInput,
-    success: AgentStudyGetResult,
+    success: Schema.Union([AgentStudyGetResult, AgentStudyUnchangedResult]),
   }),
   Tool.make("ntpo_research_study_propose_plan", {
     ...shared,
