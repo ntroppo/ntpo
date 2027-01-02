@@ -2,6 +2,7 @@ import type { OrchestrationV2ThreadProjection } from "@ntpo/contracts";
 import { COMPACTION_SUGGESTION_MIN_TOKENS } from "@ntpo/shared/claudeCompaction";
 import { derivePendingBackgroundWork } from "@ntpo/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
+import { isBlockingRun } from "./ntpo/OrchestratorRunState.ts";
 
 // Claude Code's idleCompaction defaults to 200K and won't go below 100K. Below
 // that a cold re-read is cheap, so compacting mostly loses context for little
@@ -60,11 +61,24 @@ export function idleCompactionWindow(
   if (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs)
     return null;
   if (thread.lineage.relationshipToParent === "subagent") return null;
+  if (runs.some((run) => run.status === "queued" || isBlockingRun(run))) return null;
   const latestRun = latestIdleCompactionRun(runs);
   if (latestRun?.status !== "completed" || latestRun.completedAt === null) return null;
   const message = messages.find((candidate) => candidate.id === latestRun.userMessageId);
   // Never compact a compaction, so one idle spell compacts at most once.
-  if (message === undefined || message.text.trim().toLowerCase() === "/compact") return null;
+  if (
+    message === undefined ||
+    message.idleCompaction !== undefined ||
+    /^\/compact(?:\s|$)/iu.test(message.text.trim()) ||
+    turnItems.some(
+      (item) =>
+        item.runId === latestRun.id &&
+        item.type === "compaction" &&
+        item.status === "completed" &&
+        (item.providerThreadId === null || item.providerThreadId === thread.activeProviderThreadId),
+    )
+  )
+    return null;
   if (
     runtimeRequests.some((request) => request.status === "pending") ||
     // A pending merge-back belongs to the user's next message.
@@ -93,20 +107,38 @@ export function idleCompactionWindow(
   // The thread's current selection receives the /compact, so it must still be this Claude session.
   if (
     providerThread?.driver !== "claudeAgent" ||
+    providerThread.status !== "idle" ||
     providerThread.id !== latestRun.providerThreadId ||
     providerThread.providerInstanceId !== thread.providerInstanceId ||
     latestRun.providerInstanceId !== thread.providerInstanceId
   )
     return null;
-  const usages = providerTurns
-    .filter((turn) => turn.providerThreadId === providerThread.id && turn.tokenUsage !== undefined)
-    .map((turn) => turn.tokenUsage!)
-    .toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
-  if ((usages[0]?.usedTokens ?? 0) < MIN_CONTEXT_TOKENS) return null;
-  // A request served fully from cache creates no cache entry and reports no
-  // TTL, but it still refreshes the cache. Treat it as unknown and skip.
-  const expiresAt = usages[0]?.promptCacheExpiresAt;
-  const endMs = expiresAt === undefined ? Number.NaN : Date.parse(expiresAt);
-  if (!Number.isFinite(endMs) || nowMs >= endMs) return null;
+  const usage = providerTurns
+    .flatMap((turn) =>
+      turn.providerThreadId === providerThread.id && turn.tokenUsage !== undefined
+        ? [turn.tokenUsage]
+        : [],
+    )
+    .toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))[0];
+  if (usage?.promptCacheExpiresAt === undefined) return null;
+  // Output tokens were not in the cached prompt. Older reports only carry the total.
+  const inputTokens = usage.inputTokens ?? usage.usedTokens - (usage.outputTokens ?? 0);
+  if (
+    !Number.isSafeInteger(usage.usedTokens) ||
+    !Number.isSafeInteger(inputTokens) ||
+    inputTokens < MIN_CONTEXT_TOKENS ||
+    inputTokens > usage.usedTokens
+  )
+    return null;
+  const updatedMs = Date.parse(usage.updatedAt);
+  const endMs = Date.parse(usage.promptCacheExpiresAt);
+  if (
+    !Number.isFinite(updatedMs) ||
+    updatedMs < DateTime.toEpochMillis(latestRun.startedAt ?? latestRun.requestedAt) ||
+    !Number.isFinite(endMs) ||
+    endMs <= updatedMs ||
+    nowMs >= endMs
+  )
+    return null;
   return { runId: latestRun.id, startMs: endMs - LEAD_MS, endMs };
 }

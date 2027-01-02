@@ -188,6 +188,25 @@ describe("idleCompactionWindow", () => {
     expect(idleCompactionWindow(archived, NOW_MS)).toBeNull();
   });
 
+  it("requires a valid cache sample from the latest run with enough input worth re-reading", () => {
+    const data = records({ cacheExpiresInMs: 5 * MINUTE_MS });
+    const turn = data.providerTurns[0]!;
+    for (const sample of [
+      { inputTokens: 190_000, outputTokens: 60_000 },
+      { outputTokens: 60_000 },
+      { usedTokens: Number.NaN },
+      { updatedAt: "unknown" },
+      { updatedAt: DateTime.formatIso(at(-2 * MINUTE_MS)) },
+      { promptCacheExpiresAt: "unknown" },
+    ]) {
+      data.providerTurns = [{ ...turn, tokenUsage: { ...turn.tokenUsage!, ...sample } }];
+      expect(idleCompactionWindow(data, NOW_MS)).toBeNull();
+    }
+    data.providerTurns = [turn];
+    expect(idleCompactionWindow(data, NOW_MS + 5 * MINUTE_MS)).toBeNull();
+    expect(idleCompactionWindow(data, NOW_MS)?.runId).toBe(runId);
+  });
+
   it("still compacts while a delegated child thread runs on its own", () => {
     const delegating = records({ cacheExpiresInMs: 60 * MINUTE_MS });
     delegating.turnItems = [
@@ -261,6 +280,7 @@ it.effect("held: no idle compaction dispatch; release: the next completed run co
               Queue.offer(dispatched, command).pipe(Effect.as({ sequence: 1, storedEvents: [] })),
           }),
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            listMcpThreadPage: () => Effect.succeed({ threads: [], total: 0 }),
             getThread: () => Effect.succeed(current.thread) as never,
             getThreadRecords: () => Effect.succeed(current) as never,
           }),
@@ -271,6 +291,242 @@ it.effect("held: no idle compaction dispatch; release: the next completed run co
     );
   }),
 );
+
+const startWithStoredRun = Effect.fn("IdleCompactionTest.startWithStoredRun")(function* (
+  data: IdleCompactionRecords,
+) {
+  yield* TestClock.setTime(NOW_MS);
+  const store = yield* ProjectionStore.ProjectionStoreV2;
+  const event = { threadId, occurredAt: at(), runId };
+  yield* store.apply({
+    id: EventId.make("thread"),
+    threadId,
+    occurredAt: at(),
+    type: "thread.created",
+    payload: data.thread,
+  });
+  yield* store.apply({
+    ...event,
+    id: EventId.make("run"),
+    type: "run.created",
+    payload: data.runs[0]!,
+  });
+  yield* store.apply({
+    ...event,
+    id: EventId.make("message"),
+    type: "message.updated",
+    payload: data.messages[0]!,
+  });
+  yield* store.apply({
+    ...event,
+    id: EventId.make("session"),
+    type: "provider-thread.updated",
+    payload: data.providerThreads[0]!,
+  });
+  yield* store.apply({
+    ...event,
+    id: EventId.make("usage"),
+    type: "provider-turn.updated",
+    payload: data.providerTurns[0]!,
+  });
+  for (const item of data.turnItems) {
+    yield* store.apply({
+      ...event,
+      id: EventId.make(item.id),
+      type: "turn-item.updated",
+      payload: item,
+    });
+  }
+  const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+  const dispatched: OrchestrationV2ServerCommand[] = [];
+  const service = yield* IdleCompactionService.make.pipe(
+    Effect.provide(
+      Layer.merge(
+        ServerSettings.layerTest({ idleCompaction: "beforeCacheExpires" }),
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          streamDomainEvents: Stream.fromQueue(events),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(command);
+              return { sequence: 1, storedEvents: [] };
+            }),
+        }),
+      ),
+    ),
+  );
+  yield* service.start();
+  yield* TestClock.adjust(0);
+  return { store, events, dispatched };
+});
+
+describe("IdleCompactionService recovery", () => {
+  it.effect(
+    "recovers a pending timer without another completion event and fires only in the warm window",
+    () =>
+      Effect.gen(function* () {
+        const { dispatched } = yield* startWithStoredRun(
+          records({ cacheExpiresInMs: 5 * MINUTE_MS }),
+        );
+        yield* TestClock.adjust(3 * MINUTE_MS - 1);
+        expect(dispatched).toEqual([]);
+        yield* TestClock.adjust(1);
+        expect(dispatched).toMatchObject([
+          {
+            type: "message.dispatch",
+            text: "/compact",
+            threadId,
+            commandId: "server:idle-compact:idle-thread:run-1",
+          },
+        ]);
+      }).pipe(Effect.provide(ProjectionStore.layerMemory), Effect.scoped),
+  );
+
+  it.effect("compacts immediately when startup falls inside the warm lead time", () =>
+    Effect.gen(function* () {
+      const { dispatched } = yield* startWithStoredRun(
+        records({ cacheExpiresInMs: MINUTE_MS, usedTokens: 200_000 }),
+      );
+      expect(dispatched).toMatchObject([{ type: "message.dispatch", text: "/compact", threadId }]);
+    }).pipe(Effect.provide(ProjectionStore.layerMemory), Effect.scoped),
+  );
+
+  it.effect.each(["expired", "running", "rolled_back", "codex", "compacted"] as const)(
+    "skips a stored %s thread",
+    (scenario) =>
+      Effect.gen(function* () {
+        const data = records({ cacheExpiresInMs: scenario === "expired" ? 0 : MINUTE_MS });
+        if (scenario === "running" || scenario === "rolled_back") {
+          data.runs = [{ ...data.runs[0]!, status: scenario }];
+        }
+        if (scenario === "codex") {
+          data.providerThreads = [
+            { ...data.providerThreads[0]!, driver: ProviderDriverKind.make("codex") },
+          ];
+        }
+        if (scenario === "compacted") {
+          data.messages = [{ ...data.messages[0]!, text: "/compact" }];
+        }
+        const { dispatched } = yield* startWithStoredRun(data);
+        yield* TestClock.adjust(5 * MINUTE_MS);
+        expect(dispatched).toEqual([]);
+      }).pipe(Effect.provide(ProjectionStore.layerMemory), Effect.scoped),
+  );
+
+  it.effect("skips a run Claude already compacted during the turn", () =>
+    Effect.gen(function* () {
+      const data = records({ cacheExpiresInMs: MINUTE_MS });
+      data.turnItems = [
+        {
+          id: TurnItemId.make("compacted"),
+          type: "compaction",
+          threadId,
+          runId,
+          nodeId: data.runs[0]!.rootNodeId,
+          providerThreadId,
+          providerTurnId: data.providerTurns[0]!.id,
+          nativeItemRef: null,
+          parentItemId: null,
+          driver: ProviderDriverKind.make("claudeAgent"),
+          ordinal: 1,
+          status: "completed",
+          title: "Context compacted",
+          startedAt: at(-MINUTE_MS),
+          completedAt: at(),
+          updatedAt: at(),
+        },
+      ];
+      const { dispatched } = yield* startWithStoredRun(data);
+      expect(dispatched).toEqual([]);
+    }).pipe(Effect.provide(ProjectionStore.layerMemory), Effect.scoped),
+  );
+
+  it.effect("a new completion takes over the recovered timer with its own earlier deadline", () =>
+    Effect.gen(function* () {
+      const data = records({ cacheExpiresInMs: 60 * MINUTE_MS });
+      const { store, events, dispatched } = yield* startWithStoredRun(data);
+      yield* TestClock.adjust(1);
+      const next = {
+        ...data.runs[0]!,
+        completedAt: at(1),
+        id: RunId.make("run-2"),
+        ordinal: 2,
+        userMessageId: MessageId.make("message-2"),
+      };
+      const event = { threadId, runId: next.id, occurredAt: at(1) };
+      yield* store.apply({
+        ...event,
+        type: "run.created",
+        id: EventId.make("next-run"),
+        payload: next,
+      });
+      yield* store.apply({
+        ...event,
+        type: "message.updated",
+        id: EventId.make("next-message"),
+        payload: { ...data.messages[0]!, id: next.userMessageId, runId: next.id },
+      });
+      yield* store.apply({
+        ...event,
+        type: "provider-turn.updated",
+        id: EventId.make("next-usage"),
+        payload: {
+          ...data.providerTurns[0]!,
+          id: ProviderTurnId.make("next-turn"),
+          ordinal: 2,
+          tokenUsage: {
+            usedTokens: 250_000,
+            updatedAt: DateTime.formatIso(at(1)),
+            promptCacheExpiresAt: DateTime.formatIso(at(5 * MINUTE_MS)),
+          },
+        },
+      });
+      yield* Queue.offer(events, {
+        ...event,
+        id: EventId.make("next-completion"),
+        type: "run.updated",
+        payload: next,
+      });
+      yield* TestClock.adjust(3 * MINUTE_MS);
+      expect(dispatched).toMatchObject([{ commandId: "server:idle-compact:idle-thread:run-2" }]);
+      yield* TestClock.adjust(57 * MINUTE_MS);
+      expect(dispatched).toHaveLength(1);
+    }).pipe(Effect.provide(ProjectionStore.layerMemory), Effect.scoped),
+  );
+
+  it.effect("rechecks expiry when a recovered timer wakes", () =>
+    Effect.gen(function* () {
+      const data = records({ cacheExpiresInMs: 5 * MINUTE_MS });
+      const { store, dispatched } = yield* startWithStoredRun(data);
+      yield* store.apply({
+        id: EventId.make("shorter-cache"),
+        threadId,
+        runId,
+        occurredAt: at(),
+        type: "provider-turn.updated",
+        payload: records({ cacheExpiresInMs: 3 * MINUTE_MS }).providerTurns[0]!,
+      });
+      yield* TestClock.adjust(3 * MINUTE_MS);
+      expect(dispatched).toEqual([]);
+    }).pipe(Effect.provide(ProjectionStore.layerMemory), Effect.scoped),
+  );
+
+  it.effect("a duplicate completion replaces the recovered timer and dispatches only once", () =>
+    Effect.gen(function* () {
+      const data = records({ cacheExpiresInMs: 5 * MINUTE_MS });
+      const { events, dispatched } = yield* startWithStoredRun(data);
+      yield* Queue.offer(events, {
+        id: EventId.make("duplicate"),
+        type: "run.updated",
+        threadId,
+        runId,
+        occurredAt: at(),
+        payload: data.runs[0]!,
+      });
+      yield* TestClock.adjust(5 * MINUTE_MS);
+      expect(dispatched).toMatchObject([{ commandId: "server:idle-compact:idle-thread:run-1" }]);
+    }).pipe(Effect.provide(ProjectionStore.layerMemory), Effect.scoped),
+  );
+});
 
 describe("IdleCompactionService", () => {
   it.effect.each([
@@ -331,6 +587,7 @@ describe("IdleCompactionService", () => {
             updatedAt: at(),
           };
           let historyReads = 0;
+          let compactionReads = 0;
           let dispatches = 0;
           const done = yield* Deferred.make<void>();
           const tracer = Tracer.make({
@@ -362,10 +619,13 @@ describe("IdleCompactionService", () => {
                 }),
             }),
             Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              listMcpThreadPage: () => Effect.succeed({ threads: [], total: 0 }),
               getThread: () => Effect.succeed(data.thread),
-              getThreadRecords: () =>
+              getThreadRecords: (_id, _keys, filter) =>
                 Effect.sync(() => {
-                  historyReads++;
+                  if (filter?.turnItemRunId === runId && filter.turnItemTypes?.[0] === "compaction")
+                    compactionReads++;
+                  else historyReads++;
                   return data;
                 }),
             }),
@@ -399,6 +659,7 @@ describe("IdleCompactionService", () => {
             yield* Deferred.await(done);
           }).pipe(Effect.provide(dependencies), Effect.withTracer(tracer));
           expect(historyReads).toBe(test.reads);
+          expect(compactionReads).toBe(test.reads);
           expect(dispatches).toBe(test.reads);
         }),
       );
@@ -469,6 +730,7 @@ describe("IdleCompactionService", () => {
               }),
           }),
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            listMcpThreadPage: () => Effect.succeed({ threads: [], total: 0 }),
             getThread: () => Effect.succeed(data.thread),
             getThreadRecords: (_threadId, _keys, options) =>
               Effect.succeed({

@@ -3,6 +3,9 @@ import {
   CommandId,
   IDLE_COMPACTION_TEXT,
   MessageId,
+  ProviderInstanceId,
+  type OrchestrationV2AppThread,
+  type ServerSettings as Settings,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   type RunId,
@@ -20,12 +23,27 @@ import { idleCompactionWindow, latestIdleCompactionRun } from "./IdleCompaction.
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
-/**
- * Beta: when a run completes on a Claude instance set to compact before the
- * cache expires, waits until shortly before its prompt cache expires and sends
- * `/compact` as a visible ntpo turn. Timers live in
- * memory, so a server restart skips compactions that were still waiting.
- */
+const RECOVERY_PAGE_SIZE = 64;
+// Claude's longest prompt cache TTL is one hour from the request.
+const MAX_CACHE_TTL_MS = 60 * 60_000;
+
+function compactsBeforeExpiry(settings: Settings, instanceId: ProviderInstanceId) {
+  const claude = Object.hasOwn(settings.providerInstances, instanceId)
+    ? settings.providerInstances[instanceId]?.driver === "claudeAgent"
+    : instanceId === "claudeAgent";
+  return claude && resolveIdleCompaction(settings, instanceId) === "beforeCacheExpires";
+}
+
+function eligibleThread(
+  settings: Settings,
+  thread: Pick<OrchestrationV2AppThread, "projectId" | "providerInstanceId">,
+) {
+  return (
+    compactsBeforeExpiry(settings, thread.providerInstanceId) &&
+    resolveProjectProviderInstanceEnabled(settings, thread.projectId, thread.providerInstanceId)
+  );
+}
+
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -39,21 +57,8 @@ export const make = Effect.gen(function* () {
         if (yield* AutomationHold.isHeld) return;
         const current = yield* settings.getSettings;
         const thread = yield* projections.getThread(threadId);
-        const claudeInstance = Object.hasOwn(current.providerInstances, thread.providerInstanceId)
-          ? current.providerInstances[thread.providerInstanceId]?.driver === "claudeAgent"
-          : thread.providerInstanceId === "claudeAgent";
-        if (
-          !claudeInstance ||
-          resolveIdleCompaction(current, thread.providerInstanceId) !== "beforeCacheExpires" ||
-          !resolveProjectProviderInstanceEnabled(
-            current,
-            thread.projectId,
-            thread.providerInstanceId,
-          )
-        )
-          return;
-        const activeProviderThreadIds =
-          thread.activeProviderThreadId === null ? [] : [thread.activeProviderThreadId];
+        if (thread.activeProviderThreadId === null || !eligibleThread(current, thread)) return;
+        const activeProviderThreadIds = [thread.activeProviderThreadId];
         const records = yield* projections.getThreadRecords(
           threadId,
           [
@@ -70,7 +75,7 @@ export const make = Effect.gen(function* () {
             turnItemStatuses: ["pending", "running", "waiting"],
             // The latest run, active runs that hold background work, and rolled-back runs whose
             // items it ignores.
-            runStatuses: ["preparing", "starting", "running", "rolled_back"],
+            runStatuses: ["queued", "preparing", "starting", "running", "waiting", "rolled_back"],
             includeLatestRun: true,
             // Without an active provider thread there is no session to compact.
             providerThreadIds: activeProviderThreadIds,
@@ -80,24 +85,31 @@ export const make = Effect.gen(function* () {
             contextTransferStatuses: ["pending"],
           },
         );
-        if (
-          resolveIdleCompaction(current, records.thread.providerInstanceId) !==
-            "beforeCacheExpires" ||
-          !resolveProjectProviderInstanceEnabled(
-            current,
-            records.thread.projectId,
-            records.thread.providerInstanceId,
-          )
-        )
-          return;
         const latestRun = latestIdleCompactionRun(records.runs);
+        if (latestRun?.status !== "completed") return;
         // A late update for an earlier run replaced the latest run's timer, so take it over.
-        if (latestRun?.status === "completed" && latestRun.id !== runId) {
+        if (latestRun.id !== runId) {
           runId = latestRun.id;
           continue;
         }
+        if (records.providerTurns.length === 0) return;
+        // Keep completed items out of the background-work scan. Only this run's
+        // compactions can invalidate its cache sample.
+        const compactions = yield* projections.getThreadRecords(threadId, ["turnItems"], {
+          turnItemRunId: runId,
+          turnItemTypes: ["compaction"],
+          turnItemStatuses: ["completed"],
+        });
+        if (!eligibleThread(current, compactions.thread)) return;
         const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-        const window = idleCompactionWindow(records, nowMs);
+        const window = idleCompactionWindow(
+          {
+            ...records,
+            thread: compactions.thread,
+            turnItems: [...records.turnItems, ...compactions.turnItems],
+          },
+          nowMs,
+        );
         if (window?.runId !== runId) return;
         if (nowMs < window.startMs) {
           yield* Effect.sleep(Duration.millis(window.startMs - nowMs));
@@ -125,6 +137,45 @@ export const make = Effect.gen(function* () {
       ),
   );
 
+  const recover = Effect.fn("IdleCompactionService.recover")(
+    function* (timers: FiberMap.FiberMap<ThreadId>) {
+      if (yield* AutomationHold.isHeld) return;
+      const current = yield* settings.getSettings;
+      const instances = ["claudeAgent", ...Object.keys(current.providerInstances)];
+      if (!instances.some((id) => compactsBeforeExpiry(current, ProviderInstanceId.make(id))))
+        return;
+
+      const oldest = DateTime.toEpochMillis(yield* DateTime.now) - MAX_CACHE_TTL_MS;
+      for (let offset = 0; ; offset += RECOVERY_PAGE_SIZE) {
+        const page = yield* projections.listMcpThreadPage({
+          includeSubagents: true,
+          settled: false,
+          offset,
+          limit: RECOVERY_PAGE_SIZE,
+        });
+        for (const thread of page.threads) {
+          // Pages are newest first. Completing a run updates its thread.
+          if (DateTime.toEpochMillis(thread.updatedAt) <= oldest) return;
+          if (
+            thread.latestRunId === null ||
+            thread.activeRunId !== null ||
+            thread.activeProviderThreadId === null ||
+            thread.lineage.relationshipToParent === "subagent" ||
+            (thread.status !== "completed" && thread.status !== "cancelled") ||
+            !eligibleThread(current, thread)
+          )
+            continue;
+          // Shells can hide idle compactions. Re-read the actual run and let live events win.
+          yield* FiberMap.run(timers, thread.id, compactWhenDue(thread.id, thread.latestRunId), {
+            onlyIfMissing: true,
+          });
+        }
+        if (offset + RECOVERY_PAGE_SIZE >= page.total) return;
+      }
+    },
+    Effect.catch((cause) => Effect.logWarning("idle compaction recovery failed", { cause })),
+  );
+
   const start = Effect.fn("IdleCompactionService.start")(function* () {
     // Keyed by thread: a newer completed run replaces the waiting timer.
     const timers = yield* FiberMap.make<ThreadId>();
@@ -135,6 +186,7 @@ export const make = Effect.gen(function* () {
           : Effect.void,
       ),
     );
+    yield* forkParked(recover(timers));
   });
   return { start };
 });
