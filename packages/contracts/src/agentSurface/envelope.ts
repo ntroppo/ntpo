@@ -524,7 +524,15 @@ const truncatedResponse = (fields: Fields | undefined): AgentSurfaceResult | und
         stringOf(fields, "hint") ?? `The ${sizeBytes}-byte response was cut to a short preview.`,
       // The same call would be cut again; the caller has to ask for less.
       retryable: false,
-      details: { truncated: true, sizeBytes, maxBytes, preview },
+      details: {
+        truncated: true,
+        sizeBytes,
+        maxBytes,
+        preview,
+        ...(typeof fields.resultHandle === "string"
+          ? { resultHandle: fields.resultHandle, summary: fields.summary, hint: fields.hint }
+          : {}),
+      },
     },
   };
 };

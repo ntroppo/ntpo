@@ -28,6 +28,8 @@ export const HANDLER_VALIDATION: Readonly<Record<string, string>> = {
 };
 const IMAGE_TOOL_FAILURE = /^(Preview snapshot|Device screenshot) failed/;
 const OPERATION_NOT_ISSUED = "No operation with that id was issued here to this caller.";
+const RESULT_UNAVAILABLE =
+  "Result unavailable in this session. It may have expired, been evicted or belong to another thread or session.";
 // Read from the text alone: Pi and other text-only clients never see structuredContent.
 const refusalCode = (text: string) => /"code":"([a-z_]+)"/.exec(text)?.[1];
 export const classify = (path: string, result: McpSchema.CallToolResult): Outcome => {
@@ -47,6 +49,7 @@ export const classify = (path: string, result: McpSchema.CallToolResult): Outcom
   if (code === "capability_denied") return "denied";
   // Operation verbs refuse a sampled handle in their handler, after access passed.
   if (path.startsWith("operation.") && text.includes(OPERATION_NOT_ISSUED)) return "reached";
+  if (path.startsWith("result.") && text.includes(RESULT_UNAVAILABLE)) return "reached";
   if (IMAGE_TOOL_FAILURE.test(text)) return "reached";
   if (code === "invalid_request" && path in HANDLER_VALIDATION) return "reached";
   return code !== undefined && HANDLER_CODES.has(code) ? "reached" : "unexpected";

@@ -55,12 +55,15 @@ export const threadEntries = {
     toolkit: "threadDiff",
     summary: "Read the code changes between two turns of a thread",
     description:
-      "Read the unified diff of a thread's workspace between two turn checkpoints, as the app's diff panel does. Cut at 256 KiB; truncated says when.",
+      "Read the unified diff of a thread's workspace between two turn checkpoints, as the app's diff panel does. Continue with offset=nextOffset when truncated.",
     guide:
       "Turn counts number completed turns: fromTurnCount 2, toTurnCount 3 is what the third turn changed. Read a narrower range when truncated is true. Only threads on this machine; the same caller check as ntpo_thread_read applies.",
     parameters: {
       threadId: "The thread whose checkpoints to compare; a thread on this machine.",
       ignoreWhitespace: "Leave out changes that only touch whitespace.",
+      summaryOnly: "Return per-file change counts instead of diff text.",
+      path: "Limit the diff to this file.",
+      maxBytes: "Maximum bytes for this page, subject to the session limit.",
       fromTurnCount: "Checkpoint to compare from: the number of turns completed before it.",
       toTurnCount: "Checkpoint to compare to; at least fromTurnCount.",
     },
@@ -84,12 +87,15 @@ export const threadEntries = {
     toolkit: "threadDiff",
     summary: "Read everything a thread changed up to a turn",
     description:
-      "Read the unified diff of a thread's workspace from before its first turn to a turn checkpoint. Cut at 256 KiB; truncated says when.",
+      "Read the unified diff of a thread's workspace from before its first turn to a turn checkpoint. Continue with offset=nextOffset when truncated.",
     guide:
       "toTurnCount is the number of completed turns to include; pass the thread's latest turn count for everything so far. Read ntpo_thread_turn_diff for one turn when truncated is true. Only threads on this machine; the same caller check as ntpo_thread_read applies.",
     parameters: {
       threadId: "The thread whose checkpoints to compare; a thread on this machine.",
       ignoreWhitespace: "Leave out changes that only touch whitespace.",
+      summaryOnly: "Return per-file change counts instead of diff text.",
+      path: "Limit the diff to this file.",
+      maxBytes: "Maximum bytes for this page, subject to the session limit.",
       toTurnCount: "Include the changes of this many completed turns.",
     },
     examples: [

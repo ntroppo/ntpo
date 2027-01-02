@@ -26,6 +26,7 @@ import { makeOperations } from "./operations.ts";
 import { makeDescribe } from "./describe.ts";
 import { makeHostDescribe } from "./hostDescribe.ts";
 import { projectValue } from "./projection.ts";
+import { readResult, grepResult } from "./results.ts";
 import { AgentSurfaceToolkit } from "./tools.ts";
 
 const NOT_CALLABLE: ReadonlySet<string> = new Set(["surface.call", "surface.eval"]);
@@ -91,9 +92,13 @@ export const layer = McpToolAccess.toLayer(
         answer.status === "ok"
           ? { ...answer, value: projectValue(answer.value, input.select) }
           : answer;
-      const { thread } = yield* McpInvocationContext;
-      if (!thread) return projected;
-      const error = responseTruncation(projected, responseCapForDriver(thread.providerDriver));
+      const scope = yield* McpInvocationContext;
+      if (!scope.thread) return projected;
+      const error = responseTruncation(
+        projected,
+        responseCapForDriver(scope.thread.providerDriver),
+        scope,
+      );
       return error === undefined
         ? projected
         : ({
@@ -126,6 +131,8 @@ export const layer = McpToolAccess.toLayer(
       // Destructive so clients that prompt on destructive tools still prompt for the targets that are.
       ntpo_call: McpToolAccess.destructive(McpToolAccess.dispatches(call)),
       ntpo_eval: McpToolAccess.destructive(McpToolAccess.dispatches(evaluate.run)),
+      ntpo_result_read: McpToolAccess.reads(readResult),
+      ntpo_result_grep: McpToolAccess.reads(grepResult),
       ntpo_operation_read: McpToolAccess.reads(operations.read),
       ntpo_operation_wait: McpToolAccess.reads(operations.wait),
       ntpo_operation_cancel: McpToolAccess.destructive(McpToolAccess.dispatches(operations.cancel)),

@@ -185,6 +185,11 @@ const scopeOf = (thread: string): McpInvocationContext.McpInvocationScope => ({
   issuedAt: 0,
 });
 const caller = scopeOf("thread:caller");
+const decodeCut = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    error: Schema.Struct({ details: Schema.Struct({ resultHandle: Schema.String }) }),
+  }),
+);
 
 /** The handoff store as the runner reads it: pending until the test settles it. */
 const handoffReader =
@@ -246,7 +251,7 @@ it.effect("picks fields from a read over 32 KiB while counting the entire step",
     expect(full.status).toBe("error");
     expect(full.error).toMatchObject({
       reason: "response_truncated",
-      details: { maxBytes: 32_768 },
+      details: { maxBytes: 32_768, resultHandle: expect.any(String) },
     });
     expect(full.evalRunId).toBeDefined();
     expect(full.completedSteps).toMatchObject([{ path: "project.list" }]);
@@ -254,6 +259,62 @@ it.effect("picks fields from a read over 32 KiB while counting the entire step",
     yield* Ref.set(probe.projects, ["x".repeat(90_000)]);
     expect((yield* evaluate({ program })).error).toMatchObject({ reason: "eval_result_limit" });
   }).pipe(Effect.provide(served)),
+);
+
+it.effect(
+  "ntpo_call recovers a cut response by byte offset, JSON path or literal match only in the issuing session",
+  () =>
+    Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const probe = yield* Probe;
+      const id = "🌎".repeat(3000) + "a.*b";
+      yield* Ref.set(probe.projects, [id]);
+      const call = (path: string, args: object, scope = caller) =>
+        server.callTool({ name: "ntpo_call", arguments: { path, args } }).pipe(
+          Effect.map((result) => result.structuredContent),
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+        );
+      const cut = yield* call("project.list", {});
+      const handle = (yield* decodeCut(cut)).error.details.resultHandle;
+      const path = "projects.0.id";
+      expect(yield* call("result.read", { handle, path, maxBytes: 7 })).toEqual({
+        status: "ok",
+        value: { text: "🌎", nextOffset: 4, sizeBytes: 12004 },
+      });
+      expect(yield* call("result.read", { handle, path, offset: 12000 })).toEqual({
+        status: "ok",
+        value: { text: "a.*b", sizeBytes: 12004 },
+      });
+      for (const args of [{ path, offset: 1 }, { path: "constructor" }]) {
+        expect(yield* call("result.read", { handle, ...args })).toMatchObject({
+          status: "error",
+          error: { code: "invalid_request" },
+        });
+      }
+      const search = { handle, pattern: "a.*b", maxMatches: 1, maxBytes: 4 };
+      expect(yield* call("result.grep", search)).toEqual({
+        status: "ok",
+        value: {
+          matches: [{ text: "a.*b", offset: 12000 + Buffer.byteLength('{"projects":[{"id":"') }],
+          truncated: true,
+        },
+      });
+      for (const [target, args] of [
+        ["result.read", { handle }],
+        ["result.grep", search],
+      ] as const) {
+        for (const other of [
+          scopeOf("different"),
+          { ...caller, thread: { ...caller.thread!, providerSessionId: "another-session" } },
+        ]) {
+          expect(yield* call(target, args, other)).toMatchObject({
+            status: "error",
+            error: { code: "not_found", message: expect.stringContaining("session") },
+          });
+        }
+      }
+      expect((yield* probed).reads).toBe(1);
+    }).pipe(Effect.provideService(McpSchema.McpServerClient, mcpClient), Effect.provide(served)),
 );
 
 it.effect("ntpo_call selects before the driver cap and keeps unselected calls capped", () =>
@@ -277,7 +338,10 @@ it.effect("ntpo_call selects before the driver cap and keeps unselected calls ca
       const result = yield* call(select);
       expect(result).toMatchObject({
         status: "error",
-        error: { reason: "response_truncated", details: { maxBytes: 8192 } },
+        error: {
+          reason: "response_truncated",
+          details: { maxBytes: 8192, resultHandle: expect.any(String) },
+        },
       });
       expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(8192);
       if (select) expect(JSON.stringify(result)).not.toContain("/work/");

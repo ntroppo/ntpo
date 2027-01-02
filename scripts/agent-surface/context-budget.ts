@@ -1,23 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off - a plain Node script that loads the served catalog and the instruction builders; no Effect program of its own.
 /**
- * What ntpo puts into each harness's context: the served tool listing, the instruction block,
- * what a later turn adds, and (with --db) the wake messages ntpo writes into threads.
- *
- *   node scripts/agent-surface/context-budget.ts [--json] [--check] [--listing full|core|core_eval] [--db <copy>]
- *
- * The listing comes from servedCatalog.ts: the registrations /mcp mounts, built in-process at the
- * checked-out commit, and passes through the server's own tools/list filter as a ntpo thread
- * receives it under agentToolListing --listing (default: the server's default listing). It also
- * measures what an MCP client outside ntpo receives when it asks for the core listing with the
- * x-ntpo-tool-listing header, which no setting changes.
- * --check exits 1 when a harness goes over BUDGET, so CI holds the context diet's targets.
- * Instruction text comes from the exported builders. Adapters compose those builders inline, so
- * each harness below names the source that composes it and a fragment that source must still
- * contain; the script exits 1 when one is missing instead of reporting a stale composition.
- * Tokens are estimated as UTF-8 bytes / 4, the rule Codex itself uses
- * (apps/server/src/provider/CodexDeveloperInstructions.ts). Pass --db only a copy, never the
- * live database; it is opened read-only.
+ * Measure the served listing, harness instructions and oversized responses. --check enforces CI budgets.
+ * node scripts/agent-surface/context-budget.ts [--json] [--check] [--listing full|core|core_eval] [--db <copy>]
+ * Pass --db only a copy. Token estimates use UTF-8 bytes / 4 as in CodexDeveloperInstructions.ts.
  */
+import * as NodeAssert from "node:assert/strict";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -41,6 +28,90 @@ const modelFacing = (tool: ListedTool) =>
   bytes(tool.description ?? "") +
   bytes(json(tool.inputSchema)) +
   bytes(json(tool.annotations));
+
+async function responseBudget() {
+  const scope = {
+    environmentId: "budget",
+    thread: { threadId: "thread", providerSessionId: "session", providerInstanceId: "provider" },
+  };
+  interface Cut {
+    truncated: boolean;
+    sizeBytes: number;
+    maxBytes: number;
+    preview: string;
+    hint: string;
+    resultHandle: string;
+    summary: { type: string; sizeBytes: number };
+  }
+  const { capToolResult, responseTruncation, responseCapForDriver } = await fromRepo<{
+    capToolResult: (
+      result: object,
+      cap: number,
+      caller: typeof scope,
+    ) => {
+      isError: boolean;
+      content: Array<{ text: string }>;
+      structuredContent: Cut;
+    };
+    responseTruncation: (
+      result: unknown,
+      cap: number,
+      caller: typeof scope,
+    ) => { code: string; reason: string; details: Cut } | undefined;
+    responseCapForDriver: (driver?: string) => number;
+  }>("apps/server/src/mcp/mcpResponseCap.ts");
+
+  const size = 256 * 1024;
+  const object = { items: '"'.repeat((size - bytes(json({ items: "" }))) / 2) };
+  const samples = [
+    { type: "object", payload: json(object), result: object },
+    { type: "text", payload: "\u0001\n".repeat(size / 2), result: undefined },
+  ];
+  const measurements = [];
+  for (const [driver, cap] of [
+    [undefined, 32_768],
+    ["antigravity", 8_192],
+  ] as const) {
+    NodeAssert.equal(responseCapForDriver(driver), cap);
+    for (const { type, payload, result } of samples) {
+      NodeAssert.equal(bytes(payload), size);
+      const tool = capToolResult(
+        {
+          content: [{ type: "text", text: payload }],
+          structuredContent: result,
+        },
+        cap,
+        scope,
+      );
+      const error = responseTruncation(result ?? payload, cap, scope);
+      NodeAssert.equal(tool.isError, true);
+      NodeAssert.deepEqual(JSON.parse(tool.content[0]?.text ?? ""), tool.structuredContent);
+      NodeAssert.equal(error?.code, "resource_exhausted");
+      NodeAssert.equal(error.reason, "response_truncated");
+      NodeAssert.equal(tool.structuredContent.sizeBytes, size);
+      NodeAssert.equal(error.details.sizeBytes, bytes(json(result ?? payload)));
+      for (const cut of [tool.structuredContent, error.details]) {
+        NodeAssert.equal(cut.truncated, true);
+        NodeAssert.equal(cut.maxBytes, cap);
+        NodeAssert.ok(cut.preview.length > 0 && payload.startsWith(cut.preview));
+        NodeAssert.ok(typeof cut.resultHandle === "string" && cut.resultHandle.length > 0);
+        NodeAssert.partialDeepStrictEqual(
+          cut.summary,
+          type === "object"
+            ? { type, count: 1, keys: ["items"], sizeBytes: size }
+            : { type, lines: size / 2 + 1, sizeBytes: size },
+        );
+        for (const name of ["ntpo_call", "result.read", "result.grep"])
+          NodeAssert.ok(cut.hint.includes(name));
+      }
+      const toolBytes = bytes(json(tool));
+      const errorBytes = bytes(json({ status: "error", error }));
+      NodeAssert.ok(toolBytes < cap && errorBytes < cap, `${type} truncation exceeds ${cap} B`);
+      measurements.push({ type, cap, toolBytes, errorBytes });
+    }
+  }
+  return measurements;
+}
 
 interface Builders {
   readonly orchestration: {
@@ -300,6 +371,7 @@ if (stale.length > 0) {
   process.exit(1);
 }
 
+const responses = await responseBudget();
 const builders = await loadBuilders();
 const catalog = await loadServedCatalog();
 const listed = await catalog.listedAsThread(listingMode);
@@ -334,6 +406,13 @@ const coreClientListing = {
   tools: clientListed.map((tool) => tool.name).toSorted(),
   modelFacingBytes: clientListed.reduce((sum, tool) => sum + modelFacing(tool), 0),
 };
+const coreNames = ["ntpo_call", "ntpo_describe"];
+NodeAssert.deepEqual(coreClientListing.tools, coreNames);
+NodeAssert.ok(coreClientListing.modelFacingBytes < 6_144);
+if (listingMode === "core") {
+  NodeAssert.deepEqual(listed.map((tool) => tool.name).toSorted(), coreNames);
+  NodeAssert.ok(listing.modelFacingBytes < 6_144);
+}
 const rows = harnesses.map((harness) => {
   const instructions = bytes(harness.firstTurn(builders));
   const laterTurn = bytes(harness.laterTurn(builders));
@@ -413,6 +492,7 @@ const report = {
   tokenEstimate: "utf8 bytes / 4",
   listing,
   coreClientListing,
+  responses,
   harnesses: rows,
   screenConfigurations: { screenCodeSkillPath, measurements: screenConfigurations },
   budget: BUDGET,
@@ -484,6 +564,14 @@ if (argv.includes("--json")) {
             " B",
         )
         .join("; "),
+    "",
+    "Response budget (256 KiB inputs, tool / error bytes): " +
+      responses
+        .map(
+          ({ type, cap, toolBytes, errorBytes }) =>
+            `${type} at ${n(cap)} B: ${n(toolBytes)} / ${n(errorBytes)}`,
+        )
+        .join(", "),
     "",
     "Largest tools (model-facing bytes): " +
       listing.largest.map((tool) => tool.name + " " + n(tool.bytes)).join(", "),

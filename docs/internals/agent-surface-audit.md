@@ -10,13 +10,13 @@ Run `node scripts/agent-surface/inventory.ts` for the JSON inventory, including 
 
 | Measure                                                | Value             |
 | ------------------------------------------------------ | ----------------- |
-| Discoverable MCP tools mounted on /mcp                 | 253               |
+| Discoverable MCP tools mounted on /mcp                 | 255               |
 | Toolkits                                               | 29                |
 | Mutating tools, by enforced handler access             | 150               |
 | Mutating tools that accept clientRequestId             | 70                |
 | Mutating tools whose clientRequestId ntpo deduplicates | 67                |
-| Input parameters with a description                    | 587 of 1004 (58%) |
-| Tools with a worked example                            | 76 of 253         |
+| Input parameters with a description                    | 602 of 1012 (59%) |
+| Tools with a worked example                            | 78 of 255         |
 | CLI commands, listed / unlisted                        | 58 / 23           |
 | CLI commands with usage examples                       | 0 of 81           |
 | Listed CLI leaf commands with --json                   | 12 of 45          |
@@ -31,7 +31,7 @@ Run `node scripts/agent-surface/inventory.ts` for the JSON inventory, including 
 | `memory`               | 12    | 4        | 0               | 5         | return        | 1          | apps/server/src/mcp/toolkits/memory/tools.ts               |
 | `memoryAdministration` | 7     | 4        | 0               | 0         | return        | 1          | apps/server/src/mcp/toolkits/memoryAdministration/tools.ts |
 | `attachment`           | 4     | 3        | 2               | 0         | return        | 1          | apps/server/src/mcp/toolkits/attachment/tools.ts           |
-| `agentSurface`         | 6     | 3        | 1               | 1         | error         | 2          | apps/server/src/mcp/toolkits/agentSurface/tools.ts         |
+| `agentSurface`         | 8     | 3        | 1               | 2         | error         | 3          | apps/server/src/mcp/toolkits/agentSurface/tools.ts         |
 | `provider`             | 19    | 12       | 8               | 1         | return        | 1          | apps/server/src/mcp/toolkits/provider/tools.ts             |
 | `ssh`                  | 17    | 12       | 5               | 2         | return        | 2          | apps/server/src/mcp/toolkits/ssh/tools.ts                  |
 | `connection`           | 3     | 2        | 0               | 0         | return        | 1          | apps/server/src/mcp/toolkits/connection/tools.ts           |
@@ -61,7 +61,7 @@ Shipped toolkit names follow three shapes. The canonical listed name is derived 
 | -------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `resource_verb`      | 37    | `channel_bot_home`, `channel_bot_home_claim`, `channel_ingest`, `channel_input_get`, `channel_task_answer`, `channel_task_export`, and 31 more                                         |
 | `verb_resource`      | 15    | `create_threads`, `delegate_task`, `delete_scheduled_task`, `link_pull_request`, `list_scheduled_tasks`, `list_thread_pull_requests`, and 9 more                                       |
-| `ntpo_resource_verb` | 201   | `ntpo_attachment_discard`, `ntpo_attachment_pending_list`, `ntpo_attachment_prepare_upload`, `ntpo_background_wait`, `ntpo_channel_bot_list`, `ntpo_channel_bot_propose`, and 195 more |
+| `ntpo_resource_verb` | 203   | `ntpo_attachment_discard`, `ntpo_attachment_pending_list`, `ntpo_attachment_prepare_upload`, `ntpo_background_wait`, `ntpo_channel_bot_list`, `ntpo_channel_bot_propose`, and 197 more |
 
 The `ntpo_` prefix marks only some tools, and the catalog test pins exactly that set (apps/server/src/mcp/toolkits/core.test.ts `publishes unique tool names`). `create_threads`, `delegate_task`, `delete_scheduled_task`, `link_pull_request`, `list_scheduled_tasks`, `list_thread_pull_requests`, `read_pull_request_guide`, `request_secret`, and 7 more put the verb first, and `channel_bot_home`, `channel_bot_home_claim`, `channel_ingest`, `channel_input_get`, `channel_task_answer`, `channel_task_export`, `channel_task_follow_up`, `channel_task_get`, and 29 more put an unprefixed resource first. Pull requests use `link_pull_request` and `watch_pull_request` where threads use `ntpo_thread_watch`; scheduled tasks are `schedule_task`, `list_scheduled_tasks`, and `run_scheduled_task_now`.
 
@@ -122,6 +122,8 @@ Toolkits do not match the resource in the name, which matters once docs or permi
 | `ntpo_queued_run_receipt`          | `threadLifecycle` | packages/contracts/src/agentSurface/entries/lifecycle.ts          |
 | `ntpo_queued_run_start`            | `threadLifecycle` | packages/contracts/src/agentSurface/entries/lifecycle.ts          |
 | `ntpo_repository_snapshot`         | `project`         | packages/contracts/src/agentSurface/entries/repository.ts         |
+| `ntpo_result_grep`                 | `agentSurface`    | packages/contracts/src/agentSurface/entries/result.ts             |
+| `ntpo_result_read`                 | `agentSurface`    | packages/contracts/src/agentSurface/entries/result.ts             |
 | `ntpo_review_findings_export`      | `orchestrator`    | packages/contracts/src/agentSurface/entries/review_findings.ts    |
 | `ntpo_review_findings_record`      | `orchestrator`    | packages/contracts/src/agentSurface/entries/review_findings.ts    |
 | `ntpo_schedule_delivery_list`      | `orchestrator`    | packages/contracts/src/agentSurface/entries/schedule.ts           |
@@ -154,7 +156,7 @@ One intent is spelled several ways (tool counts in parentheses):
 
 | Intent         | Verbs in use                                                                                                                                  |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| read one thing | `read` (20), `get` (5), `status` (8), `configuration` (1)                                                                                     |
+| read one thing | `read` (21), `get` (5), `status` (8), `configuration` (1)                                                                                     |
 | list things    | `list` (26), `inventory` (1), `transfers` (1), `reports` (1), `search` (6)                                                                    |
 | remove or stop | `delete` (7), `remove` (4), `discard` (1), `cancel` (5), `stop` (4), `close` (3), `unlink` (2), `unwatch` (2), `cleanup` (1), `interrupt` (1) |
 | change         | `update` (11), `configure` (1), `edit` (1), `organize` (1), `reorder` (1)                                                                     |
@@ -163,22 +165,22 @@ One intent is spelled several ways (tool counts in parentheses):
 ## Schemas and envelopes
 
 - **Undeclared arguments.** Every published input schema closes its top level, and every registration refuses undeclared arguments at call time (apps/server/src/mcp/McpHttpServer.ts `applyToolContracts`).
-- **Two failure modes.** Tools split 212 `return` and 41 `error`. Both reach the client as `isError` with JSON in a text block and no `structuredContent` (apps/server/src/mcp/toolkits/core.test.ts `declaredFailure`), so an agent parses text to branch on an error.
-- **6 error families.** 214 tools fail with `OrchestratorMcpFailure`; 4 tools fail with 8 tagged errors; 29 tools fail with 23 tagged errors; 3 tools fail with `OperationError`; 1 tools fail with `OrchestratorMcpFailure` or `SshThreadHandoffFailure`; 2 tools fail with `OrchestratorMcpFailure` or `WorktreeMcpFailure`. Only `OrchestratorMcpFailure` carries a machine `code` (packages/contracts/src/orchestratorMcpFailure.ts `OrchestratorMcpFailureCode`). Preview, device, worktree, and pull request failures are told apart by `_tag` alone, and every preview tool advertises all of its toolkit's tags whether or not it can raise them.
+- **Two failure modes.** Tools split 212 `return` and 43 `error`. Both reach the client as `isError` with JSON in a text block and no `structuredContent` (apps/server/src/mcp/toolkits/core.test.ts `declaredFailure`), so an agent parses text to branch on an error.
+- **7 error families.** 214 tools fail with `OrchestratorMcpFailure`; 4 tools fail with 8 tagged errors; 29 tools fail with 23 tagged errors; 3 tools fail with `OperationError`; 2 tools fail with `ResultError`; 1 tools fail with `OrchestratorMcpFailure` or `SshThreadHandoffFailure`; 2 tools fail with `OrchestratorMcpFailure` or `WorktreeMcpFailure`. Only `OrchestratorMcpFailure` carries a machine `code` (packages/contracts/src/orchestratorMcpFailure.ts `OrchestratorMcpFailureCode`). Preview, device, worktree, and pull request failures are told apart by `_tag` alone, and every preview tool advertises all of its toolkit's tags whether or not it can raise them.
 - **Idempotency.** 75 tools accept `clientRequestId`: `channel_bot_home_claim`, `channel_ingest`, `channel_task_answer`, `channel_task_follow_up`, `channel_task_stop`, `create_threads`, `delegate_task`, `device_open`, `html_render`, `ntpo_attachment_prepare_upload`, and 65 more. The other 80 mutating tools have no retry key, including the destructive `delete_scheduled_task`, `device_close`, `memory_forget`, `memory_hub_disable`, `memory_revert_resolution`, `ntpo_attachment_discard`, `ntpo_call`, `ntpo_cloud_agent_run_forget`, `ntpo_connection_remove`, `ntpo_decision_answer`, and 24 more.
-- **Pagination.** 15 tools use `cursor/nextCursor` (`channel_task_export`, `channel_task_list`, `list_thread_pull_requests`, `ntpo_cloud_agent_run_list`, and 11 more); 18 tools use `limit only` (`memory_history`, `memory_list`, `memory_read_source`, `memory_recall`, and 14 more); 1 tool uses `afterSequence/hasMore` (`ntpo_origin_report_wait`); 1 tool uses `limit/hasMore` (`ntpo_thread_read`). List tools with no page control: `device_list`, `list_scheduled_tasks`, `ntpo_attachment_pending_list`, `ntpo_channel_bot_list`, `ntpo_cloud_machine_list`, `ntpo_connection_list`, `ntpo_host_link_list`, `ntpo_note_list`, `ntpo_pending_request_list`, `ntpo_provider_addable_list`, `ntpo_schedule_delivery_list`, `ntpo_ssh_host_list`, and 2 more.
+- **Pagination.** 15 tools use `cursor/nextCursor` (`channel_task_export`, `channel_task_list`, `list_thread_pull_requests`, `ntpo_cloud_agent_run_list`, and 11 more); 19 tools use `limit only` (`memory_history`, `memory_list`, `memory_read_source`, `memory_recall`, and 15 more); 1 tool uses `afterSequence/hasMore` (`ntpo_origin_report_wait`); 1 tool uses `limit/hasMore` (`ntpo_thread_read`). List tools with no page control: `device_list`, `list_scheduled_tasks`, `ntpo_attachment_pending_list`, `ntpo_channel_bot_list`, `ntpo_cloud_machine_list`, `ntpo_connection_list`, `ntpo_host_link_list`, `ntpo_note_list`, `ntpo_pending_request_list`, `ntpo_provider_addable_list`, `ntpo_schedule_delivery_list`, `ntpo_ssh_host_list`, and 2 more.
 - **Hints that disagree with enforcement.** The handler's `McpToolAccess` declaration is what the server enforces; the MCP `readOnlyHint` is what clients see. They disagree for no tools. Reads declared `actsAsCaller` without a read-only hint: `task_status`.
 - **Image results.** `device_screenshot`, `html_preview` are registered directly to return image content (apps/server/src/mcp/McpHttpServer.ts `imageToolRegistration`).
 
 ## Descriptions and examples
 
-Only 58% of input parameters carry a description. 80 tools describe none of their parameters, for example `channel_ingest`, `channel_input_get`, `channel_task_answer`, `channel_task_export`, `channel_task_follow_up`, `channel_task_get`, `channel_task_list`, `channel_task_move`, `channel_task_stop`, `delete_scheduled_task`, and 70 more. Optional fields state no default, so an agent learns defaults only from prose.
+Only 59% of input parameters carry a description. 80 tools describe none of their parameters, for example `channel_ingest`, `channel_input_get`, `channel_task_answer`, `channel_task_export`, `channel_task_follow_up`, `channel_task_get`, `channel_task_list`, `channel_task_move`, `channel_task_stop`, `delete_scheduled_task`, and 70 more. Optional fields state no default, so an agent learns defaults only from prose.
 
-76 of 253 tools show a worked call, in their description or as examples `ntpo_describe` serves (69 tools). 154 tools have no `Tool.Title`. Description length is uneven; the longest are:
+78 of 255 tools show a worked call, in their description or as examples `ntpo_describe` serves (71 tools). 156 tools have no `Tool.Title`. Description length is uneven; the longest are:
 
 | Tool                     | Characters | Declared at                                           |
 | ------------------------ | ---------- | ----------------------------------------------------- |
-| `ntpo_call`              | 1828       | packages/contracts/src/agentSurface/surfaceEntries.ts |
+| `ntpo_call`              | 1851       | packages/contracts/src/agentSurface/surfaceEntries.ts |
 | `ntpo_describe`          | 399        | packages/contracts/src/agentSurface/surfaceEntries.ts |
 | `ntpo_thread_read`       | 396        | packages/contracts/src/agentSurface/entries/thread.ts |
 | `task_cancel`            | 394        | packages/contracts/src/agentSurface/entries/task.ts   |
@@ -243,23 +245,23 @@ CLI invocations in the docs that do not resolve:
 | -------------------------------- | ------------------------- | ------------------------------------------------------- |
 | `ntpo cua-lease-proxy --control` | `ntpo` has no `--control` | structure/decisions/ADR-0022-cua-driver-computer-use.md |
 
-122 of 253 tools are never named in any Markdown doc, and 119 are named in neither docs nor agent prompts: `channel_bot_home`, `channel_ingest`, `channel_task_answer`, `channel_task_export`, `channel_task_follow_up`, `channel_task_list`, `channel_task_move`, `channel_task_stop`, `list_thread_pull_requests`, `memory_forget`, `memory_history`, `memory_hub_disable`, `memory_list`, `memory_read`, `memory_revert_resolution`, `memory_search`, `memory_sync_status`, `memory_upsert`, `ntpo_attachment_discard`, `ntpo_attachment_pending_list`, `ntpo_attachment_prepare_upload`, `ntpo_channel_bot_propose`, `ntpo_channel_notes_change`, `ntpo_cloud_agent_run_list`, and 95 more. Agents can discover these with `ntpo_describe`.
+124 of 255 tools are never named in any Markdown doc, and 121 are named in neither docs nor agent prompts: `channel_bot_home`, `channel_ingest`, `channel_task_answer`, `channel_task_export`, `channel_task_follow_up`, `channel_task_list`, `channel_task_move`, `channel_task_stop`, `list_thread_pull_requests`, `memory_forget`, `memory_history`, `memory_hub_disable`, `memory_list`, `memory_read`, `memory_revert_resolution`, `memory_search`, `memory_sync_status`, `memory_upsert`, `ntpo_attachment_discard`, `ntpo_attachment_pending_list`, `ntpo_attachment_prepare_upload`, `ntpo_channel_bot_propose`, `ntpo_channel_notes_change`, `ntpo_cloud_agent_run_list`, and 97 more. Agents can discover these with `ntpo_describe`.
 
 Listed CLI commands no doc invokes: `ntpo auth pairing list`, `ntpo auth pairing revoke`, `ntpo project remove`, `ntpo project rename`, `ntpo triage`.
 
-The server's `/llms.txt` lists public registry paths with their summaries. `ntpo_describe` serves input and output schemas from the registered tools, and examples for 69 of them.
+The server's `/llms.txt` lists public registry paths with their summaries. `ntpo_describe` serves input and output schemas from the registered tools, and examples for 71 of them.
 
 ## Fixes ranked by agent impact
 
-1. **One error envelope with a machine code and a next action.** 6 error families and two failure modes (212 `return`, 41 `error`) all arrive as JSON inside text. Return `structuredContent` shaped like `{code, message, retryable, field?, next?}` from every tool so an agent branches on data.
+1. **One error envelope with a machine code and a next action.** 7 error families and two failure modes (212 `return`, 43 `error`) all arrive as JSON inside text. Return `structuredContent` shaped like `{code, message, retryable, field?, next?}` from every tool so an agent branches on data.
 2. **A single human handoff primitive.** Secrets, approvals, mode escalation, capability grants, and sign-in each surface differently (see "Where a human is required"). One handoff result with an id, what the user must do and where, plus one wait call, lets any agent pause and resume instead of failing.
-3. **Complete the on-demand tool reference.** 119 tools appear in no doc or prompt. `/llms.txt` filters its public index for the calling credential, and `ntpo_describe` already serves schemas from the registered tools and examples for 69 of them. Add examples to the rest, and related paths, there without committed reference pages (decision D14 in agent-surface.md).
-4. **Describe every parameter.** 417 of 1004 parameters have no description, and 80 tools describe none. Extend the catalog test at apps/server/src/mcp/toolkits/agentSurface/discovery.test.ts `describes every argument of the paths ntpo_call lists`, which fails on an undescribed argument of a path with examples, to every tool.
+3. **Complete the on-demand tool reference.** 121 tools appear in no doc or prompt. `/llms.txt` filters its public index for the calling credential, and `ntpo_describe` already serves schemas from the registered tools and examples for 71 of them. Add examples to the rest, and related paths, there without committed reference pages (decision D14 in agent-surface.md).
+4. **Describe every parameter.** 410 of 1012 parameters have no description, and 80 tools describe none. Extend the catalog test at apps/server/src/mcp/toolkits/agentSurface/discovery.test.ts `describes every argument of the paths ntpo_call lists`, which fails on an undescribed argument of a path with examples, to every tool.
 5. **Retry keys on every mutating tool.** 80 mutating tools take no `clientRequestId`, so a dropped response leaves an agent unable to retry safely. Start with destructive tools and thread launch.
 6. **Derive hints from enforcement.** Compute `readOnlyHint` from the handler's `McpToolAccess` declaration instead of annotating it separately. 1 tools disagree or under-declare today, which misleads clients that auto-approve reads.
 7. **Ship `ntpo` on PATH with the app.** Agents outside ntpo need a stable entry point. Put the launcher on PATH by default with a clear opt-out, and make `ntpo --version` the first-run check.
 8. **`--json` on every listed leaf command.** Only 12 of 45 offer it; agents parse human tables otherwise.
-9. **Examples in help and tool descriptions, executed in tests.** 0 CLI commands use `Command.withExamples` and 76 tools show a call. Registry examples are data that ntpo_describe serves and a test decodes against each tool's parameters; render them into CLI help too, and run them in a smoke test.
+9. **Examples in help and tool descriptions, executed in tests.** 0 CLI commands use `Command.withExamples` and 78 tools show a call. Registry examples are data that ntpo_describe serves and a test decodes against each tool's parameters; render them into CLI help too, and run them in a smoke test.
 10. **Uniform pagination.** Use one cursor shape everywhere and add it to list tools that lack one (`device_list`, `list_scheduled_tasks`, `ntpo_attachment_pending_list`, `ntpo_channel_bot_list`, `ntpo_cloud_machine_list`, `ntpo_connection_list`, `ntpo_host_link_list`, `ntpo_note_list`, `ntpo_pending_request_list`, `ntpo_provider_addable_list`, `ntpo_schedule_delivery_list`, `ntpo_ssh_host_list`, `ntpo_terminal_list`, `ntpo_thread_watch_list`).
-11. **Move routing policy out of tool descriptions.** The longest description is 1828 characters, mostly when-to-use guidance. Keep descriptions to what the tool does and its contract, and put policy in the orchestration prompt once.
+11. **Move routing policy out of tool descriptions.** The longest description is 1851 characters, mostly when-to-use guidance. Keep descriptions to what the tool does and its contract, and put policy in the orchestration prompt once.
 12. **Group tools by resource.** Move queue and pending request tools out of the thread toolkit and thread launch out of the project toolkit, and give scheduled tasks one toolkit, so permissions, docs, and discovery follow the resource an agent is working on.

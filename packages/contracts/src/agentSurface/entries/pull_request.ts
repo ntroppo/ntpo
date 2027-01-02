@@ -190,9 +190,9 @@ export const pullRequestEntries = {
     toolkit: "pullRequests",
     summary: "Read a pull request's comments, review threads and commits from its host",
     description:
-      "Read a pull request's conversation from its host: comments, review threads with their first comments, commits and reactions. Responses stay within 256 KiB; the *Omitted counts say what was left out.",
+      "Read a pull request's conversation from its host: comments, review threads with their first comments, commits and reactions. The *Omitted counts say what was left out.",
     guide:
-      "Pass url, or repository and number (host defaults to the one project holding the repository). The host may already cut long conversations (commentsTruncated, reviewThreadsTruncated); this read then keeps the leading reviewers, comments, review threads, commits and reactions that fit 256 KiB together, in that order, and counts the rest in reviewersOmitted, commentsOmitted, reviewThreadsOmitted, commitsOmitted and reactionsOmitted. Continue one review thread with ntpo_pull_request_review_thread and its nextCommentsCursor.",
+      "Pass url, or repository and number (host defaults to the one project holding the repository). The host may already cut long conversations (commentsTruncated, reviewThreadsTruncated); this read then keeps the leading reviewers, comments, review threads, commits and reactions that fit the response budget, in that order, and counts the rest in reviewersOmitted, commentsOmitted, reviewThreadsOmitted, commitsOmitted and reactionsOmitted. Continue one review thread with ntpo_pull_request_review_thread and its nextCommentsCursor.",
     parameters: { url: "The pull request's URL, such as https://github.com/owner/repo/pull/12." },
     examples: [
       {
@@ -214,7 +214,7 @@ export const pullRequestEntries = {
     toolkit: "pullRequests",
     summary: "Read more comments of one pull request review thread",
     description:
-      "Read the next page of comments in one review thread, from the nextCommentsCursor ntpo_pull_request_activity returned for it. Responses stay within 256 KiB; commentsOmitted counts comments left out of this page.",
+      "Read the next page of comments in one review thread, from the nextCommentsCursor ntpo_pull_request_activity returned for it. commentsOmitted counts comments left out of this page.",
     guide:
       "Pass url, or repository and number (host defaults to the one project holding the repository). Pass the thread's id and the cursor from ntpo_pull_request_activity, then nextCursor for the page after. When commentsOmitted is above zero, those comments of this page are not returned by any later page.",
     parameters: {
@@ -251,7 +251,7 @@ export const pullRequestEntries = {
     toolkit: "pullRequests",
     summary: "Read one changed file of a pull request before and after",
     description:
-      "Read one changed file's contents before and after a pull request, or one of its commits. Each side is cut at 256 KiB; oldTruncated and newTruncated say when.",
+      "Read one changed file's contents before and after a pull request, or one of its commits. Check oldTruncated and newTruncated for incomplete sides.",
     guide:
       "Pass url, or repository and number (host defaults to the one project holding the repository). Name the file as the pull request's diff does: changeType, oldPath and newPath (the same path unless renamed). Files outside the pull request's changes are refused.",
     parameters: {
@@ -261,6 +261,7 @@ export const pullRequestEntries = {
         "change, new, deleted, rename-pure or rename-changed, as the diff lists the file.",
       oldPath: "The path before the change; the same as newPath unless renamed.",
       newPath: "The path after the change.",
+      side: "Read the old version, the new version or both.",
     },
     examples: [
       {
@@ -289,7 +290,7 @@ export const pullRequestEntries = {
     description:
       "Search pull requests in this environment's project repositories by state, involvement, filters or text, as the Pull requests view does. Returns up to limit rows per repository (default 10, at most 50).",
     guide:
-      "Omit projectId to search every project. limit applies to each repository. When truncated is true, pass nextCursors back with the same arguments for the next page; repositories without a cursor are done. Each row's text is cut to 1 KiB of JSON and its lists to 20 items (rowsClipped), keeping ids, URLs, repositories and branches whole; read one with ntpo_pull_request_read for all of it. A page over 256 KiB is refused rather than cut, so narrow with projectId, query or filters, or lower limit. errors lists repositories that could not be read.",
+      "Omit projectId to search every project. limit applies to each repository. When truncated is true, pass nextCursors back with the same arguments for the next page; repositories without a cursor are done. Each row's text is cut to 1 KiB of JSON and its lists to 20 items (rowsClipped), keeping ids, URLs, repositories and branches whole; read one with ntpo_pull_request_read for all of it. An oversized page can be refused, so narrow with projectId, query or filters, or lower limit. errors lists repositories that could not be read.",
     parameters: {
       state: "open, closed, merged or all.",
       involvement: "all (default), reviewing or authored, for the signed-in account.",

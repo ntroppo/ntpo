@@ -42,7 +42,8 @@ const CORE_SIGNATURES = [
   "(provider.list :search?)",
   "(ssh.thread_launch :host :cwd :title :message? ...)",
   "(schedule.create :prompt :schedule{:type=interval|fixed_time|webhook ...} ...)",
-  "(computer_use.request :purpose :apps?[] ...)",
+  "(result.read :handle :path? ...)",
+  "(result.grep :handle :pattern ...)",
   "(decision.request :title :context :options[] :requiredProfile ...)",
   "(handoff.create :label :reason ...)",
 ];

@@ -74,7 +74,7 @@ const registered = catalog.pipe(
 );
 
 it("gives every entry a unique path, listed name and resolvable schema reference", () => {
-  expect(entries).toHaveLength(254);
+  expect(entries).toHaveLength(256);
   expect(new Set(entries.map((entry) => entry.name)).size).toBe(entries.length);
   expect(new Set(entries.map(listedToolName)).size).toBe(entries.length);
   expect(entries.flatMap((entry) => entry.legacyNames)).toHaveLength(49);

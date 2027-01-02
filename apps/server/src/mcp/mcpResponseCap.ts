@@ -4,7 +4,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { McpSchema } from "effect/ai";
 
-import { McpInvocationContext } from "./McpInvocationContext.ts";
+import { McpInvocationContext, type McpInvocationScope } from "./McpInvocationContext.ts";
+import { responseHandles } from "./mcpResponseHandleStore.ts";
 
 export const MCP_RESPONSE_MAX_BYTES = 32_768;
 /** Antigravity's Gemini turns carry every tool result, so its sessions get a tighter cap. */
@@ -54,56 +55,85 @@ const parseJson = (text: string): unknown => {
   }
 };
 
-/** The JSON a preview is cut from, without its forward paging fields; plain text is unchanged. */
-const previewSource = (structured: unknown, text: string): string => {
-  const value = structured ?? parseJson(text);
-  return typeof value === "object" && value !== null
-    ? JSON.stringify(value, (key, field) => (FORWARD_PAGING_KEYS.has(key) ? undefined : field))
-    : text;
+const summarize = (value: unknown, payload: string) => {
+  const sizeBytes = bytesOf(payload);
+  if (Array.isArray(value)) return { type: "array", count: value.length, sizeBytes };
+  if (typeof value === "object" && value !== null) {
+    const keys = Object.keys(value);
+    return {
+      type: "object",
+      count: keys.length,
+      keys: keys
+        .slice(0, 12)
+        .filter((key) => !FORWARD_PAGING_KEYS.has(key) && bytesOf(JSON.stringify(key)) <= 64),
+      sizeBytes,
+    };
+  }
+  let lines = 1;
+  for (let i = payload.indexOf("\n"); i !== -1; i = payload.indexOf("\n", i + 1)) lines++;
+  return { type: "text", lines, sizeBytes };
 };
 
 const truncationEnvelope = (
   sizeBytes: number,
   maxBytes: number,
-  structured: unknown,
-  text: string,
+  payload: string,
+  value: unknown,
+  scope?: McpInvocationScope,
 ) => {
+  const resultHandle = scope && responseHandles.put(scope, payload);
   const base = {
     truncated: true,
     sizeBytes,
     maxBytes,
-    hint: `The call completed, but its ${sizeBytes}-byte response is over the ${maxBytes}-byte limit, so only a preview is shown. Repeat it with a smaller limit or a narrower filter.`,
+    ...(resultHandle ? { resultHandle, summary: summarize(value, payload) } : {}),
+    hint: resultHandle
+      ? `The call completed. Use ntpo_call {"path":"result.read","args":{"handle":"${resultHandle}"}} or result.grep with handle and pattern within 10 minutes.`
+      : `The call completed, but its ${sizeBytes}-byte response is over the ${maxBytes}-byte limit, so only a preview is shown. Repeat it with a smaller limit or a narrower filter.`,
   };
-  const encode = (preview: string) => JSON.stringify({ ...base, preview });
-  const emptyBytes = bytesOf(encode(""));
-  const envelopeMaxBytes = Math.min(maxBytes, emptyBytes + PREVIEW_MAX_BYTES);
-  let preview = utf8Prefix(
-    previewSource(structured, text),
-    Math.max(0, envelopeMaxBytes - emptyBytes),
-  );
-  // JSON escaping can grow the preview; shrink it until the whole envelope fits.
-  for (let over = bytesOf(encode(preview)) - envelopeMaxBytes; over > 0 && preview.length > 0;) {
-    preview = utf8Prefix(preview, Math.max(0, bytesOf(preview) - over));
-    over = bytesOf(encode(preview)) - envelopeMaxBytes;
+  const source =
+    typeof value === "object" && value !== null
+      ? JSON.stringify(value, (key, field) => (FORWARD_PAGING_KEYS.has(key) ? undefined : field))
+      : payload;
+  let preview = utf8Prefix(source, PREVIEW_MAX_BYTES);
+  // MCP sends both representations. The outer JSON escapes the text representation again.
+  for (;;) {
+    const envelope = { ...base, preview };
+    const text = JSON.stringify(envelope);
+    const wire = { isError: true, content: [{ type: "text", text }], structuredContent: envelope };
+    const over = Math.max(
+      bytesOf(JSON.stringify(preview)) - 2 - PREVIEW_MAX_BYTES,
+      bytesOf(JSON.stringify(wire)) - maxBytes + 1,
+    );
+    if (!preview || over <= 0) return envelope;
+    const length = bytesOf(preview);
+    preview = utf8Prefix(preview, Math.max(length - over, Math.floor(length / 2)));
   }
-  return { ...base, preview };
 };
 
 /** Dispatchers return typed envelopes, even when the final JSON exceeds the caller's budget. */
 export const responseTruncation = (
   result: unknown,
   maxBytes: number,
-): AgentSurfaceError | undefined => {
-  const sizeBytes = bytesOf(JSON.stringify(result));
+  scope?: McpInvocationScope,
+) => {
+  const encoded = JSON.stringify(result);
+  const sizeBytes = bytesOf(encoded);
   if (sizeBytes <= maxBytes) return undefined;
-  const { preview } = truncationEnvelope(sizeBytes, maxBytes, result, "");
+  const details = truncationEnvelope(
+    sizeBytes,
+    maxBytes,
+    typeof result === "string" ? result : encoded,
+    result,
+    scope,
+  );
   return {
     code: "resource_exhausted",
     reason: "response_truncated",
-    message: `The ${sizeBytes}-byte response exceeds the ${maxBytes}-byte limit. Request fewer fields. Check for completed writes before retrying.`,
+    message: `The ${sizeBytes}-byte response exceeds the ${maxBytes}-byte limit. Check for completed writes before retrying. ${details.hint}`,
     retryable: false,
-    details: { truncated: true, sizeBytes, maxBytes, preview },
-  };
+    details,
+  } satisfies AgentSurfaceError;
 };
 
 /**
@@ -114,6 +144,7 @@ export const responseTruncation = (
 export const capToolResult = (
   result: McpSchema.CallToolResult,
   maxBytes: number,
+  scope?: McpInvocationScope,
 ): McpSchema.CallToolResult => {
   const text = result.content
     .filter(isText)
@@ -122,9 +153,14 @@ export const capToolResult = (
   const structured =
     result.structuredContent === undefined ? undefined : JSON.stringify(result.structuredContent);
   // Clients show one form or the other, usually the same JSON twice; judge the larger.
-  const sizeBytes = Math.max(bytesOf(text), structured === undefined ? 0 : bytesOf(structured));
+  const textSize = bytesOf(text);
+  const structuredSize = structured === undefined ? 0 : bytesOf(structured);
+  const sizeBytes = Math.max(textSize, structuredSize);
   if (sizeBytes <= maxBytes) return result;
-  const envelope = truncationEnvelope(sizeBytes, maxBytes, result.structuredContent, text);
+  const envelope =
+    structured !== undefined && structuredSize >= textSize
+      ? truncationEnvelope(sizeBytes, maxBytes, structured, result.structuredContent, scope)
+      : truncationEnvelope(sizeBytes, maxBytes, text, parseJson(text), scope);
   return new McpSchema.CallToolResult({
     ...(result._meta === undefined ? {} : { _meta: result._meta }),
     isError: true,
@@ -180,9 +216,10 @@ export const cappedResponseRegistration = <
         handle: Effect.fnUntraced(function* (payload: P) {
           const result = yield* registration.handle(payload);
           if (result instanceof McpSchema.InputRequired) return result;
-          const cap = (yield* SkipMcpResponseCap)
-            ? INTERMEDIATE_MAX_BYTES
-            : responseCapFor(yield* Effect.serviceOption(McpInvocationContext));
-          return cap === undefined ? result : capToolResult(result, cap);
+          const scope = yield* Effect.serviceOption(McpInvocationContext);
+          const cap = (yield* SkipMcpResponseCap) ? INTERMEDIATE_MAX_BYTES : responseCapFor(scope);
+          return cap === undefined
+            ? result
+            : capToolResult(result, cap, Option.getOrUndefined(scope));
         }),
       };

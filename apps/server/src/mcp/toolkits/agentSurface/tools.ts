@@ -11,6 +11,7 @@ import { agentSurfaceAnnotations } from "../../agentSurface.ts";
 import * as HostThreadsMcpService from "../../HostThreadsMcpService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { OperationCancelTool, OperationReadTool, OperationWaitTool } from "./operations.ts";
+import { ResultGrepTool, ResultReadTool } from "./results.ts";
 
 const Effect = Schema.Literals(["read", "write", "destructive"]);
 const Availability = Schema.Struct({
@@ -226,6 +227,8 @@ export const AgentSurfaceToolkit = Toolkit.make(
   DescribeTool,
   CallTool,
   EvalTool,
+  ResultReadTool,
+  ResultGrepTool,
   OperationReadTool,
   OperationWaitTool,
   OperationCancelTool,

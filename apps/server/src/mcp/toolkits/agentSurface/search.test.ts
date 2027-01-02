@@ -73,16 +73,17 @@ const searchAs = (caller: "thread" | "client", args: object) =>
   );
 
 describe("ntpo_describe search", () => {
-  it("finds NTPO page reading among the first three results", () => {
-    const top = searchEntries(entries, "read web page").matches.slice(0, 3);
-    expect(top.map(({ entry }) => entry.path)).toContain("preview.read");
+  it("finds result.read among the first three matches for reading a truncated response", () => {
+    const top = searchEntries(entries, "read truncated response").matches.slice(0, 3);
+    expect(top.map(({ entry }) => entry.path)).toContain("result.read");
   });
 
-  it("ranks NTPO browser operations above browsing remote hosts", () => {
-    const paths = searchEntries(entries, "browser").matches.map(({ entry }) => entry.path);
-    const preview = paths.findIndex((path) => path.startsWith("preview."));
-    expect(preview).toBeGreaterThanOrEqual(0);
-    expect(paths.indexOf("ssh.browse")).toBeGreaterThan(preview);
+  it("ranks searching a truncated response above unrelated search tools", () => {
+    const paths = searchEntries(entries, "search truncated response").matches.map(
+      ({ entry }) => entry.path,
+    );
+    expect(paths[0]).toBe("result.grep");
+    expect(paths.indexOf("thread.search")).toBeGreaterThan(0);
   });
 
   it("finds a path by words only its guide holds", () => {

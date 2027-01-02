@@ -30,6 +30,7 @@ import { pullRequestWriteEntries } from "./entries/pull_request_writes.ts";
 import { pullRequestGuideEntries } from "./entries/pull_request_guide.ts";
 import { queueEntries } from "./entries/queue.ts";
 import { repositoryEntries } from "./entries/repository.ts";
+import { resultEntries } from "./entries/result.ts";
 import { reviewFindingsEntries } from "./entries/review_findings.ts";
 import { scheduleEntries } from "./entries/schedule.ts";
 import { schedulerEntries } from "./entries/scheduler.ts";
@@ -76,6 +77,7 @@ export const agentSurfaceRegistry = {
   ...messageEntries,
   ...providerEntries,
   ...taskEntries,
+  ...resultEntries,
   ...reviewFindingsEntries,
   ...workflowEntries,
   ...backgroundEntries,

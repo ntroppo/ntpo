@@ -867,7 +867,7 @@ export const makeEvalRunner = <R>(options: EvalRunnerOptions<R>) => {
     const scope = yield* McpInvocationContext;
     if (!scope.thread) return result;
     const cap = responseCapForDriver(scope.thread.providerDriver);
-    const error = responseTruncation(result, cap);
+    const error = responseTruncation(result, cap, scope);
     if (!error) return result;
     if ("evalRunId" in result) {
       const halted = {
@@ -880,8 +880,10 @@ export const makeEvalRunner = <R>(options: EvalRunnerOptions<R>) => {
       } satisfies EvalResult;
       if (bytesOf(halted) <= cap) return halted;
       // Preserve the run id and operation handles ahead of the preview.
-      const { details: _details, ...summary } = error;
-      const compact = { ...halted, error: summary };
+      const compact = {
+        ...halted,
+        error: { ...error, details: { ...error.details, preview: "" } },
+      };
       if (bytesOf(compact) <= cap) return compact;
     }
     return { status: "error", error } satisfies EvalResult;

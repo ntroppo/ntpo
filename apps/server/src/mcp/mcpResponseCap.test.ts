@@ -16,7 +16,9 @@ import {
   MCP_COMPACT_RESPONSE_MAX_BYTES,
   MCP_RESPONSE_MAX_BYTES,
   responseCapForDriver,
+  responseTruncation,
 } from "./mcpResponseCap.ts";
+import { responseHandles } from "./mcpResponseHandleStore.ts";
 import { dispatchEnvelope } from "./toolkits/agentSurface/dispatchEnvelope.ts";
 
 const bytes = (text: string) => Buffer.byteLength(text, "utf8");
@@ -72,6 +74,47 @@ describe("capToolResult", () => {
     expect(preview).not.toMatch(/[\uD800-\uDBFF]$/);
     expect(capped.structuredContent).toMatchObject({ truncated: true });
   });
+
+  it.each([MCP_RESPONSE_MAX_BYTES, MCP_COMPACT_RESPONSE_MAX_BYTES])(
+    "keeps the complete payload behind a bounded preview at %i bytes",
+    (cap) => {
+      const scope: McpInvocationScope = {
+        environmentId: EnvironmentId.make("environment-cap"),
+        requestNamespace: "provider-session",
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+        client: undefined,
+        thread: {
+          threadId: ThreadId.make("thread-cap"),
+          providerSessionId: "provider-session",
+          providerInstanceId: ProviderInstanceId.make("provider"),
+        },
+      };
+      const text = '🌍"\n'.repeat(10_000) + "end";
+      const tool = capToolResult(
+        new McpSchema.CallToolResult({
+          content: [{ type: "text", text }],
+          structuredContent: { short: true },
+        }),
+        cap,
+        scope,
+      );
+      const cut = tool.structuredContent as { resultHandle: string };
+      expect(bytes(JSON.stringify(tool))).toBeLessThanOrEqual(cap);
+      expect(cut).toMatchObject({
+        summary: { type: "text", lines: 10_001, sizeBytes: bytes(text) },
+        hint: expect.stringMatching(/ntpo_call.*result.read.*result.grep/),
+      });
+      expect(responseHandles.get(scope, cut.resultHandle)?.toString()).toBe(text);
+      const original = [{ text, nextCursor: "hidden" }];
+      const error = responseTruncation(original, cap, scope);
+      expect(error?.details.summary).toMatchObject({ type: "array", count: 1 });
+      expect(bytes(JSON.stringify({ status: "error", error }))).toBeLessThanOrEqual(cap);
+      expect(responseHandles.get(scope, String(error?.details.resultHandle))?.toString()).toBe(
+        JSON.stringify(original),
+      );
+    },
+  );
 
   it("keeps image blocks whole and counts only text against the cap", () => {
     const image = { type: "image" as const, data: new Uint8Array(200_000), mimeType: "image/png" };
